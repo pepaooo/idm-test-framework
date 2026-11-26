@@ -4,7 +4,10 @@ import com.idm.test.engine.model.FixtureSpec;
 import com.idm.test.engine.model.Scenario;
 import com.idm.test.engine.model.StepSpec;
 import com.idm.test.engine.spi.Message;
+import org.snakeyaml.engine.v2.exceptions.Mark;
+import org.snakeyaml.engine.v2.exceptions.MarkedYamlEngineException;
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.TokenStreamLocation;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
@@ -14,6 +17,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Reads a scenario file into the model. Parsing only — see ScenarioValidator for checks.
@@ -42,7 +47,7 @@ public final class ScenarioLoader {
         try (InputStream in = yaml) {
             root = YAML.readValue(in, Map.class);
         } catch (JacksonException | IOException e) {
-            throw new ValidationException(sourceName, Message.of("validation.load.parse", e.getMessage()), e);
+            throw parseError(sourceName, e);
         }
 
         if (root == null) {
@@ -132,5 +137,53 @@ public final class ScenarioLoader {
 
     private static String asString(Object value) {
         return value == null ? null : value.toString();
+    }
+    /**
+     * A YAML syntax error with the parser's description and position only. The parser's own message
+     * quotes the offending line of the file, which may hold a password, so neither that message nor
+     * the parser exception (whose message it is) is passed on.
+     */
+    private static ValidationException parseError(String sourceName, Exception e) {
+        String description = null;
+        int line = 0;
+        int column = 0;
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof MarkedYamlEngineException marked) {
+                description = Stream.of(marked.getContext(), marked.getProblem())
+                        .filter(text -> text != null && !text.isBlank())
+                        .map(String::strip)
+                        .collect(Collectors.joining(": "));
+                Mark mark = marked.getProblemMark().or(marked::getContextMark).orElse(null);
+                if (mark != null) {
+                    line = mark.getLine() + 1;
+                    column = mark.getColumn() + 1;
+                }
+                break;
+            }
+            if (cause instanceof JacksonException jackson && description == null) {
+                description = firstLine(jackson.getOriginalMessage());
+                TokenStreamLocation location = jackson.getLocation();
+                if (location != null && location.getLineNr() > 0) {
+                    line = location.getLineNr();
+                    column = Math.max(1, location.getColumnNr());
+                }
+            }
+        }
+        if (description == null || description.isBlank()) {
+            description = e.getClass().getSimpleName();
+        }
+        Message problem = line > 0
+                ? Message.of("validation.load.parse", description, line, column)
+                : Message.of("validation.load.parseNoPosition", description);
+        return new ValidationException(sourceName, problem);
+    }
+
+    /** Jackson's own messages may carry a source excerpt on later lines. */
+    private static String firstLine(String text) {
+        if (text == null) {
+            return null;
+        }
+        int end = text.indexOf('\n');
+        return (end >= 0 ? text.substring(0, end) : text).strip();
     }
 }

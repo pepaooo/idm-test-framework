@@ -7,14 +7,17 @@ import com.idm.test.engine.ValidationException;
 import com.idm.test.engine.i18n.Messages;
 import com.idm.test.engine.i18n.ReportLocale;
 import com.idm.test.engine.spi.Message;
+import com.idm.test.runner.ui.PlainSecretLint;
 import com.idm.test.wiring.DirectoryScenarioSource;
 import com.idm.test.wiring.EngineFactory;
 import com.idm.test.wiring.ScenarioGlob;
 import com.idm.test.wiring.StepRegistry;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
 
@@ -71,13 +74,21 @@ public final class ValidateCommand {
         ConsoleProgress progress = new ConsoleProgress(out, locale);
         int valid = 0;
         for (String name : names) {
+            String text;
             try (InputStream in = source.open(name)) {
-                Scenario scenario = ScenarioLoader.load(in, name);
+                text = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            }
+            try {
+                Scenario scenario = ScenarioLoader.load(
+                        new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)), name);
                 validator.validate(scenario, name);
                 progress.validated(name);
                 valid++;
             } catch (ValidationException e) {
-                progress.invalid(name, e.detail() != null ? Messages.render(e.detail(), locale) : e.getMessage());
+                // as the workbench does: a value under a secret-looking key is never printed
+                SecretMask mask = SecretMask.ofValues(PlainSecretLint.literals(text));
+                progress.invalid(name, mask.apply(
+                        e.detail() != null ? Messages.render(e.detail(), locale) : e.getMessage()));
             }
         }
         progress.summary(names.size(), valid, names.size() - valid, null);

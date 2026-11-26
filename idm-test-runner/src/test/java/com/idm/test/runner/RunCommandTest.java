@@ -216,6 +216,25 @@ class RunCommandTest {
     }
 
     @Test
+    @DisplayName("Should keep a password on a malformed YAML line out of the console, results.json and report.html")
+    void testParseErrorDoesNotLeakPassword() throws Exception {
+        String password = "s3cret-probe";
+        Path ws = workspace("ws");
+        scenario(ws, "broken.yaml",
+                "name: broken\nsteps:\n  - ldap.create:\n      dn: cn=a,o=lab\n      userPassword: \"" + password + "\n");
+
+        int exit = run(ws, "--profile", "lab");
+
+        assertThat(exit).as(out() + err()).isEqualTo(ExitCodes.FAILED);
+        assertThat(out()).contains("could not parse YAML at line ");
+        Path folder = runFolder(ws);
+        for (String text : List.of(out(), err(), Files.readString(folder.resolve("results.json")),
+                Files.readString(folder.resolve("report.html")))) {
+            assertThat(text).doesNotContain(password);
+        }
+    }
+
+    @Test
     @DisplayName("Should report a failing scenario with ✖ and exit 1")
     void testFailingRun() throws Exception {
         Path ws = workspace("ws");

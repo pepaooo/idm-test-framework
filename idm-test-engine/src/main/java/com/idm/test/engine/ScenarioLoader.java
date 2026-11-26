@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -29,6 +30,13 @@ public final class ScenarioLoader {
             // Jackson 3 rejects a second YAML document; Jackson 2 loaded the first and ignored the rest.
             .disable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
             .build();
+
+    /** What may follow "found" in a YAML parser problem: never text from the file. */
+    private static final Pattern PARSER_WORDING = Pattern.compile(
+            " '(?:<[a-z ]+>|[-,{}\\[\\]?#:])'"
+                    + "| (?:another document|unexpected end of stream|unexpected document separator"
+                    + "|duplicate YAML directive|0)"
+                    + "| character '\\\\t\\(TAB\\)' that cannot start any token\\..*");
 
     private ScenarioLoader() {
     }
@@ -149,7 +157,7 @@ public final class ScenarioLoader {
         int column = 0;
         for (Throwable cause = e; cause != null; cause = cause.getCause()) {
             if (cause instanceof MarkedYamlEngineException marked) {
-                description = Stream.of(marked.getContext(), marked.getProblem())
+                description = Stream.of(marked.getContext(), withoutQuotedText(marked.getProblem()))
                         .filter(text -> text != null && !text.isBlank())
                         .map(String::strip)
                         .collect(Collectors.joining(": "));
@@ -176,6 +184,26 @@ public final class ScenarioLoader {
                 ? Message.of("validation.load.parse", description, line, column)
                 : Message.of("validation.load.parseNoPosition", description);
         return new ValidationException(sourceName, problem);
+    }
+
+    /**
+     * What the YAML parser says it found after the word "found" may be a piece of the value (a tag
+     * handle, an escape sequence's characters, an alias or anchor name, one character), so it is kept
+     * only when it is the parser's own wording: a token's name, a fixed phrase, or a TAB used for
+     * indentation. Anything else is cut, keeping the text up to "found".
+     */
+    static String withoutQuotedText(String problem) {
+        if (problem == null) {
+            return null;
+        }
+        int at = problem.indexOf("found");
+        if (at < 0) {
+            return problem;
+        }
+        int end = at + "found".length();
+        return PARSER_WORDING.matcher(problem.substring(end)).matches()
+                ? problem
+                : problem.substring(0, end) + " text from the file (left out)";
     }
 
     /** Jackson's own messages may carry a source excerpt on later lines. */

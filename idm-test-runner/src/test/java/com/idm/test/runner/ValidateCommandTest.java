@@ -92,6 +92,15 @@ class ValidateCommandTest {
     }
 
     @Test
+    @DisplayName("Should reject a scenario that is not UTF-8, as idmtest run does")
+    void testRejectsNonUtf8() throws Exception {
+        Files.write(ws.resolve("scenarios/latin1.yaml"),
+                "name: descripci\u00f3n\nsteps:\n  - ldap.delete:\n      dn: x\n".getBytes(StandardCharsets.ISO_8859_1));
+        assertThat(validate("--scenario", "latin1.yaml")).isEqualTo(ExitCodes.FAILED);
+        assertThat(out()).contains("✖ latin1.yaml — ");
+    }
+
+    @Test
     @DisplayName("Should mask a password value a validator message quotes")
     void testValidatorMessageIsMasked() throws Exception {
         String password = "s3cret-probe";

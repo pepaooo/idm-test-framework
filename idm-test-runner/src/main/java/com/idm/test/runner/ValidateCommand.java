@@ -74,19 +74,20 @@ public final class ValidateCommand {
         ConsoleProgress progress = new ConsoleProgress(out, locale);
         int valid = 0;
         for (String name : names) {
-            String text;
+            byte[] bytes;
             try (InputStream in = source.open(name)) {
-                text = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+                bytes = in.readAllBytes();
             }
             try {
-                Scenario scenario = ScenarioLoader.load(
-                        new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)), name);
+                // the loader reads the bytes itself, so a file that is not UTF-8 fails as in idmtest run
+                Scenario scenario = ScenarioLoader.load(new ByteArrayInputStream(bytes), name);
                 validator.validate(scenario, name);
                 progress.validated(name);
                 valid++;
             } catch (ValidationException e) {
                 // as the workbench does: a value under a secret-looking key is never printed
-                SecretMask mask = SecretMask.ofValues(PlainSecretLint.literals(text));
+                SecretMask mask = SecretMask.ofValues(
+                        PlainSecretLint.literals(new String(bytes, StandardCharsets.UTF_8)));
                 progress.invalid(name, mask.apply(
                         e.detail() != null ? Messages.render(e.detail(), locale) : e.getMessage()));
             }

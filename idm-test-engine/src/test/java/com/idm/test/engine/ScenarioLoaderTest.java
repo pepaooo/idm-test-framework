@@ -135,6 +135,34 @@ class ScenarioLoaderTest {
     }
 
     @Test
+    @DisplayName("Should leave out the pieces of a value the YAML parser's problem text quotes")
+    void testParseErrorDoesNotQuoteValuePieces() {
+        Map<String, String> leaks = Map.of(
+                "userPassword: !Passw0rd!2024", "Passw0rd",
+                "userPassword: \"Corp\\user2024\"", "ser2",
+                "userPassword: \"P\\Uassword12\"", "assword1");
+        leaks.forEach((line, piece) -> {
+            String yaml = "name: x\nsteps:\n  - ldap.create:\n      dn: cn=a,o=lab\n      " + line + "\n";
+            ValidationException e = catchThrowableOfType(ValidationException.class,
+                    () -> ScenarioLoader.load(stream(yaml), "x.yaml"));
+            assertThat(e).as("%s is not valid YAML", line).isNotNull();
+            assertThat(e.getMessage()).as(line).startsWith("x.yaml: could not parse YAML")
+                    .doesNotContain(piece).doesNotContain("\n");
+        });
+    }
+
+    @Test
+    @DisplayName("Should keep the YAML parser's fixed wording: a token name, or a TAB used for indentation")
+    void testParseErrorKeepsFixedWording() {
+        ValidationException tab = catchThrowableOfType(ValidationException.class,
+                () -> ScenarioLoader.load(stream("name: x\nsteps:\n\t- ldap.delete: {dn: a}\n"), "x.yaml"));
+        assertThat(tab.getMessage()).contains("found character '\\t(TAB)' that cannot start any token");
+        ValidationException token = catchThrowableOfType(ValidationException.class,
+                () -> ScenarioLoader.load(stream("name: x\nsteps:\n  - a: 1\n b: 2\n"), "x.yaml"));
+        assertThat(token.getMessage()).containsPattern("but found '(<[a-z ]+>|[-,{}\\[\\]?#:])'");
+    }
+
+    @Test
     @DisplayName("Should give Jackson's message alone when the YAML parser has no position")
     void testNonMapRootParseError() {
         ValidationException e = catchThrowableOfType(ValidationException.class,

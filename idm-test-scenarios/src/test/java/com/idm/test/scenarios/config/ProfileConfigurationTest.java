@@ -1,5 +1,6 @@
 package com.idm.test.scenarios.config;
 
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.SpringApplication;
@@ -14,6 +15,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -70,6 +73,25 @@ class ProfileConfigurationTest {
                 "idm.test.rest.servicenow.base-url", "https://company.service-now.com/api",
                 "idm.test.executor.default-timeout-seconds", "300",
                 "logging.level.com.idm.test", "INFO"));
+    }
+
+    /** A REST client logger at DEBUG or TRACE: Spring's RestClient then logs every request body. */
+    private static final Pattern BODY_LOGGING = Pattern.compile(
+            "(?im)^\\s*org\\.springframework\\.web\\.client[\\w.]*\\s*:\\s*(debug|trace)\\b");
+
+    @Test
+    @DisplayName("No committed profile logs REST request bodies, which can carry a client_secret_post secret")
+    void noProfileLogsRequestBodies() throws IOException {
+        for (String profile : new String[]{"default", "dev", "test", "prod"}) {
+            assertProperties(profile, Map.of("logging.level.org.springframework.web.client", "INFO"));
+        }
+        // application-local.yml is git-ignored: a developer's own file, not a committed profile
+        try (Stream<Path> files = Files.list(RESOURCES)) {
+            for (Path file : files.filter(f -> f.getFileName().toString().matches("application.*\\.ya?ml.*"))
+                    .filter(f -> !f.getFileName().toString().equals("application-local.yml")).toList()) {
+                assertThat(Files.readString(file)).as(file.toString()).doesNotContainPattern(BODY_LOGGING);
+            }
+        }
     }
 
     @Test

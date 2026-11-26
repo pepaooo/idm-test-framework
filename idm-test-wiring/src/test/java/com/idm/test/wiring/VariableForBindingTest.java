@@ -36,6 +36,15 @@ class VariableForBindingTest {
     }
 
     @Test
+    @DisplayName("A hyphenated REST target's use-oauth flag")
+    void testRestTargetUseOauth() {
+        RestProperties rest = bind("idm.test.rest.my-app.use-oauth", "idm.test", RestProperties.class,
+                "false", "true");
+        assertThat(rest.getRest()).containsOnlyKeys("my-app");
+        assertThat(rest.getRest().get("my-app").isUseOauth()).isTrue();
+    }
+
+    @Test
     @DisplayName("A hyphenated database")
     void testDatabase() {
         DatabaseProperties databases = bind("idm.test.databases.oracle-hr.jdbc-url", "idm.test",
@@ -64,13 +73,18 @@ class VariableForBindingTest {
 
     /** Binds {@code type} with {@code property} as "placeholder" in YAML and its hinted variable as "real". */
     private static <T> T bind(String property, String prefix, Class<T> type) {
+        return bind(property, prefix, type, "placeholder", "real");
+    }
+
+    /** Binds {@code type} with {@code property} as {@code inYaml} and its hinted variable as {@code inEnvironment}. */
+    private static <T> T bind(String property, String prefix, Class<T> type, String inYaml, String inEnvironment) {
         StandardEnvironment environment = new StandardEnvironment();
         MutablePropertySources sources = environment.getPropertySources();
         sources.remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
         sources.remove(StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME);
         sources.addFirst(new SystemEnvironmentPropertySource(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME,
-                Map.of(RealEnvironmentGuards.variableFor(property), "real")));
-        sources.addLast(new MapPropertySource("yaml", Map.of(property, "placeholder")));
+                Map.of(RealEnvironmentGuards.variableFor(property), inEnvironment)));
+        sources.addLast(new MapPropertySource("yaml", Map.of(property, inYaml)));
         ConfigurationPropertySources.attach(environment);
         return Binder.get(environment).bind(prefix, type).get();
     }

@@ -528,7 +528,7 @@ public final class ConnectionTester implements AutoCloseable {
         }
         RestAuthenticator authenticator = new RestAuthenticator(new InMemoryClientRegistrationRepository(built), null);
         RestProperties.RestApiConfig config = new RestProperties.RestApiConfig();
-        config.setUseOAuth(true);
+        config.setUseOauth(true);
         config.setOauthClientName(client);
         RestAuthenticator.Authorization authorization = authenticator.authorize(target, config);
         if (!authorization.isFailure()) {

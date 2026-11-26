@@ -158,7 +158,7 @@ class ConfigurationTest {
     void testOAuthTargetsWired() {
         for (String target : List.of("sap", "workday", "servicenow")) {
             RestProperties.RestApiConfig config = restProperties.getRest().get(target);
-            assertThat(config.isUseOAuth()).as(target).isTrue();
+            assertThat(config.isUseOauth()).as(target).isTrue();
             assertThat(config.getOauthClientName()).as(target).isEqualTo(target);
         }
     }

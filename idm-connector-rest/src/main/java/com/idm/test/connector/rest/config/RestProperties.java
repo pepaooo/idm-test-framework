@@ -64,7 +64,9 @@ public class RestProperties {
         private String password;
         private Integer connectTimeout = 10000; // 10 seconds
         private Integer readTimeout = 30000;    // 30 seconds
-        private boolean useOAuth = false;
+        // "Oauth", not "OAuth": Spring's dashed name for the field must be the YAML key use-oauth, or the
+        // IDM_TEST_REST_<KEY>_USE_OAUTH variable a dashed target is hinted with binds nothing (ITF-28).
+        private boolean useOauth = false;
         private String oauthClientName;  // Reference to spring.security.oauth2.client.registration
 
         public String getBaseUrl() {
@@ -107,12 +109,12 @@ public class RestProperties {
             this.readTimeout = readTimeout;
         }
 
-        public boolean isUseOAuth() {
-            return useOAuth;
+        public boolean isUseOauth() {
+            return useOauth;
         }
 
-        public void setUseOAuth(boolean useOAuth) {
-            this.useOAuth = useOAuth;
+        public void setUseOauth(boolean useOauth) {
+            this.useOauth = useOauth;
         }
 
         public String getOauthClientName() {

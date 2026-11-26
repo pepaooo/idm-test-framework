@@ -487,7 +487,7 @@ class RealEnvironmentGuardsTest {
                         directoriesTarget("idm.test.directories.my-ad.base-dn", "dc=corp"),
                         new ScenarioNeeds(Set.of("my-ad"), Set.of(), false, false, Set.of())),
                 "idm.test.directories.my-ad.url", "IDM_TEST_DIRECTORIES_MY_AD_URL");
-        RestProperties oauth = credentialed("sap", c -> { c.setUseOAuth(true); c.setOauthClientName("my-app"); });
+        RestProperties oauth = credentialed("sap", c -> { c.setUseOauth(true); c.setOauthClientName("my-app"); });
         refuses(() -> RealEnvironmentGuards.requireCredentials(Set.of("sap"), false, oauth, NO_SOAP,
                         new MockEnvironment()),
                 "SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_MY_APP_CLIENT_ID");
@@ -554,7 +554,7 @@ class RealEnvironmentGuardsTest {
         assertThatCode(() -> RealEnvironmentGuards.requireCredentials(Set.of("open"), false,
                 credentialed("open", c -> { }), NO_SOAP, new MockEnvironment())).doesNotThrowAnyException();
         assertThatCode(() -> RealEnvironmentGuards.requireCredentials(Set.of("sap"), false,
-                credentialed("sap", c -> { c.setUseOAuth(true); c.setOauthClientName("sap"); }),
+                credentialed("sap", c -> { c.setUseOauth(true); c.setOauthClientName("sap"); }),
                 NO_SOAP, registration("sap", "real-id", "real-secret"))).doesNotThrowAnyException();
     }
 
@@ -590,10 +590,10 @@ class RealEnvironmentGuardsTest {
     @DisplayName("Guard 5 refuses use-oauth without a name, or naming an unknown registration")
     void testOAuthRegistrationRefused() {
         refuses(() -> RealEnvironmentGuards.requireCredentials(Set.of("sap"), false,
-                        credentialed("sap", c -> c.setUseOAuth(true)), NO_SOAP, new MockEnvironment()),
+                        credentialed("sap", c -> c.setUseOauth(true)), NO_SOAP, new MockEnvironment()),
                 "idm.test.rest.sap.oauth-client-name", "IDM_TEST_REST_SAP_OAUTHCLIENTNAME");
         refuses(() -> RealEnvironmentGuards.requireCredentials(Set.of("sap"), false,
-                        credentialed("sap", c -> { c.setUseOAuth(true); c.setOauthClientName("nope"); }),
+                        credentialed("sap", c -> { c.setUseOauth(true); c.setOauthClientName("nope"); }),
                         NO_SOAP, new MockEnvironment()),
                 "'nope'", "SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_NOPE_CLIENTID");
     }
@@ -604,7 +604,7 @@ class RealEnvironmentGuardsTest {
         assertThat(RealEnvironmentGuards.OAUTH_CLIENT_PLACEHOLDERS).containsOnlyKeys("sap", "workday", "servicenow");
         RealEnvironmentGuards.OAUTH_CLIENT_PLACEHOLDERS.forEach((name, placeholder) -> {
             String variable = "SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_" + name.toUpperCase(Locale.ROOT);
-            RestProperties target = credentialed(name, c -> { c.setUseOAuth(true); c.setOauthClientName(name); });
+            RestProperties target = credentialed(name, c -> { c.setUseOauth(true); c.setOauthClientName(name); });
             refuses(() -> RealEnvironmentGuards.requireCredentials(Set.of(name), false, target, NO_SOAP,
                     registration(name, placeholder.username(), "real-secret")), variable + "_CLIENTID");
             assertThatThrownBy(() -> RealEnvironmentGuards.requireCredentials(Set.of(name), false, target, NO_SOAP,

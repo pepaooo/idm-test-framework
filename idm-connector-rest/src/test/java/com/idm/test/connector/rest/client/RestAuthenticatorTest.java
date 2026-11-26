@@ -51,7 +51,7 @@ class RestAuthenticatorTest {
     private static RestProperties.RestApiConfig oauth(String registration) {
         RestProperties.RestApiConfig config = new RestProperties.RestApiConfig();
         config.setBaseUrl("http://localhost:1");
-        config.setUseOAuth(true);
+        config.setUseOauth(true);
         config.setOauthClientName(registration);
         return config;
     }

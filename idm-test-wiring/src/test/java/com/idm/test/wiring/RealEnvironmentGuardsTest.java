@@ -456,12 +456,44 @@ class RealEnvironmentGuardsTest {
     }
 
     @Test
-    @DisplayName("Guard 4's target variable name strips hyphens from hyphenated target names")
+    @DisplayName("Guard 4's variable for a hyphenated target turns every hyphen and dot into an underscore")
     void testHyphenatedRestTargetMessage() {
         assertThatThrownBy(() -> RealEnvironmentGuards.requireRestTargets(
                 Set.of("my-api"), restTarget("my-api", "  ")))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("IDM_TEST_REST_MYAPI_BASEURL");
+                .hasMessageContaining("IDM_TEST_REST_MY_API_BASE_URL");
+    }
+
+    @Test
+    @DisplayName("A property whose name has a hyphen before its last part gets the all-underscores variable")
+    void testVariableForDashedKey() {
+        assertThat(RealEnvironmentGuards.variableFor("idm.test.ldap.user-dn")).isEqualTo("IDM_TEST_LDAP_USERDN");
+        assertThat(RealEnvironmentGuards.variableFor("idm.test.rest.idm.base-url")).isEqualTo("IDM_TEST_REST_IDM_BASEURL");
+        assertThat(RealEnvironmentGuards.variableFor("idm.test.databases.oracle-hr.jdbc-url"))
+                .isEqualTo("IDM_TEST_DATABASES_ORACLE_HR_JDBC_URL");
+        assertThat(RealEnvironmentGuards.variableFor("idm.test.directories.my-ad.url"))
+                .isEqualTo("IDM_TEST_DIRECTORIES_MY_AD_URL");
+        assertThat(RealEnvironmentGuards.variableFor("spring.security.oauth2.client.registration.my-app.client-id"))
+                .isEqualTo("SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_MY_APP_CLIENT_ID");
+    }
+
+    @Test
+    @DisplayName("Guards name the binding variable for a hyphenated database, directory and OAuth registration")
+    void testDashedNamesHintBindingVariable() {
+        refuses(() -> RealEnvironmentGuards.requireDatabases(
+                        Set.of("oracle-hr"), databases("oracle-hr", "jdbc:h2:mem:x", "svc", "real")),
+                "IDM_TEST_DATABASES_ORACLE_HR_JDBC_URL");
+        refuses(() -> RealEnvironmentGuards.requireRealTarget(
+                        directoriesTarget("idm.test.directories.my-ad.base-dn", "dc=corp"),
+                        new ScenarioNeeds(Set.of("my-ad"), Set.of(), false, false, Set.of())),
+                "idm.test.directories.my-ad.url", "IDM_TEST_DIRECTORIES_MY_AD_URL");
+        RestProperties oauth = credentialed("sap", c -> { c.setUseOAuth(true); c.setOauthClientName("my-app"); });
+        refuses(() -> RealEnvironmentGuards.requireCredentials(Set.of("sap"), false, oauth, NO_SOAP,
+                        new MockEnvironment()),
+                "SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_MY_APP_CLIENT_ID");
+        refuses(() -> RealEnvironmentGuards.requireCredentials(Set.of("sap"), false, oauth, NO_SOAP,
+                        registration("my-app", "real-id", null)),
+                "SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_MY_APP_CLIENT_SECRET");
     }
 
     @Test

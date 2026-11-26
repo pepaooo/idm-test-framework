@@ -254,7 +254,7 @@ public final class RealEnvironmentGuards {
     private static void requireNamedDirectory(String name, LdapProperties directory, Locale locale) {
         String prefix = "idm.test.directories." + name + ".";
         requireNamedValue(prefix + "url", directory.getUrl(),
-                "IDM_TEST_DIRECTORIES_" + name.toUpperCase(Locale.ROOT).replace("-", "") + "_URL",
+                variableFor(prefix + "url"),
                 LDAP_URL_PLACEHOLDER, locale);
         if (LDAP_USER_DN_PLACEHOLDER.equals(directory.getUserDn())) {
             refusePlaceholder(prefix + "user-dn", locale);
@@ -312,7 +312,7 @@ public final class RealEnvironmentGuards {
                         new TreeSet<>(properties.getRest().keySet())));
             }
             requireNamedValue("idm.test.rest." + target + ".base-url", config.getBaseUrl(),
-                    "IDM_TEST_REST_" + target.toUpperCase(Locale.ROOT).replace("-", "") + "_BASEURL",
+                    variableFor("idm.test.rest." + target + ".base-url"),
                     REST_URL_PLACEHOLDERS.get(target), locale);
         }
     }
@@ -460,10 +460,19 @@ public final class RealEnvironmentGuards {
 
     /**
      * The environment variable that sets {@code property} in every profile, by Spring's relaxed
-     * binding: upper case, dashes removed, dots to underscores.
+     * binding: upper case, dashes removed, dots to underscores ({@code IDM_TEST_LDAP_USERDN}).
+     * When a dash comes before the last part, as in a map key like {@code oracle-hr}, every dash
+     * and dot becomes an underscore instead ({@code IDM_TEST_DATABASES_ORACLE_HR_JDBC_URL}):
+     * Spring binds that form to the key itself, while the dash-free one also adds a second entry
+     * ({@code oraclehr}). {@code VariableForBindingTest} pins this.
      */
     public static String variableFor(String property) {
-        return property.toUpperCase(Locale.ROOT).replace("-", "").replace('.', '_');
+        String upper = property.toUpperCase(Locale.ROOT);
+        int last = property.lastIndexOf('.');
+        if (last > 0 && property.substring(0, last).contains("-")) {
+            return upper.replace('-', '_').replace('.', '_');
+        }
+        return upper.replace("-", "").replace('.', '_');
     }
 
     private static void requirePair(String userProperty, String user, String passwordProperty, String password,

@@ -4,8 +4,6 @@ import com.idm.test.engine.ScenarioLoader;
 import com.idm.test.engine.ScenarioValidator;
 import com.idm.test.engine.ValidationException;
 import com.idm.test.engine.spi.Message;
-import org.snakeyaml.engine.v2.exceptions.MarkedYamlEngineException;
-import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
 import tools.jackson.core.TokenStreamLocation;
@@ -16,8 +14,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 /**
  * Loads and validates one scenario's text the way {@code idmtest validate} does
@@ -52,8 +48,8 @@ public final class ScenarioProblems {
             return error(Position.START, "engine.text", Message.of("engine.text", e.getMessage()));
         }
         Message problem = framed.args().getLast() instanceof Message inner ? inner : framed;
-        if ("validation.load.parse".equals(problem.key())) {
-            return parseError(e, String.valueOf(framed.args().getFirst()), yaml);
+        if ("validation.load.parse".equals(problem.key()) || "validation.load.parseNoPosition".equals(problem.key())) {
+            return parseError(framed, problem, yaml);
         }
         Locations locations = Locations.of(yaml);
         Position position = switch (framed.key()) {
@@ -103,47 +99,18 @@ public final class ScenarioProblems {
     }
 
     /**
-     * A YAML syntax error, at the YAML parser's problem mark, with the parser's description only:
-     * the parser's own message quotes the offending line of the file (which may hold a password),
-     * so it is left out.
+     * A YAML syntax error, at the line and column the engine's message names (clamped to the file's
+     * last line). The engine never quotes the offending line, which may hold a password.
      */
-    private static Problem parseError(ValidationException e, String sourceName, String yaml) {
-        String description = null;
-        Position position = null;
-        for (Throwable cause = e.getCause(); cause != null; cause = cause.getCause()) {
-            if (cause instanceof MarkedYamlEngineException marked) {
-                description = Stream.of(marked.getContext(), marked.getProblem())
-                        .filter(text -> text != null && !text.isBlank())
-                        .map(String::strip)
-                        .collect(Collectors.joining(": "));
-                position = marked.getProblemMark().or(marked::getContextMark)
-                        .map(mark -> new Position(mark.getLine() + 1, mark.getColumn() + 1))
-                        .orElse(null);
-                break;
-            }
-            if (cause instanceof JacksonException jackson && description == null) {
-                description = jackson.getOriginalMessage();
-                TokenStreamLocation location = jackson.getLocation();
-                if (location != null && location.getLineNr() > 0) {
-                    position = new Position(location.getLineNr(), Math.max(1, location.getColumnNr()));
-                }
-            }
+    private static Problem parseError(Message framed, Message problem, String yaml) {
+        Position at = Position.START;
+        if ("validation.load.parse".equals(problem.key()) && problem.args().size() >= 3) {
+            int lines = Math.max(1, (int) yaml.lines().count());
+            int line = Math.max(1, number(problem.args().get(1)));
+            int column = Math.max(1, number(problem.args().get(2)));
+            at = line > lines ? new Position(lines, 1) : new Position(line, column);
         }
-        if (description == null || description.isBlank()) {
-            description = e.getCause() != null ? e.getCause().getClass().getSimpleName() : "?";
-        }
-        int lines = Math.max(1, (int) yaml.lines().count());
-        Position at = position == null ? Position.START
-                : position.line() > lines ? new Position(lines, 1) : position;
-        Message text = Message.of("validation.frame.file", sourceName,
-                Message.of("validation.load.parse", firstLine(description)));
-        return error(at, "validation.load.parse", text);
-    }
-
-    /** Jackson's own messages may carry a source excerpt on later lines. */
-    private static String firstLine(String text) {
-        int end = text.indexOf('\n');
-        return (end >= 0 ? text.substring(0, end) : text).strip();
+        return error(at, problem.key(), framed);
     }
 
     private static String text(Message message, int index) {

@@ -31,7 +31,6 @@ import java.util.Locale;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** The Problems panel's API and the editor's schema, over HTTP against a running workbench. */
 @DisplayName("Workbench validation API")
@@ -180,9 +179,6 @@ class ValidationControllerTest {
     @DisplayName("A YAML error on a password's line has the parser's position, and does not echo the password")
     void testParseErrorDoesNotEchoSecret() throws Exception {
         String yaml = "name: x\nsteps:\n  - ldap.create:\n      dn: cn=a,o=lab\n      userPassword: \"" + FAKE + "\n";
-        assertThatThrownBy(() -> ScenarioLoader.load(in(yaml), "x.yaml"))
-                .as("the engine's own message would show the line").hasMessageContaining(FAKE);
-
         Response response = validate("scenarios/x.yaml", yaml);
 
         assertThat(response.body()).doesNotContain(FAKE);
@@ -190,7 +186,7 @@ class ValidationControllerTest {
                 .findFirst().orElseThrow();
         assertThat(error.get("key").asString()).isEqualTo("validation.load.parse");
         assertThat(error.get("line").asInt()).isEqualTo(5);
-        assertThat(error.get("message").asString()).startsWith("x.yaml: could not parse YAML: ").doesNotContain("\n");
+        assertThat(error.get("message").asString()).startsWith("x.yaml: could not parse YAML at line ").doesNotContain("\n");
 
         // flow style: the parser's excerpt of the line would show the password, and masking by value cannot find it
         String flow = "name: x\nsteps:\n  - ldap.create: {dn: a, attributes: {userPassword: \"" + FAKE + "}}\n";

@@ -79,6 +79,38 @@ class ValidateCommandTest {
     }
 
     @Test
+    @DisplayName("Should not print a password from a malformed YAML line, in English or Spanish")
+    void testParseErrorDoesNotPrintPassword() throws Exception {
+        String password = "s3cret-probe";
+        Files.writeString(ws.resolve("scenarios/broken.yaml"),
+                "name: broken\nsteps:\n  - ldap.create:\n      dn: cn=a,o=lab\n      userPassword: \"" + password + "\n");
+        assertThat(validate("--scenario", "broken.yaml")).isEqualTo(ExitCodes.FAILED);
+        assertThat(out()).contains("✖ broken.yaml — ", "could not parse YAML at line ").doesNotContain(password);
+        outBytes.reset();
+        validate("--scenario", "broken.yaml", "--locale", "es");
+        assertThat(out()).contains("no se pudo interpretar el YAML").doesNotContain(password);
+    }
+
+    @Test
+    @DisplayName("Should reject a scenario that is not UTF-8, as idmtest run does")
+    void testRejectsNonUtf8() throws Exception {
+        Files.write(ws.resolve("scenarios/latin1.yaml"),
+                "name: descripci\u00f3n\nsteps:\n  - ldap.delete:\n      dn: x\n".getBytes(StandardCharsets.ISO_8859_1));
+        assertThat(validate("--scenario", "latin1.yaml")).isEqualTo(ExitCodes.FAILED);
+        assertThat(out()).contains("✖ latin1.yaml — ");
+    }
+
+    @Test
+    @DisplayName("Should mask a password value a validator message quotes")
+    void testValidatorMessageIsMasked() throws Exception {
+        String password = "s3cret-probe";
+        Files.writeString(ws.resolve("scenarios/expr.yaml"), "name: expr\nsteps:\n  - ldap.create:\n"
+                + "      dn: cn=a,o=lab\n      attributes:\n        userPassword: js:{ " + password + " + }\n");
+        validate("--scenario", "expr.yaml");
+        assertThat(out()).contains("✖ expr.yaml — ").doesNotContain(password);
+    }
+
+    @Test
     @DisplayName("Should validate only the selected scenario and exit 0")
     void testSelect() {
         assertThat(validate("--scenario", "good")).isEqualTo(ExitCodes.OK);

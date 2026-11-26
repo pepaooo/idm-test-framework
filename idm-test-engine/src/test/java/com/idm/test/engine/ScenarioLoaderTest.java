@@ -3,18 +3,23 @@ package com.idm.test.engine;
 import com.idm.test.engine.i18n.Messages;
 import com.idm.test.engine.model.Scenario;
 import com.idm.test.engine.model.WaitSpec;
+import com.idm.test.engine.spi.Message;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 @DisplayName("ScenarioLoader")
 class ScenarioLoaderTest {
@@ -105,6 +110,65 @@ class ScenarioLoaderTest {
         assertThatThrownBy(() -> ScenarioLoader.load(stream("name: [unclosed"), "bad.yaml"))
                 .isInstanceOf(ValidationException.class)
                 .hasMessageContaining("bad.yaml");
+    }
+
+    private static final String PASSWORD = "s3cret-probe";
+
+    @Test
+    @DisplayName("Should name the line and column of a YAML error and never quote the line")
+    void testParseErrorDoesNotQuoteLine() {
+        String block = "name: x\nsteps:\n  - ldap.create:\n      dn: cn=a,o=lab\n      userPassword: \"" + PASSWORD + "\n";
+        String flow = "name: x\nsteps:\n  - ldap.create: {dn: a, attributes: {userPassword: \"" + PASSWORD + "}}\n";
+        for (String yaml : List.of(block, flow)) {
+            ValidationException e = catchThrowableOfType(ValidationException.class,
+                    () -> ScenarioLoader.load(stream(yaml), "x.yaml"));
+            assertThat(e.getCause()).isNull();
+            assertThat(e.getMessage()).startsWith("x.yaml: could not parse YAML at line ").doesNotContain("\n");
+            Message inner = (Message) e.detail().args().getLast();
+            assertThat(inner.key()).isEqualTo("validation.load.parse");
+            assertThat(inner.args().get(1)).isInstanceOf(Integer.class);
+            StringWriter trace = new StringWriter();
+            e.printStackTrace(new PrintWriter(trace));
+            assertThat(trace.toString()).doesNotContain(PASSWORD);
+            assertThat(Messages.render(e.detail(), Locale.forLanguageTag("es"))).doesNotContain(PASSWORD);
+        }
+    }
+
+    @Test
+    @DisplayName("Should leave out the pieces of a value the YAML parser's problem text quotes")
+    void testParseErrorDoesNotQuoteValuePieces() {
+        Map<String, String> leaks = Map.of(
+                "userPassword: !Passw0rd!2024", "Passw0rd",
+                "userPassword: \"Corp\\user2024\"", "ser2",
+                "userPassword: \"P\\Uassword12\"", "assword1");
+        leaks.forEach((line, piece) -> {
+            String yaml = "name: x\nsteps:\n  - ldap.create:\n      dn: cn=a,o=lab\n      " + line + "\n";
+            ValidationException e = catchThrowableOfType(ValidationException.class,
+                    () -> ScenarioLoader.load(stream(yaml), "x.yaml"));
+            assertThat(e).as("%s is not valid YAML", line).isNotNull();
+            assertThat(e.getMessage()).as(line).startsWith("x.yaml: could not parse YAML")
+                    .doesNotContain(piece).doesNotContain("\n");
+        });
+    }
+
+    @Test
+    @DisplayName("Should keep the YAML parser's fixed wording: a token name, or a TAB used for indentation")
+    void testParseErrorKeepsFixedWording() {
+        ValidationException tab = catchThrowableOfType(ValidationException.class,
+                () -> ScenarioLoader.load(stream("name: x\nsteps:\n\t- ldap.delete: {dn: a}\n"), "x.yaml"));
+        assertThat(tab.getMessage()).contains("found character '\\t(TAB)' that cannot start any token");
+        ValidationException token = catchThrowableOfType(ValidationException.class,
+                () -> ScenarioLoader.load(stream("name: x\nsteps:\n  - a: 1\n b: 2\n"), "x.yaml"));
+        assertThat(token.getMessage()).containsPattern("but found '(<[a-z ]+>|[-,{}\\[\\]?#:])'");
+    }
+
+    @Test
+    @DisplayName("Should give Jackson's message alone when the YAML parser has no position")
+    void testNonMapRootParseError() {
+        ValidationException e = catchThrowableOfType(ValidationException.class,
+                () -> ScenarioLoader.load(stream("- a\n- b\n"), "list.yaml"));
+        assertThat(e.getCause()).isNull();
+        assertThat(e.getMessage()).contains("could not parse YAML").doesNotContain("Source:").doesNotContain("\n");
     }
 
     @Test

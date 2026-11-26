@@ -8,12 +8,13 @@ A scenario with broken YAML on a line that holds a plain-text password (`userPas
 stray tab or quote) gets the password printed. The YAML parser's message quotes the offending
 line, and `ScenarioLoader` passes that message on, in two places:
 
-- the `validation.load.parse` message text (`ScenarioLoader.java:45`), which `idmtest validate`
-  prints to the console;
-- the parser exception chained as the `ValidationException`'s cause, which `idmtest run` writes
-  as the masked stack trace when the run cannot start (`RunService.startFailed`). The mask
-  only knows `secrets.env` values and run variables, not a literal typed into the scenario, so
-  the line reaches the console, `run.log` and the report.
+- the `validation.load.parse` message text (`ScenarioLoader.java:45`). `idmtest validate` prints
+  it to the console. `idmtest run` turns the load failure into a failed scenario result
+  (`RunService.Context.load`), so the text (message and message arguments) reaches the console,
+  `results.json` and `report.html`. The run's mask only knows `secrets.env` values and run
+  variables, not a literal typed into the scenario;
+- the parser exception chained as the `ValidationException`'s cause, whose message carries the
+  same line into any stack trace printed for it (the JUnit YAML runners, a debugger, a log).
 
 The workbench's `/api/validate` already avoids it: `ScenarioProblems.parseError` rebuilds the
 message from the parser's context and problem text, and the controller masks values found
@@ -58,11 +59,11 @@ Rule this protects: no secret value in any response, event, log or report.
    cause, so no stack trace can carry the line. The message holds the line and column, so the
    reader loses nothing they need.
 3. **Workbench: `ScenarioProblems`** reads line and column from the message arguments rather
-   than from the cause chain (the clamping to the file's last line stays). Same output as today.
+   than from the cause chain (the clamping to the file's last line stays). Same positions as
+   today; the message text now also says "at line N, column M", as the engine's does.
 4. **`ValidateCommand`** reads each file's text once, loads from it, and masks the printed problem
-   with `SecretMask.ofValues(PlainSecretLint.literals(text))`. That needs `PlainSecretLint` in a
-   package the CLI can use; it stays where it is if `runner` → `runner.ui` imports are already
-   accepted, otherwise it moves to `com.idm.test.runner`.
+   with `SecretMask.ofValues(PlainSecretLint.literals(text))`. `PlainSecretLint` stays in
+   `runner.ui`: `IdmTest` already imports from that package.
 
 ## Tests
 
@@ -71,11 +72,10 @@ Rule this protects: no secret value in any response, event, log or report.
   message names the line and column.
 - `ValidateCommandTest`: the same file prints `✖ name.yaml — could not parse YAML at line …` and
   not the password. Existing output assertions unchanged.
-- `RunCommandTest` (or a `RunService` test): the same file. Console, `run.log` and the report do
+- `RunCommandTest`: the same file. Console, `results.json` and `report.html` do
   not contain the password.
 - Existing `ScenarioProblems` / validation-controller tests keep passing with the same positions.
 
 ## Left to the builder
 
 - Exact wording of the Spanish texts.
-- Whether `PlainSecretLint` moves (item 4).

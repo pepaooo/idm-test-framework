@@ -116,7 +116,7 @@ public class RestAuthenticator {
      * in any language. Never throws.
      */
     public Authorization authorize(String target, RestProperties.RestApiConfig config) {
-        if (config.isUseOAuth()) {
+        if (config.isUseOauth()) {
             return bearer(target, config.getOauthClientName());
         }
 

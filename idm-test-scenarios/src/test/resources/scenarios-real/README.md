@@ -104,8 +104,11 @@ shared file, with that profile's old value as its fallback. For example, `IDM_LD
 `HR_DB_URL`, `WORKDAY_DB_URL`) and REST variables (`IDM_REST_URL`, `SAP_REST_URL`, etc.) do too.
 You can also set the Spring property directly with its relaxed-binding environment name,
 for example `IDM_TEST_LDAP_URL`, `IDM_TEST_SOAP_URL`, or `IDM_TEST_REST_IDM_BASEURL`;
-that takes precedence over the YAML value. For a named directory, use its own property
-(`IDM_TEST_DIRECTORIES_<NAME>_URL`) or a placeholder in your local file.
+that takes precedence over the YAML value. When a name in the property contains a dash (database
+`oracle-hr`, a target `my-app`), every dash and dot becomes an underscore, for example
+`IDM_TEST_DATABASES_ORACLE_HR_JDBC_URL`; the dash-free form would also add a second entry. For a
+named directory, use its own property (`IDM_TEST_DIRECTORIES_<NAME>_URL`) or a placeholder in your
+local file.
 
 The guards still reject values that equal their placeholders. In particular, `prod`'s SOAP URL
 and its `idm`, `sap`, and `workday` REST URLs have the same fallback values as the shared

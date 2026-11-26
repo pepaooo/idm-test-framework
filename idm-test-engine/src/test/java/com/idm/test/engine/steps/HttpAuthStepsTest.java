@@ -75,7 +75,7 @@ class HttpAuthStepsTest {
 
         RestProperties.RestApiConfig oauth = new RestProperties.RestApiConfig();
         oauth.setBaseUrl(base);
-        oauth.setUseOAuth(true);
+        oauth.setUseOauth(true);
         oauth.setOauthClientName("svc");
         properties.getRest().put("oauth", oauth);
 

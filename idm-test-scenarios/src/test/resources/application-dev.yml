@@ -31,5 +31,8 @@ logging:
   level:
     com.idm.test: TRACE
     org.springframework.ldap: DEBUG
-    org.springframework.web.client: DEBUG
+    # Not DEBUG: Spring's RestClient logs every request body at DEBUG, including the client_secret of a
+    # client_secret_post token request (ITF-29). Raise it for a session only:
+    # -Dlogging.level.org.springframework.web.client=DEBUG
+    org.springframework.web.client: INFO
     org.springframework.jdbc: DEBUG

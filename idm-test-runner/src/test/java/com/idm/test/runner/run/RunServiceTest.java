@@ -435,4 +435,49 @@ class RunServiceTest {
             assertThat(all).doesNotContain(secret);
         }
     }
+
+    @Test
+    @org.junit.jupiter.api.condition.DisabledOnOs(org.junit.jupiter.api.condition.OS.WINDOWS)
+    @DisplayName("Should end a running command when the run is stopped, not wait for its timeout")
+    void testStopReachesRunningCommand() throws Exception {
+        String realHome = System.getProperty("user.home");
+        Path home = Files.createDirectories(temp.resolve("home"));
+        System.setProperty("user.home", home.toString());
+        try {
+            Path ws = workspace();
+            Path settings = ws.resolve("config/application-lab.yml");
+            Files.writeString(settings, Files.readString(settings).replace("    executor:",
+                    "    commands:\n      sleeper:\n        executable: /bin/sleep\n        args: [\"60\"]\n"
+                            + "        timeout: 60s\n    executor:"));
+            LabFixture.scenario(ws, "sleeper.yaml", """
+                    name: Sleeper
+                    steps:
+                      - exec.run:
+                          command: sleeper
+                    """);
+            com.idm.test.connector.exec.client.RegisteredCommand command =
+                    com.idm.test.runner.commands.CommandsCommandAccess.load(ws, "lab").get("sleeper");
+            com.idm.test.runner.commands.ApprovalStore.inUserHome().approve(ws, "lab", "sleeper", command.hash());
+            Recorder recorder = new Recorder();
+            AtomicBoolean stop = new AtomicBoolean();
+            Thread.ofPlatform().daemon().start(() -> {
+                try {
+                    Thread.sleep(3000);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                stop.set(true);
+            });
+            long started = System.nanoTime();
+            RunOutcome outcome = new RunService(CLOCK, false).run(new RunRequest(ws, "lab", List.of("sleeper.yaml"),
+                    Locale.ENGLISH, Map.of()), recorder, stop::get);
+
+            assertThat(java.time.Duration.ofNanos(System.nanoTime() - started)).isLessThan(java.time.Duration.ofSeconds(20));
+            assertThat(outcome.stopped()).isTrue();
+            StepResult step = recorder.finished.getFirst().steps().getFirst();
+            assertThat(step.messageKey()).isEqualTo("step.exec.stopped");
+        } finally {
+            System.setProperty("user.home", realHome);
+        }
+    }
 }

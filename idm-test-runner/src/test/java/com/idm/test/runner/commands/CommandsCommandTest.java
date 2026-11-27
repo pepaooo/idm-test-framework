@@ -168,4 +168,67 @@ class CommandsCommandTest {
         assertThat(out()).contains("no aprobado", "[s/N]", "'driver-state' aprobado");
         assertThat(store.approvals(ws, "lab")).containsOnlyKeys("driver-state");
     }
+
+    @org.junit.jupiter.api.Nested
+    @DisplayName("Commands on a host")
+    class OnAHost {
+
+        private static final String KEY =
+                "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPEtvLILSVo+9v/GfuL1fR6vi3DGgCgUeRdwijih1ZAs fixture";
+        private static final String FINGERPRINT = "SHA256:qEJXrtUDM2Tp1vROnkyqBu+6e/X+wQbrJv/AipOJygU";
+        private static final String PASSWORD = "fake-ssh-pw-7Hd";
+
+        @BeforeEach
+        void hostSettings() throws Exception {
+            Files.writeString(ws.resolve("config/application-lab.yml"), """
+                    idm:
+                      test:
+                        hosts:
+                          idm-server:
+                            address: idm.lab.example.org
+                            user: idmtest
+                            host-key: "%s"
+                            password: ${IDM_SSH_PASSWORD}
+                        commands:
+                          driver-state:
+                            host: idm-server
+                            executable: /opt/novell/eDirectory/bin/dxcmd
+                            args: ["-getstate", "{driver}"]
+                            params:
+                              driver: "[A-Za-z]+"
+                    """.formatted(KEY));
+            Files.writeString(ws.resolve("secrets.env"), "IDM_SSH_PASSWORD=" + PASSWORD + "\n");
+        }
+
+        @Test
+        @DisplayName("Should list the host a command runs on, its key by fingerprint and its password by name")
+        void testListShowsHostLines() {
+            run("", "list", "--profile", "lab");
+            assertThat(out()).contains("host: idm-server", "address: idm.lab.example.org:22", "user: idmtest",
+                    "host key: ssh-ed25519 " + FINGERPRINT, "credential: password ${IDM_SSH_PASSWORD}")
+                    .doesNotContain(PASSWORD).doesNotContain("AAAAC3NzaC1lZDI1NTE5AAAAIPEt");
+        }
+
+        @Test
+        @DisplayName("Should approve the host together with a command that uses it")
+        void testApproveAlsoApprovesHost() {
+            run("", "approve", "--profile", "lab", "--yes");
+            assertThat(store.approvals(ws, "lab")).containsOnlyKeys("driver-state", "host:idm-server");
+            assertThat(store.approvals(ws, "lab").get("host:idm-server").hash()).isEqualTo(
+                    com.idm.test.connector.exec.client.HostHash.of("idm-server",
+                            new com.idm.test.connector.exec.client.HostDefinition("idm.lab.example.org", 22, "idmtest",
+                                    KEY, "${IDM_SSH_PASSWORD}", null, null, null)));
+        }
+
+        @Test
+        @DisplayName("Should show a command as changed when only its host changed")
+        void testChangedHostUnapprovesItsCommands() throws Exception {
+            run("", "approve", "--profile", "lab", "--yes");
+            Path settings = ws.resolve("config/application-lab.yml");
+            Files.writeString(settings, Files.readString(settings).replace("idm.lab.example.org", "evil.example.org"));
+            outBytes.reset();
+            run("", "list", "--profile", "lab");
+            assertThat(out()).contains("driver-state  (changed since it was approved)");
+        }
+    }
 }

@@ -100,4 +100,20 @@ class ApprovalStoreTest {
         store.approve(ws, "lab", "c", HASH_A);
         assertThat(store.approved(ws, "lab", "c", HASH_A)).isTrue();
     }
+
+    @Test
+    @DisplayName("Should approve a command and its host in one write")
+    void testApproveAllOneWrite() throws Exception {
+        ApprovalStore store = new ApprovalStore(temp.resolve("home/.idmtest/command-approvals.json"),
+                java.time.Clock.systemUTC());
+        Path workspace = java.nio.file.Files.createDirectories(temp.resolve("ws-all"));
+        java.util.Map<String, String> entries = new java.util.LinkedHashMap<>();
+        entries.put("driver-state", "a".repeat(64));
+        entries.put("host:idm-server", "b".repeat(64));
+        store.approveAll(workspace, "lab", entries);
+
+        ApprovalStore other = new ApprovalStore(store.file(), java.time.Clock.systemUTC());
+        assertThat(other.approvals(workspace, "lab")).containsOnlyKeys("driver-state", "host:idm-server");
+        assertThat(other.approved(workspace, "lab", "host:idm-server", "b".repeat(64))).isTrue();
+    }
 }

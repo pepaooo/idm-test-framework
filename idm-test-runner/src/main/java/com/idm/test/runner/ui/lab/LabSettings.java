@@ -472,7 +472,7 @@ public final class LabSettings {
         if (hash == null || !hash.equals(command.hash())) {
             throw new ApiError(HttpStatus.CONFLICT, Message.of("runner.ui.lab.command.changed", name));
         }
-        commands.approve(root, profile, name, hash);
+        commands.approve(root, profile, name, command);
     }
 
     private static void use(Map<String, Set<String>> users, String id, String scenario) {

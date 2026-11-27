@@ -132,4 +132,15 @@ describe('Registered commands in the lab', () => {
     expect(within(plain).queryByRole('img', { name: /runs commands/ })).not.toBeInTheDocument();
     expect(await screen.findByText('This run starts commands on this machine: java-version')).toBeInTheDocument();
   });
+
+  it('a remote command shows its host', async () => {
+    const remote = javaCommand('not-approved');
+    start({ lab: { systems: [directory('ready'), { ...remote, command: { ...remote.command!, host: 'idm-server' } }] } });
+    const panel = await openPanel();
+    await userEvent.click(within(panel).getByRole('tab', { name: /java-version/ }));
+    const definition = within(panel).getByRole('tabpanel');
+    expect(definition).toHaveTextContent('Runs on hostidm-server');
+    expect(definition).toHaveTextContent('it runs on host idm-server');
+    expect(definition).not.toHaveTextContent('it runs on this computer');
+  });
 });

@@ -34,6 +34,9 @@ export function requiredForNew(kind: LabKind, valueOf: (key: string) => string):
     case 'folder':
       required.add('path');
       break;
+    case 'host':
+      ['address', 'user', 'host-key'].forEach((key) => required.add(key));
+      break;
   }
   return required;
 }
@@ -72,5 +75,7 @@ export function newSystemId(kind: LabKind, name: string): string {
       return 'soap';
     case 'folder':
       return `folder:${name}`;
+    case 'host':
+      return `host:${name}`;
   }
 }

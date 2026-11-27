@@ -4,6 +4,7 @@ import { Badge } from '../components/Badge';
 import { t } from '../i18n';
 import { DeleteConnectionDialog } from './DeleteConnectionDialog';
 import { FOLDER_ACCESS, newSystemId, OAUTH_KEYS, SYSTEM_NAME, templateFields } from './fieldTemplates';
+import { HostApproval } from './HostApproval';
 import type { LabField, LabKind, LabSystem, LabView, TestResult } from './types';
 
 interface Props {
@@ -214,6 +215,8 @@ export function SystemForm({ system, existingIds, templates, profile, readOnly, 
   };
 
   const shownResult = result ?? system?.lastTest ?? null;
+  /** A host is tested only as saved and approved on this machine (ADR 0009). */
+  const hostUntestable = (system?.kind ?? kind) === 'host' && (!system || dirty || system.host?.approval !== 'approved');
   const fromSharedFile = fields.some((f) => f.state === 'application.yml');
   const profileFile = `config/application-${profile}.yml`;
 
@@ -241,6 +244,7 @@ export function SystemForm({ system, existingIds, templates, profile, readOnly, 
             <option value="rest">{t('ui.lab.kind.rest')}</option>
             {!existingIds.includes('soap') && <option value="soap">{t('ui.lab.kind.soap')}</option>}
             <option value="folder">{t('ui.lab.kind.folder')}</option>
+            <option value="host">{t('ui.lab.kind.host')}</option>
           </select>
           {kind !== 'soap' && (
             <>
@@ -435,12 +439,17 @@ export function SystemForm({ system, existingIds, templates, profile, readOnly, 
           );
         })}
       </div>
+      {system?.kind === 'host' && system.host && (
+        <HostApproval name={system.id.slice('host:'.length)} host={system.host} profile={profile} readOnly={readOnly}
+          onSaved={(view) => onSaved(view, system.id)} onStale={onTested} />
+      )}
       <div className="lab-actions">
         {system && <button ref={deleteButton} type="button" className="secondary lab-delete"
           disabled={!deletion?.allowed || readOnly || dirty || busy !== null}
           title={deletionReason ?? undefined}
           onClick={() => setConfirmingDelete(true)}>{t('ui.lab.delete.button')}</button>}
-        <button type="button" className="secondary" disabled={busy !== null || Boolean(nameProblem)} onClick={() => void test()}>
+        <button type="button" className="secondary" disabled={busy !== null || Boolean(nameProblem) || hostUntestable}
+          title={hostUntestable ? t('ui.lab.host.testHint') : undefined} onClick={() => void test()}>
           {busy === 'testing' ? t('ui.lab.testing') : t('ui.lab.test')}
         </button>
         <span role="status" className="lab-result">

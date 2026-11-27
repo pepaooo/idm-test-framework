@@ -34,12 +34,36 @@ export interface CommandInfo {
   encoding: string | null;
   approval: 'approved' | 'changed' | 'not-approved' | 'not-registered';
   hash: string | null;
+  /** The host it runs on over SSH (ADR 0009), or null when it runs on this machine. */
+  host?: string | null;
+}
+
+/**
+ * A host (LabSettings.HostView, ADR 0009) as approval covers it: the settings as written, the key by type
+ * and fingerprint, the credential by its reference. `hash` is what Approve approves; Test connection logs
+ * in only while `approval` is `approved`. Null fields when the settings do not bind.
+ */
+export interface HostInfo {
+  approval: 'approved' | 'changed' | 'not-approved';
+  hash: string | null;
+  address: string | null;
+  port: number | null;
+  user: string | null;
+  keyType: string | null;
+  fingerprint: string | null;
+  credential: string | null;
+  /** The commands that run on it, sorted. */
+  commands: string[];
+  /** How many of them are not approved here as they are now. */
+  commandsNeedingApproval: number;
+  /** Why the host is not usable (a broken rule), or null. */
+  problem: string | null;
 }
 
 export interface LabSystem {
-  /** `ldap`, `soap`, `directory:<name>`, `database:<name>`, `rest:<name>`, `folder:<name>` or `command:<name>`. */
+  /** `ldap`, `soap`, `directory:<name>`, `database:<name>`, `rest:<name>`, `folder:<name>`, `host:<name>` or `command:<name>`. */
   id: string;
-  kind: 'ldap' | 'database' | 'rest' | 'soap' | 'folder' | 'command';
+  kind: 'ldap' | 'database' | 'rest' | 'soap' | 'folder' | 'host' | 'command';
   name: string;
   usedByScenarios: string[];
   fields: LabField[];
@@ -48,6 +72,8 @@ export interface LabSystem {
   deletion?: { allowed: boolean; reason: string | null; files: string[] };
   /** Only for a `command` system. */
   command?: CommandInfo | null;
+  /** Only for a `host` system. */
+  host?: HostInfo | null;
 }
 
 /**

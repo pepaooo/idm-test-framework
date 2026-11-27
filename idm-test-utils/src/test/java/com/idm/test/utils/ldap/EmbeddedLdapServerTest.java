@@ -35,6 +35,24 @@ class EmbeddedLdapServerTest {
     }
 
     @Test
+    @DisplayName("Counts every request it receives, binds included, and searches separately")
+    void testCountsRequests() throws Exception {
+        try (EmbeddedLdapServer server =
+                     EmbeddedLdapServer.start(BASE_DN, BIND_DN, BIND_PASSWORD, 0, null)) {
+            long requests = server.requests();
+            long searches = server.searches();
+
+            try (LDAPConnection connection =
+                         new LDAPConnection("localhost", server.getPort(), BIND_DN, BIND_PASSWORD)) {
+                assertThat(connection.getEntry(BASE_DN)).isNotNull();
+            }
+
+            assertThat(server.searches() - searches).isEqualTo(1);
+            assertThat(server.requests() - requests).isEqualTo(2);
+        }
+    }
+
+    @Test
     @DisplayName("Should import entries from a classpath LDIF resource")
     void testLdifImport() throws Exception {
         try (EmbeddedLdapServer server = EmbeddedLdapServer.start(

@@ -31,7 +31,8 @@ workspace run code on every consultant's machine that pulls it.
    unapproved command; the workbench shows each definition exactly and never approves by itself.
 4. **Limits.** Every command has a timeout (its process tree is killed) and an output cap; stdin is
    closed. Output and command lines are masked like all evidence.
-5. **Local only.** Commands on another host (SSH) are a separate decision and ticket.
+5. **Local only.** Commands on another host (SSH) are a separate decision and ticket. *Superseded by
+   [ADR 0009](0009-registered-commands-on-remote-hosts.md) (ITF-75); points 1–4 stand.*
 
 ## Alternatives recorded
 

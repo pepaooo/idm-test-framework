@@ -11,7 +11,6 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.mock;
 
 @DisplayName("LDAP directories")
 class LdapDirectoriesTest {
@@ -38,8 +37,9 @@ class LdapDirectoriesTest {
     @Test
     @DisplayName("Connectors are looked up by name; names are sorted")
     void testOfConnectors() {
-        EdirectoryConnector ad = mock(EdirectoryConnector.class);
-        EdirectoryConnector edir = mock(EdirectoryConnector.class);
+        // Real connectors that never connect: only the lookup by name is under test.
+        EdirectoryConnector ad = new EdirectoryConnector(new LdapTemplate(new LdapContextSource()));
+        EdirectoryConnector edir = new EdirectoryConnector(new LdapTemplate(new LdapContextSource()));
 
         LdapDirectories directories = LdapDirectories.ofConnectors(Map.of("edir", edir, "ad", ad), "edir");
 

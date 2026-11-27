@@ -3,6 +3,16 @@ package com.idm.test.utils.ldap;
 import com.unboundid.ldap.listener.InMemoryDirectoryServer;
 import com.unboundid.ldap.listener.InMemoryDirectoryServerConfig;
 import com.unboundid.ldap.listener.InMemoryListenerConfig;
+import com.unboundid.ldap.listener.interceptor.InMemoryInterceptedAddRequest;
+import com.unboundid.ldap.listener.interceptor.InMemoryInterceptedCompareRequest;
+import com.unboundid.ldap.listener.interceptor.InMemoryInterceptedDeleteRequest;
+import com.unboundid.ldap.listener.interceptor.InMemoryInterceptedExtendedRequest;
+import com.unboundid.ldap.listener.interceptor.InMemoryInterceptedModifyDNRequest;
+import com.unboundid.ldap.listener.interceptor.InMemoryInterceptedModifyRequest;
+import com.unboundid.ldap.listener.interceptor.InMemoryInterceptedSASLBindRequest;
+import com.unboundid.ldap.listener.interceptor.InMemoryInterceptedSearchRequest;
+import com.unboundid.ldap.listener.interceptor.InMemoryInterceptedSimpleBindRequest;
+import com.unboundid.ldap.listener.interceptor.InMemoryOperationInterceptor;
 import com.unboundid.ldap.sdk.Entry;
 import com.unboundid.ldap.sdk.LDAPException;
 import com.unboundid.ldap.sdk.schema.Schema;
@@ -13,6 +23,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * An UnboundID in-memory LDAP directory for tests.
@@ -21,6 +32,11 @@ import java.io.InputStream;
  * {@code idm-test-scenarios} (ephemeral port, dc=test,dc=com). Standard schema validation
  * is deliberately left enabled so that malformed entries fail here rather than surfacing
  * later against a real directory.
+ * <p>
+ * The server counts the requests it receives ({@link #requests()}, {@link #searches()}), so a test
+ * can check what reached the directory without mocking the connector. UnboundID accepts an
+ * interceptor only before the server starts, so counting is always on; read the counters as a
+ * difference around the code under test.
  */
 public final class EmbeddedLdapServer implements AutoCloseable {
 
@@ -28,10 +44,12 @@ public final class EmbeddedLdapServer implements AutoCloseable {
 
     private final InMemoryDirectoryServer server;
     private final int port;
+    private final RequestCounter counter;
 
-    private EmbeddedLdapServer(InMemoryDirectoryServer server, int port) {
+    private EmbeddedLdapServer(InMemoryDirectoryServer server, int port, RequestCounter counter) {
         this.server = server;
         this.port = port;
+        this.counter = counter;
     }
 
     /**
@@ -77,13 +95,15 @@ public final class EmbeddedLdapServer implements AutoCloseable {
         }
         config.setListenerConfigs(InMemoryListenerConfig.createLDAPConfig("default", port));
         config.addAdditionalBindCredentials(bindDn, bindPassword);
+        RequestCounter counter = new RequestCounter();
+        config.addInMemoryOperationInterceptor(counter);
 
         InMemoryDirectoryServer server = new InMemoryDirectoryServer(config);
         server.add(buildBaseEntry(baseDn));
         server.startListening();
 
         int boundPort = server.getListenPort();
-        EmbeddedLdapServer embedded = new EmbeddedLdapServer(server, boundPort);
+        EmbeddedLdapServer embedded = new EmbeddedLdapServer(server, boundPort, counter);
 
         if (ldifClasspathResource != null) {
             embedded.importLdif(ldifClasspathResource);
@@ -148,6 +168,16 @@ public final class EmbeddedLdapServer implements AutoCloseable {
         return "ldap://localhost:" + port;
     }
 
+    /** Every request received since start, binds included: add, bind, compare, delete, extended, modify, modify DN, search. */
+    public long requests() {
+        return counter.requests.get();
+    }
+
+    /** Search requests received since start. */
+    public long searches() {
+        return counter.searches.get();
+    }
+
     public InMemoryDirectoryServer getServer() {
         return server;
     }
@@ -156,5 +186,58 @@ public final class EmbeddedLdapServer implements AutoCloseable {
     public void close() {
         log.info("Stopping embedded LDAP server on port {}", port);
         server.shutDown(true);
+    }
+
+    /** Counts each request as it arrives; the requests themselves pass through unchanged. */
+    private static final class RequestCounter extends InMemoryOperationInterceptor {
+
+        private final AtomicLong requests = new AtomicLong();
+        private final AtomicLong searches = new AtomicLong();
+
+        @Override
+        public void processAddRequest(InMemoryInterceptedAddRequest request) {
+            requests.incrementAndGet();
+        }
+
+        @Override
+        public void processSimpleBindRequest(InMemoryInterceptedSimpleBindRequest request) {
+            requests.incrementAndGet();
+        }
+
+        @Override
+        public void processSASLBindRequest(InMemoryInterceptedSASLBindRequest request) {
+            requests.incrementAndGet();
+        }
+
+        @Override
+        public void processCompareRequest(InMemoryInterceptedCompareRequest request) {
+            requests.incrementAndGet();
+        }
+
+        @Override
+        public void processDeleteRequest(InMemoryInterceptedDeleteRequest request) {
+            requests.incrementAndGet();
+        }
+
+        @Override
+        public void processExtendedRequest(InMemoryInterceptedExtendedRequest request) {
+            requests.incrementAndGet();
+        }
+
+        @Override
+        public void processModifyRequest(InMemoryInterceptedModifyRequest request) {
+            requests.incrementAndGet();
+        }
+
+        @Override
+        public void processModifyDNRequest(InMemoryInterceptedModifyDNRequest request) {
+            requests.incrementAndGet();
+        }
+
+        @Override
+        public void processSearchRequest(InMemoryInterceptedSearchRequest request) {
+            requests.incrementAndGet();
+            searches.incrementAndGet();
+        }
     }
 }

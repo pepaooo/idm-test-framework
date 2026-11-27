@@ -10,5 +10,6 @@ These records extract decisions from the approved design and later implementatio
 - [0006 — Restricted expressions for computed values](0006-restricted-expressions.md)
 - [0007 — An end-user runner, then a local web workbench](0007-end-user-runner-and-local-workbench.md)
 - [0008 — Registered commands, approved on each machine](0008-registered-commands-and-machine-approval.md)
+- [0009 — Registered commands on remote hosts, over SSH](0009-registered-commands-on-remote-hosts.md)
 
 When a decision changes, add a new record and mark the previous one superseded, linking both. Include context, decision, recorded alternatives, consequences and source evidence.

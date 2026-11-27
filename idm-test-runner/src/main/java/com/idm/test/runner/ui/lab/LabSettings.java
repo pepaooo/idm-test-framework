@@ -285,8 +285,11 @@ public final class LabSettings {
                                    String state) {
     }
 
-    /** The lab: its systems, and {@code defaultDirectory} null unless one has to be chosen. */
-    public record View(List<SystemView> systems, DefaultDirectory defaultDirectory) {
+    /**
+     * The lab: its systems, {@code defaultDirectory} null unless one has to be chosen, and the form
+     * "+ add" shows for a new system of each kind ({@link #templates}).
+     */
+    public record View(List<SystemView> systems, DefaultDirectory defaultDirectory, Map<String, List<Field>> templates) {
     }
 
     // --- reading --------------------------------------------------------------------------------
@@ -333,7 +336,28 @@ public final class LabSettings {
         DefaultDirectory defaultDirectory = refused.isEmpty() && !invalid ? null : new DefaultDirectory(
                 List.copyOf(refused), defaultChoice.choices(), mask.apply(defaultChoice.value()),
                 defaultChoice.source(), defaultChoice.state());
-        return new View(views, defaultDirectory);
+        return new View(views, defaultDirectory, templates(locale));
+    }
+
+    /**
+     * The fields of a system not configured yet, per kind that "+ add" offers (every kind but a
+     * command, which is read-only): its {@link FieldSpec} list with labels in {@code locale}, no
+     * values, and what an empty form requires. The front end keeps only the rules that change as
+     * values are typed; the server checks again on save.
+     */
+    static Map<String, List<Field>> templates(Locale locale) {
+        Map<String, List<Field>> templates = new LinkedHashMap<>();
+        for (Kind kind : Kind.values()) {
+            SystemRef ref = new SystemRef(kind.json(), kind, null);
+            Set<String> required = required(ref, Map.of(), new boolean[2]);
+            List<Field> fields = new ArrayList<>();
+            for (FieldSpec spec : ref.fields()) {
+                fields.add(new Field(spec.key(), Messages.render(Message.of(spec.labelKey()), locale), null, spec.secret(),
+                        NOT_SET, required.contains(spec.key())));
+            }
+            templates.put(kind.json(), List.copyOf(fields));
+        }
+        return templates;
     }
 
     /**

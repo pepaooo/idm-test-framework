@@ -1,69 +1,13 @@
-import { t } from '../i18n';
-import type { LabField, LabSystem } from './types';
-
-/** The kinds the lab panel edits: a registered command is read-only (CommandPanel). */
-type Kind = Exclude<LabSystem['kind'], 'command'>;
+import type { LabField, LabKind } from './types';
 
 /**
- * The fields of a system not configured yet ("+ add"), as LabSettings lists them per kind (its
- * FieldSpec lists): the server only describes systems it already knows, so a new one's form is
- * built here. Saving it sends these keys under the new id, which the server checks again.
+ * The fields a new system needs as values are typed. This mirrors LabSettings.required, which also
+ * decides the template's markers for an empty form; the server checks again on save. Its URL; with
+ * a user (bind DN, username), the password; with Use OAuth on, the OAuth client, its id, secret and
+ * token URL instead. SOAP needs the role service URL (the resource service URL only once a scenario
+ * uses resources, which a new system has none of).
  */
-const TEMPLATES: Record<Kind, [key: string, label: string, secret?: boolean][]> = {
-  ldap: [
-    ['label', 'ui.lab.field.label'],
-    ['url', 'ui.lab.field.url'],
-    ['base-dn', 'ui.lab.field.baseDn'],
-    ['user-dn', 'ui.lab.field.userDn'],
-    ['password', 'ui.lab.field.password', true],
-  ],
-  database: [
-    ['label', 'ui.lab.field.label'],
-    ['jdbc-url', 'ui.lab.field.jdbcUrl'],
-    ['username', 'ui.lab.field.username'],
-    ['password', 'ui.lab.field.password', true],
-    ['driver-class-name', 'ui.lab.field.driverClassName'],
-  ],
-  rest: [
-    ['label', 'ui.lab.field.label'],
-    ['base-url', 'ui.lab.field.baseUrl'],
-    ['username', 'ui.lab.field.username'],
-    ['password', 'ui.lab.field.password', true],
-    ['use-oauth', 'ui.lab.field.useOauth'],
-    ['oauth-client-name', 'ui.lab.field.oauthClientName'],
-    ['client-id', 'ui.lab.field.clientId'],
-    ['client-secret', 'ui.lab.field.clientSecret', true],
-    ['token-uri', 'ui.lab.field.tokenUri'],
-    ['scope', 'ui.lab.field.scope'],
-  ],
-  folder: [
-    ['label', 'ui.lab.field.label'],
-    ['path', 'ui.lab.field.path'],
-    ['access', 'ui.lab.field.access'],
-    ['delimiter', 'ui.lab.field.delimiter'],
-    ['quote', 'ui.lab.field.quote'],
-    ['encoding', 'ui.lab.field.encoding'],
-    ['line-ending', 'ui.lab.field.lineEnding'],
-    ['header', 'ui.lab.field.header'],
-    ['temp-suffix', 'ui.lab.field.tempSuffix'],
-    ['clock-skew', 'ui.lab.field.clockSkew'],
-  ],
-  soap: [
-    ['label', 'ui.lab.field.label'],
-    ['url', 'ui.lab.field.roleServiceUrl'],
-    ['resource-url', 'ui.lab.field.resourceServiceUrl'],
-    ['username', 'ui.lab.field.username'],
-    ['password', 'ui.lab.field.password', true],
-  ],
-};
-
-/**
- * The fields a new system needs, as LabSettings.required decides them for a configured one: its
- * URL; with a user (bind DN, username), the password; with Use OAuth on, the OAuth client, its id,
- * secret and token URL instead. SOAP needs the role service URL (the resource service URL only once
- * a scenario uses resources, which a new system has none of).
- */
-export function requiredForNew(kind: Kind, valueOf: (key: string) => string): Set<string> {
+export function requiredForNew(kind: LabKind, valueOf: (key: string) => string): Set<string> {
   const filled = (key: string) => valueOf(key).trim() !== '';
   const required = new Set<string>();
   switch (kind) {
@@ -94,17 +38,13 @@ export function requiredForNew(kind: Kind, valueOf: (key: string) => string): Se
   return required;
 }
 
-/** The form of a new system of `kind`, with `valueOf` the plain values typed so far. */
-export function templateFields(kind: Kind, valueOf: (key: string) => string = () => ''): LabField[] {
+/**
+ * The form of a new system of `kind`: the server's template for it (LabView.templates), with the
+ * required markers for `valueOf`, the plain values typed so far.
+ */
+export function templateFields(template: LabField[], kind: LabKind, valueOf: (key: string) => string = () => ''): LabField[] {
   const required = requiredForNew(kind, valueOf);
-  return TEMPLATES[kind].map(([key, label, secret = false]) => ({
-    key,
-    label: t(label),
-    value: null,
-    secret,
-    required: required.has(key),
-    state: 'not set',
-  }));
+  return template.map((field) => ({ ...field, required: required.has(field.key) }));
 }
 
 /** The REST fields that belong to its OAuth client: shown only while "Use OAuth" is on. */
@@ -120,7 +60,7 @@ export const FOLDER_ACCESS = ['read', 'write', 'read-write'] as const;
 export const SYSTEM_NAME = /^[A-Za-z0-9_-]+$/;
 
 /** The id of a new system of `kind` named `name` (the default directory and SOAP have no name). */
-export function newSystemId(kind: Kind, name: string): string {
+export function newSystemId(kind: LabKind, name: string): string {
   switch (kind) {
     case 'ldap':
       return name === '' ? 'ldap' : `directory:${name}`;

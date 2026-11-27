@@ -5,9 +5,9 @@ import { Workbench } from '../workbench/Workbench';
 import { setLanguage } from '../i18n';
 import { WORKSPACE, workbenchServer } from '../test/workbenchServer';
 import { emitServerEvent } from '../test/browserFakes';
-import { defaultDirectoryNeeded, directory, hrDatabase, hrOutFolder, labRoutes, namedDirectory, rest, type LabRoutesOptions } from '../test/labServer';
+import { defaultDirectoryNeeded, directory, hrDatabase, hrOutFolder, labRoutes, namedDirectory, rest, TEMPLATES, type LabRoutesOptions, type LabViewInput } from '../test/labServer';
 import type { Answer } from '../test/fakeServer';
-import type { LabSystem, LabView } from './types';
+import type { LabSystem } from './types';
 
 vi.mock('../workbench/monaco/CodeEditor', async () => ({ default: (await import('../test/fakeCodeEditor')).FakeCodeEditor }));
 vi.mock('../workbench/monaco/DiffView', async () => ({ default: (await import('../test/fakeCodeEditor')).FakeDiffView }));
@@ -16,7 +16,7 @@ vi.mock('../workbench/monaco/DiffView', async () => ({ default: (await import('.
 const TYPED = 'fake-typed-secret-7Qx';
 
 function start(options: Partial<LabRoutesOptions> & { systems?: LabSystem[] } = {}) {
-  const views: Record<string, LabView | (() => LabView)> = options.views ?? {
+  const views: Record<string, LabViewInput | (() => LabViewInput)> = options.views ?? {
     lab: { systems: options.systems ?? [directory('ready'), rest('untested'), hrDatabase('missing')] },
   };
   const server = workbenchServer({ files: {}, routes: labRoutes({ ...options, views }) });
@@ -523,6 +523,16 @@ describe('Lab panel', () => {
       expect(within(form).getByRole('button', { name: 'Save' })).toBeDisabled();
     });
 
+    it('+ add builds its form from the templates the server sent', async () => {
+      const database = TEMPLATES.database.map((f) => (f.key === 'jdbc-url' ? { ...f, label: 'Server-sent JDBC URL' } : f));
+      start({ views: { lab: { systems: [directory('ready')], templates: { ...TEMPLATES, database } } } });
+      const panel = await openPanel();
+      await userEvent.click(within(panel).getByRole('button', { name: '+ add' }));
+      const form = within(panel).getByRole('tabpanel');
+      await userEvent.selectOptions(within(form).getByLabelText('Kind'), 'database');
+      expect(within(form).getByLabelText(/^Server-sent JDBC URL/)).toBeRequired();
+    });
+
     it('+ add marks what the server will need: the URL, and a password once a user is given', async () => {
       start({ systems: [directory('ready')] });
       const panel = await openPanel();
@@ -575,7 +585,7 @@ describe('Lab panel', () => {
   describe('default directory choice', () => {
     const ad = () => namedDirectory('ad', 'ready');
     const edirectory = (used: string[] = []) => namedDirectory('edirectory', 'ready', used);
-    const needing = (extra = {}): LabView => ({ systems: [ad(), edirectory()], defaultDirectory: defaultDirectoryNeeded(extra) });
+    const needing = (extra = {}): LabViewInput => ({ systems: [ad(), edirectory()], defaultDirectory: defaultDirectoryNeeded(extra) });
     const defaultPuts = (server: ReturnType<typeof start>['server']) =>
       server.sent.filter((r) => r.method === 'PUT' && r.url.startsWith('/api/lab/default-directory'));
 

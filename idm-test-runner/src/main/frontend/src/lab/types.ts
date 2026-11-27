@@ -65,10 +65,18 @@ export interface DefaultDirectory {
   state: 'missing' | 'invalid';
 }
 
+/** The kinds "+ add" offers: a registered command is read-only (CommandPanel). */
+export type LabKind = Exclude<LabSystem['kind'], 'command'>;
+
 export interface LabView {
   systems: LabSystem[];
   /** Absent or null when steps without `directory:` have a directory. */
   defaultDirectory?: DefaultDirectory | null;
+  /**
+   * The form of a new system of each kind (LabSettings.templates): the server's field list, labels
+   * in the request's language, no values, and what an empty form requires.
+   */
+  templates: Record<LabKind, LabField[]>;
 }
 
 /**

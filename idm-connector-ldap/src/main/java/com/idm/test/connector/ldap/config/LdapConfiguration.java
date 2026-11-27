@@ -1,6 +1,8 @@
 package com.idm.test.connector.ldap.config;
 
 import com.idm.test.connector.ldap.client.EdirectoryConnector;
+import com.idm.test.connector.ldap.client.DirectorySettings;
+import com.idm.test.connector.ldap.client.DirectoryType;
 import com.idm.test.connector.ldap.client.LdapDirectories;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,9 +38,13 @@ public class LdapConfiguration {
     public LdapDirectories ldapDirectories(LdapProperties ldapProperties, LdapDirectoriesProperties directoriesProperties) {
         Map<String, LdapProperties> configs =
                 directoryConfigs(ldapProperties, directoriesProperties.getDirectories(), log::warn);
+        // Every type is parsed before anything is built, so an unknown one fails startup by itself.
+        Map<String, DirectorySettings> settings = new TreeMap<>();
+        configs.forEach((name, config) -> settings.put(name, new DirectorySettings(
+                DirectoryType.parse(name, config.getType()), config.getUrl(), config.getBaseDn())));
         Map<String, LdapTemplate> templates = new TreeMap<>();
-        configs.forEach((name, config) -> templates.put(name, buildTemplate(name, config)));
-        LdapDirectories directories = LdapDirectories.of(templates, directoriesProperties.getDefaultDirectory());
+        configs.forEach((name, config) -> templates.put(name, buildTemplate(name, config, settings.get(name).type())));
+        LdapDirectories directories = LdapDirectories.of(templates, settings, directoriesProperties.getDefaultDirectory());
         log.info("LDAP directories {} (default: {})", directories.names(), directories.defaultName().orElse("none"));
         return directories;
     }
@@ -73,7 +79,20 @@ public class LdapConfiguration {
     }
 
     /** Context source, then an optional pool, then the template: the chain one directory always used. */
+    /**
+     * How a directory's connections treat referrals. Active Directory hands out referrals to names
+     * the test machine often can't resolve (DomainDnsZones, other domains), and following them can
+     * stall a step, so they are ignored there; other directories keep following them.
+     */
+    static String referral(DirectoryType type) {
+        return type == DirectoryType.ACTIVE_DIRECTORY ? "ignore" : "follow";
+    }
+
     static LdapTemplate buildTemplate(String name, LdapProperties config) {
+        return buildTemplate(name, config, DirectoryType.parse(name, config.getType()));
+    }
+
+    static LdapTemplate buildTemplate(String name, LdapProperties config, DirectoryType type) {
         if (config.getUrl() == null || config.getUrl().isBlank()) {
             throw new IllegalStateException("idm.test.directories." + name + ".url is not set");
         }
@@ -85,7 +104,7 @@ public class LdapConfiguration {
         contextSource.setUserDn(config.getUserDn());
         contextSource.setPassword(config.getPassword());
         contextSource.setPooled(false); // PooledContextSource below does the pooling
-        contextSource.setReferral("follow");
+        contextSource.setReferral(referral(type));
         try {
             contextSource.afterPropertiesSet();
         } catch (Exception e) {

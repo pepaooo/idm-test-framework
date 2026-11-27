@@ -50,9 +50,20 @@ public class EdirectoryConnector {
     private static final Logger log = LoggerFactory.getLogger(EdirectoryConnector.class);
 
     private final LdapTemplate ldapTemplate;
+    private final DirectorySettings settings;
 
     public EdirectoryConnector(LdapTemplate ldapTemplate) {
+        this(ldapTemplate, DirectorySettings.plain());
+    }
+
+    public EdirectoryConnector(LdapTemplate ldapTemplate, DirectorySettings settings) {
         this.ldapTemplate = ldapTemplate;
+        this.settings = settings == null ? DirectorySettings.plain() : settings;
+    }
+
+    /** The directory's type, URL and base. */
+    public DirectorySettings settings() {
+        return settings;
     }
 
     /**

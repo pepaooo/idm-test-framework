@@ -39,8 +39,15 @@ public final class LdapDirectories implements AutoCloseable {
 
     /** One connector per template, sharing that template (and so its connection pool). */
     public static LdapDirectories of(Map<String, LdapTemplate> templates, String configuredDefault) {
+        return of(templates, Map.of(), configuredDefault);
+    }
+
+    /** As {@link #of(Map, String)}, each connector also knowing its directory's settings (plain when absent). */
+    public static LdapDirectories of(Map<String, LdapTemplate> templates, Map<String, DirectorySettings> settings,
+                                     String configuredDefault) {
         Map<String, EdirectoryConnector> connectors = new TreeMap<>();
-        templates.forEach((name, template) -> connectors.put(name, new EdirectoryConnector(template)));
+        templates.forEach((name, template) ->
+                connectors.put(name, new EdirectoryConnector(template, settings.get(name))));
         return new LdapDirectories(templates, connectors, configuredDefault);
     }
 

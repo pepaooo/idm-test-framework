@@ -1803,4 +1803,16 @@ class ScenarioEngineTest {
 
         assertThat(String.valueOf(result.steps())).doesNotContain("Lit3ral-Value");
     }
+
+    @Test
+    @DisplayName("Only values under a key named password are masked by value: passwordRequired: TRUE is not (ITF-33 review)")
+    void testOnlyPasswordKeysMaskedByValue() {
+        ScenarioEngine engine = engineWith(echo());
+
+        ScenarioResult result = engine.run(scenario(
+                new StepSpec("echo", Map.of("passwordRequired", "TRUE", "note", "TRUE"))), "t.yaml");
+
+        assertThat(engine.secretValues().values()).doesNotContain("TRUE");
+        assertThat(result.steps().get(0).message()).isEqualTo("sent TRUE");
+    }
 }

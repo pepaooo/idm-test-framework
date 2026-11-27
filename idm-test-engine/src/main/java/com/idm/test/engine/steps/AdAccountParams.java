@@ -22,11 +22,18 @@ final class AdAccountParams {
     private final String password;
     private final Boolean enabled;
     private final StepOutcome failure;
+    /** The scenario wrote userAccountControl itself, so the step writes none of its own. */
+    private final boolean accountControlGiven;
 
     private AdAccountParams(String password, Boolean enabled, StepOutcome failure) {
+        this(password, enabled, failure, false);
+    }
+
+    private AdAccountParams(String password, Boolean enabled, StepOutcome failure, boolean accountControlGiven) {
         this.password = password;
         this.enabled = enabled;
         this.failure = failure;
+        this.accountControlGiven = accountControlGiven;
     }
 
     /**
@@ -70,7 +77,7 @@ final class AdAccountParams {
             }
             enabled = flag;
         }
-        return new AdAccountParams(password, enabled, null);
+        return new AdAccountParams(password, enabled, null, named(attributes, AccountControl.ATTRIBUTE) != null);
     }
 
     /** The first of {@code names} that {@code attributes} has, ignoring case, as the scenario wrote it. */
@@ -113,9 +120,14 @@ final class AdAccountParams {
     /**
      * The {@code userAccountControl} an ldap.create writes: 512 when enabled, 514 when disabled;
      * with no {@code enabled:}, enabled when a password is given (a scenario that gives one means
-     * an account someone can use), else nothing, and AD's own default applies.
+     * an account someone can use), else nothing, and AD's own default applies. When the scenario
+     * writes {@code userAccountControl} itself (only possible without {@code enabled:}), its value
+     * stands and the step writes none.
      */
     Integer createAccountControl() {
+        if (accountControlGiven) {
+            return null;
+        }
         boolean on = enabled != null ? enabled : password != null;
         if (enabled == null && password == null) {
             return null;

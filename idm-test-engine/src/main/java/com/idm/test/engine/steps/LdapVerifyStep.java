@@ -56,6 +56,17 @@ public final class LdapVerifyStep implements StepType {
         return Set.of();
     }
 
+    /** Neither or both of dn/find, or nothing to do, caught at validation (spec §7). */
+    @Override
+    public java.util.Optional<Message> literalProblem(Map<String, Object> params) {
+        java.util.Optional<Message> problem = LdapEntry.presenceProblem("ldap.verify", params);
+        if (problem.isEmpty() && !params.containsKey("expect") && !params.containsKey("exists")
+                && !params.containsKey(ENABLED) && !params.containsKey(LOGIN)) {
+            return java.util.Optional.of(Message.of("step.ldap.verify.nothingToCheck", LdapEntry.written(params)));
+        }
+        return problem;
+    }
+
     @Override
     public Set<String> acceptedParams() {
         return Set.of("dn", "find", "expect", "exists", "wait", "directory", ENABLED, LOGIN);

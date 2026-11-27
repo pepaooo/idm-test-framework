@@ -35,6 +35,13 @@ public final class LdapDeleteStep implements StepType {
         return Set.of();
     }
 
+    /** Neither or both of dn/find, or nothing to do, caught at validation (spec §7). */
+    @Override
+    public java.util.Optional<Message> literalProblem(Map<String, Object> params) {
+        java.util.Optional<Message> problem = LdapEntry.presenceProblem("ldap.delete", params);
+        return problem;
+    }
+
     @Override
     public Set<String> acceptedParams() {
         return Set.of("dn", "find", "directory");

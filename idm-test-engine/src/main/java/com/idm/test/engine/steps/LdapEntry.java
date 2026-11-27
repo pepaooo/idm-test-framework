@@ -67,6 +67,28 @@ final class LdapEntry {
         return new Request(step, target, LdapTarget.requested(params), null, equalities, text.toString(), null);
     }
 
+    /**
+     * For {@code ScenarioValidator} (via {@code StepType.literalProblem}): neither or both of
+     * {@code dn} and {@code find}, plain from the keys as written, so {@code idmtest validate} and
+     * the workbench catch it before the run (spec §7). Values are not looked at.
+     */
+    static java.util.Optional<Message> presenceProblem(String step, Map<String, Object> params) {
+        boolean hasDn = params.containsKey("dn");
+        boolean hasFind = params.containsKey("find");
+        if (hasDn && hasFind) {
+            return java.util.Optional.of(Message.of("step.ldap.find.dnAndFind", step));
+        }
+        if (!hasDn && !hasFind) {
+            return java.util.Optional.of(Message.of("step.ldap.find.neither", step));
+        }
+        return java.util.Optional.empty();
+    }
+
+    /** The entry as a validation message names it: the dn or the search, as written. */
+    static String written(Map<String, Object> params) {
+        return String.valueOf(params.containsKey("dn") ? params.get("dn") : params.get("find"));
+    }
+
     /** The relative DN to work on; null when {@link #missing()}. */
     String dn() {
         return dn;

@@ -1286,4 +1286,24 @@ class LdapStepsTest {
         assertThat(outcome.message()).doesNotContain("Sekr3t-Find-77").contains("secretAnswer=***");
         assertThat(((LdapEvidence) outcome.evidence()).find()).isEqualTo("secretAnswer=***");
     }
+
+    @Test
+    @DisplayName("Validation catches neither or both of dn/find, and an update or verify with nothing to do (ITF-33 review)")
+    void testLiteralProblems() {
+        LdapVerifyStep verify = new LdapVerifyStep(directories);
+        LdapUpdateStep update = new LdapUpdateStep(directories);
+        LdapDeleteStep delete = new LdapDeleteStep(directories);
+
+        assertThat(delete.literalProblem(Map.of())).hasValueSatisfying(m -> assertThat(m.key()).isEqualTo("step.ldap.find.neither"));
+        assertThat(delete.literalProblem(Map.of("dn", "a", "find", Map.of("uid", "a"))))
+                .hasValueSatisfying(m -> assertThat(m.key()).isEqualTo("step.ldap.find.dnAndFind"));
+        assertThat(update.literalProblem(Map.of("dn", "a")))
+                .hasValueSatisfying(m -> assertThat(m.key()).isEqualTo("step.ldap.update.nothingToChange"));
+        assertThat(verify.literalProblem(Map.of("find", Map.of("uid", "a"))))
+                .hasValueSatisfying(m -> assertThat(m.key()).isEqualTo("step.ldap.verify.nothingToCheck"));
+
+        assertThat(delete.literalProblem(Map.of("dn", "${x}"))).isEmpty();
+        assertThat(update.literalProblem(Map.of("find", Map.of("uid", "a"), "enabled", false))).isEmpty();
+        assertThat(verify.literalProblem(Map.of("dn", "a", "login", Map.of("password", "${p}")))).isEmpty();
+    }
 }

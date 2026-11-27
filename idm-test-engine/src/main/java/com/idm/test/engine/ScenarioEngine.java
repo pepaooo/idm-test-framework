@@ -10,7 +10,6 @@ import com.idm.test.engine.model.WaitSpec;
 import com.idm.test.engine.result.CleanupResult;
 import com.idm.test.engine.result.ResultText;
 import com.idm.test.engine.result.SecretValues;
-import com.idm.test.engine.result.Secrets;
 import com.idm.test.engine.result.CleanupStatus;
 import com.idm.test.engine.result.ScenarioResult;
 import com.idm.test.engine.result.StepResult;
@@ -208,12 +207,15 @@ public final class ScenarioEngine {
     }
 
     /**
-     * Adds to the run's secret values every text under a secret-looking key in {@code value}, at
-     * any depth; under such a key, every text inside it. {@code key} is the key {@code value} sits
-     * under, or null at the top.
+     * Adds to the run's secret values every text under a key named {@code password} in
+     * {@code value}, at any depth (a step's {@code password:}, {@code login.password}, a fixture's
+     * generated password); under such a key, every text inside it. Only that exact name, ignoring
+     * case: a key that merely contains a secret-looking word, such as eDirectory's
+     * {@code passwordRequired: TRUE}, is masked by name where it is written, not by value everywhere.
+     * {@code key} is the key {@code value} sits under, or null at the top.
      */
     private void collectSecrets(String key, Object value) {
-        boolean secret = key != null && Secrets.isSecret(key);
+        boolean secret = passwordKey(key);
         switch (value) {
             case null -> { }
             case String text -> {
@@ -234,7 +236,7 @@ public final class ScenarioEngine {
      * resolved.
      */
     private void collectLiteralSecrets(String key, Object value) {
-        boolean secret = key != null && Secrets.isSecret(key);
+        boolean secret = passwordKey(key);
         switch (value) {
             case null -> { }
             case String text -> {
@@ -247,6 +249,11 @@ public final class ScenarioEngine {
             case Collection<?> values -> values.forEach(inner -> collectLiteralSecrets(key, inner));
             default -> { }
         }
+    }
+
+    /** The key whose values are masked by value (spec §5.6): {@code password}, ignoring case. */
+    private static boolean passwordKey(String key) {
+        return "password".equalsIgnoreCase(key);
     }
 
     /** {@code listener} told only masked texts, masked with the values known at each call. */

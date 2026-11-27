@@ -520,4 +520,16 @@ class LdapAdStepsTest {
         assertFinal(noRequests(() -> verify(ad, attempts(), "dn", "cn=v1")), "checks nothing");
         assertFinal(noRequests(() -> verify(ad, attempts(), "dn", "cn=v1", "exists", true, "enabled", true)), "'exists'");
     }
+
+    @Test
+    @DisplayName("ldap.create with password: keeps a userAccountControl the scenario wrote (ITF-33 review)")
+    void testCreateKeepsScenarioAccountControl() throws Exception {
+        Map<String, Object> attributes = new HashMap<>(person("p13"));
+        attributes.put("userAccountControl", "66048");
+
+        StepOutcome outcome = create(ad, "dn", "cn=p13", "password", "Good-Pass-13", "attributes", attributes);
+
+        assertThat(outcome.success()).as(outcome.message()).isTrue();
+        assertThat(entry("p13").getAttributeValue("userAccountControl")).isEqualTo("66048");
+    }
 }

@@ -38,4 +38,20 @@ class ShippedExamplesTest {
                     .doesNotThrowAnyException();
         }
     }
+
+    @Test
+    @DisplayName("Validation refuses a cleanup ldap.delete with neither dn nor find (ITF-33 review)")
+    void testDeleteWithoutDnOrFindRefused() {
+        LdapDirectories none = LdapDirectories.ofConnectors(Map.of(), null);
+        Map<String, StepType> registry = Map.of("ldap.delete", new LdapDeleteStep(none), "ldap.create", new LdapCreateStep(none));
+        var scenario = ScenarioLoader.load(new java.io.ByteArrayInputStream("""
+                name: x
+                steps:
+                  - ldap.create: { dn: cn=a }
+                cleanup:
+                  - ldap.delete: { directory: ad }
+                """.getBytes(java.nio.charset.StandardCharsets.UTF_8)), "x.yaml");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> EngineFactory.validator(registry).validate(scenario, "x.yaml"))
+                .hasMessageContaining("neither 'dn' nor 'find'");
+    }
 }

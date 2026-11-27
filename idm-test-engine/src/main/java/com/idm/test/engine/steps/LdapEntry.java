@@ -86,7 +86,12 @@ final class LdapEntry {
 
     /** The entry as a validation message names it: the dn or the search, as written. */
     static String written(Map<String, Object> params) {
-        return String.valueOf(params.containsKey("dn") ? params.get("dn") : params.get("find"));
+        if (params.containsKey("dn") || !(params.get("find") instanceof Map<?, ?> find)) {
+            return String.valueOf(params.containsKey("dn") ? params.get("dn") : params.get("find"));
+        }
+        StringJoiner text = new StringJoiner(", ");
+        find.forEach((name, value) -> text.add(name + "=" + (Secrets.isSecret(String.valueOf(name)) ? Secrets.MASK : value)));
+        return text.toString();
     }
 
     /** The relative DN to work on; null when {@link #missing()}. */

@@ -28,6 +28,17 @@
             <artifactId>spring-boot</artifactId>
         </dependency>
 
+        <!-- SSH client for commands on a host (ADR 0009) -->
+        <dependency>
+            <groupId>org.apache.sshd</groupId>
+            <artifactId>sshd-core</artifactId>
+        </dependency>
+        <!-- ssh-ed25519 keys: MINA reads them through this provider -->
+        <dependency>
+            <groupId>net.i2p.crypto</groupId>
+            <artifactId>eddsa</artifactId>
+        </dependency>
+
         <!-- Testing -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

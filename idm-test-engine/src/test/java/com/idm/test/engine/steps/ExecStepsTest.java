@@ -68,6 +68,8 @@ class ExecStepsTest {
         return new CommandDefinition(JAVA, args, params, null, null, timeout, null, exitCodes, "UTF-8");
     }
 
+    private CommandConnector connector;
+
     @BeforeEach
     void setUp() throws Exception {
         status = Files.writeString(dir.resolve("status.txt"), "starting");
@@ -83,11 +85,23 @@ class ExecStepsTest {
         definitions.put("touch-it", command(program("touch", marker.toString()), Map.of(), null, null));
         Map<String, RegisteredCommand> registered = new LinkedHashMap<>();
         definitions.forEach((name, definition) -> registered.put(name, RegisteredCommand.of(definition, definition)));
-        CommandConnector connector = new CommandConnector(registered, dir);
+        connector = new CommandConnector(registered, dir);
         // Everything is approved here except touch-it, whose approval is for another definition.
         CommandApproval approval = (name, hash) -> !name.equals("touch-it");
         run = new ExecRunStep(connector, approval);
         verify = new ExecVerifyStep(connector, approval);
+    }
+
+    @Test
+    @DisplayName("Should say a command was stopped with the run, not that it timed out")
+    void testStoppedWithTheRun() {
+        long started = System.nanoTime();
+        connector.stopWhen(() -> System.nanoTime() - started > Duration.ofMillis(500).toNanos());
+        StepOutcome outcome = run.execute(params("command", "slow"), false);
+        assertThat(outcome.success()).isFalse();
+        assertThat(outcome.message()).isEqualTo("command 'slow' was stopped because the run was stopped, "
+                + "with the processes it started");
+        assertThat(outcome.kind()).isEqualTo(FailureKind.SETUP);
     }
 
     /** A mutable, ordered parameter map, as the engine hands a step. */

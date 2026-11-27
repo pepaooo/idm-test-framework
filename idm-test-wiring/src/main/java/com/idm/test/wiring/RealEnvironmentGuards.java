@@ -2,7 +2,10 @@ package com.idm.test.wiring;
 
 import com.idm.test.connector.database.config.DatabaseProperties;
 import com.idm.test.connector.exec.client.CommandConnector;
+import com.idm.test.connector.exec.client.HostDefinition;
 import com.idm.test.connector.exec.client.RegisteredCommand;
+import com.idm.test.connector.exec.client.RegisteredHost;
+import com.idm.test.engine.steps.CommandProblems;
 import com.idm.test.connector.file.client.DelimitedFileConnector;
 import com.idm.test.connector.file.client.FileProblem;
 import com.idm.test.core.model.OperationResult;
@@ -373,12 +376,54 @@ public final class RealEnvironmentGuards {
                 throw refusal(locale, Message.of("runner.guard.unknownCommand", name,
                         commands == null ? Set.of() : commands.commandNames()));
             }
+            requireHost(name, command.get(), commands, locale);
             if (approval == null || !approval.approved(name, command.get().hash())) {
                 unapproved.add(name);
             }
         }
         if (!unapproved.isEmpty()) {
             throw refusal(locale, Message.of("runner.guard.commandNotApproved", unapproved));
+        }
+    }
+
+    /**
+     * A command on a host (ADR 0009) needs its host declared, its rules kept, and its credential resolved:
+     * a password that is set, or a key file that can be read. Never connects; names settings, never values.
+     */
+    private static void requireHost(String name, RegisteredCommand command, CommandConnector commands, Locale locale) {
+        String hostName = command.definition().host();
+        if (hostName == null) {
+            return;
+        }
+        RegisteredHost host = command.host();
+        if (host == null) {
+            throw refusal(locale, Message.of("runner.guard.unknownHost", name, hostName, commands.hostNames()));
+        }
+        if (host.problem().isPresent()) {
+            throw refusal(locale, CommandProblems.of(host.problem().get()));
+        }
+        String prefix = "idm.test.hosts." + hostName + ".";
+        HostDefinition resolved = host.resolved();
+        if (host.asWritten().password() != null) {
+            if (resolved.password() == null || resolved.password().isBlank() || resolved.password().contains("${")) {
+                throw refusal(locale, Message.of("runner.guard.hostCredential", hostName, prefix + "password"));
+            }
+            return;
+        }
+        String file = resolved.privateKeyFile();
+        boolean readable;
+        try {
+            readable = file != null && !file.contains("${") && java.nio.file.Files.isReadable(java.nio.file.Path.of(file));
+        } catch (RuntimeException e) {
+            readable = false;
+        }
+        if (!readable) {
+            throw refusal(locale, Message.of("runner.guard.hostCredential", hostName, prefix + "private-key-file"));
+        }
+        String passphrase = resolved.privateKeyPassphrase();
+        if (host.asWritten().privateKeyPassphrase() != null && (passphrase == null || passphrase.isBlank()
+                || passphrase.contains("${"))) {
+            throw refusal(locale, Message.of("runner.guard.hostCredential", hostName, prefix + "private-key-passphrase"));
         }
     }
 

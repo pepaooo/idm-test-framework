@@ -104,7 +104,7 @@ idm-test-framework/
 ├── idm-connector-rest/      # IdmRestConnector, RestAuthenticator (basic/OAuth2), JDK HTTP client
 ├── idm-connector-soap/      # Role and Resource service connectors (JAX-WS)
 ├── idm-connector-file/      # Delimited text files in named folders (DelimitedFileConnector, Commons CSV)
-├── idm-connector-exec/      # Registered local commands, no shell, per-machine approval (CommandConnector)
+├── idm-connector-exec/      # Registered commands, no shell, per-machine approval (CommandConnector); on a host over SSH
 ├── idm-connector-idm/       # Placeholder, no sources
 ├── idm-test-wiring/         # Spring wiring shared by runners: StepRegistry, EngineFactory, ScenarioNeeds,
 │                            # RealEnvironmentGuards, scenario sources, RunRecorder
@@ -133,7 +133,7 @@ Each connector does ONE thing:
 - **RestAuthenticator**: Authorization header from a REST target's settings (basic, or OAuth2 client credentials via Spring Security)
 - **RoleServiceConnector** / **ResourceServiceConnector**: SOAP clients for the NetIQ Role and Resource services
 - **DelimitedFileConnector**: delimited text files in named, access-controlled folders (`idm.test.files`)
-- **CommandConnector**: registered commands by name (`idm.test.commands`), argv without a shell, timeout kills the process tree; runs only definitions approved on the machine (ADR 0008, `~/.idmtest/command-approvals.json`)
+- **CommandConnector**: registered commands by name (`idm.test.commands`), argv without a shell, timeout kills the process tree; runs only definitions approved on the machine (ADR 0008, `~/.idmtest/command-approvals.json`); a command with `host:` runs on `idm.test.hosts.<name>` over SSH (RemoteRunner, Apache MINA SSHD, pinned host key, ADR 0009)
 
 ### 3. Runner and Workbench (`idm-test-runner`)
 - **RunService** (`run/`): the one run path shared by `idmtest run` and the workbench (settings, secrets, guards, drivers, masking, `reports/<run-id>/`).

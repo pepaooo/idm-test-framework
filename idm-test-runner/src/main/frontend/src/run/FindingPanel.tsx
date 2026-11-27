@@ -117,7 +117,7 @@ export function evidenceText(evidence: Evidence): string {
           : evidence.timedOut
             ? `timed out after ${took}`
             : `exit ${evidence.exitCode} · ${took}`;
-      lines.push(`${evidence.command} · ${state}`);
+      lines.push(`${evidence.command} · ${evidence.host ? `on host '${evidence.host}' · ` : ''}${state}`);
       if (evidence.argv?.length) {
         lines.push(evidence.argv.map((arg) => (arg === '' || /\s/.test(arg) ? `"${arg}"` : arg)).join(' '));
       }

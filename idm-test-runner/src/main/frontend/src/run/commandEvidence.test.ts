@@ -26,6 +26,10 @@ describe('Command evidence', () => {
     ]);
   });
 
+  it('names the host a command ran on, never its address', () => {
+    expect(evidenceText({ ...ran, host: 'idm-server' }).split('\n')[0]).toBe("driver-state · on host 'idm-server' · exit 0 · 1.2 s");
+  });
+
   it('says when it timed out, and when it never started', () => {
     expect(evidenceText({ ...ran, exitCode: -1, timedOut: true, durationMillis: 30000, stdout: null }).split('\n')[0])
       .toBe('driver-state · timed out after 30 s');

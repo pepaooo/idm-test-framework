@@ -309,7 +309,10 @@ idmtest commands list --profile lab
 `list` shows each command of the profile as it will run, and changes nothing: the executable, every
 argument (a secret as its `${NAME}`, never its value), each parameter with its pattern, the names of
 the environment variables it sets, the working folder, the timeout, the output cap and the exit codes,
-and whether it is approved, changed since its approval, or new.
+and whether it is approved, changed since its approval, or new. A command that runs on a host also
+shows the host: its name, address and port, user, the pinned key's type and SHA-256 fingerprint, and
+the credential by reference (`password ${IDM_SSH_PASSWORD}`). Compare the fingerprint with the server
+before you approve.
 
 ```bash
 idmtest commands approve --profile lab
@@ -318,7 +321,8 @@ idmtest commands approve --profile lab
 `approve` shows the same and asks `y/N` for each new or changed command (`s`/`sí` also mean yes).
 Name commands to approve only those: `idmtest commands approve --profile lab driver-state`. `--yes`
 approves without asking, for a pipeline whose operator has reviewed the definitions; it is accepted
-only with `approve`.
+only with `approve`. Approving a command that runs on a host also approves that host, which the
+workbench's **Test connection** needs.
 
 ```bash
 idmtest commands revoke --profile lab driver-state
@@ -327,7 +331,9 @@ idmtest commands revoke --profile lab driver-state
 `revoke` removes approvals (all of the profile's, without names). Approvals are kept in
 `~/.idmtest/command-approvals.json`, per workspace folder, profile and command, so they are yours and
 this machine's: a colleague who pulls the same workspace approves on their own machine. An approval
-lasts until the definition changes; rotating a secret in `secrets.env` does not ask again.
+lasts until the definition changes, or, for a command on a host, until the host's settings change;
+rotating a secret in `secrets.env` does not ask again. **Stop** in the workbench ends a running
+command at once, here or on its host.
 
 ## The workbench
 

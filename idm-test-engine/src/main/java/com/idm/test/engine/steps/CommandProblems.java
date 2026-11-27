@@ -27,6 +27,14 @@ public final class CommandProblems {
             case NOT_FOUND -> "step.exec.connector.notFound";
             case NO_WORKING_DIR -> "step.exec.connector.noWorkingDir";
             case START_FAILED -> "step.exec.connector.startFailed";
+            case HOST_NOT_CONFIGURED -> "step.exec.connector.hostNotConfigured";
+            case BAD_HOST -> "step.exec.connector.badHost";
+            case CONNECT_FAILED -> "step.exec.connector.connectFailed";
+            case HOST_KEY_MISMATCH -> "step.exec.connector.hostKeyMismatch";
+            case WEAK_HOST_KEY -> "step.exec.connector.weakHostKey";
+            case AUTH_FAILED -> "step.exec.connector.authFailed";
+            case REMOTE_SHELL_UNSAFE -> "step.exec.connector.remoteShellUnsafe";
+            case NO_REMOTE_TIMEOUT -> "step.exec.connector.noRemoteTimeout";
         };
     }
 }

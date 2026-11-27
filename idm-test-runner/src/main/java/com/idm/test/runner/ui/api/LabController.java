@@ -100,6 +100,19 @@ class LabController {
         return lab.read(workspace, name, locale(http));
     }
 
+    /**
+     * Approves on this machine host {@code name} as the panel showed it ({@code hash}; 409 when it changed
+     * since) and answers as GET does (ADR 0009). Test connection logs in only to an approved host.
+     */
+    @PostMapping("/api/lab/hosts/approve")
+    LabSettings.View approveHost(@RequestParam String profile, @RequestBody ApproveRequest request,
+                                 HttpServletRequest http) {
+        Path workspace = workspace();
+        String name = profile(profile);
+        lab.approveHost(workspace, name, request.name(), request.hash());
+        return lab.read(workspace, name, locale(http));
+    }
+
     @DeleteMapping("/api/lab")
     LabSettings.View delete(@RequestParam String profile, @RequestParam String systemId, HttpServletRequest http) {
         Path workspace = workspace();

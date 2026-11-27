@@ -5,7 +5,7 @@ import { Workbench } from '../workbench/Workbench';
 import { setLanguage } from '../i18n';
 import { WORKSPACE, workbenchServer } from '../test/workbenchServer';
 import { emitServerEvent } from '../test/browserFakes';
-import { defaultDirectoryNeeded, directory, hrDatabase, hrOutFolder, labRoutes, namedDirectory, rest, TEMPLATES, type LabRoutesOptions, type LabViewInput } from '../test/labServer';
+import { defaultDirectoryNeeded, directory, hrDatabase, hrOutFolder, idmHost, labRoutes, namedDirectory, rest, TEMPLATES, type LabRoutesOptions, type LabViewInput } from '../test/labServer';
 import type { Answer } from '../test/fakeServer';
 import type { LabSystem } from './types';
 
@@ -727,6 +727,63 @@ describe('Lab panel', () => {
       expect(within(panel).getByRole('tabpanel')).toHaveTextContent(
         'default-directory es "nope", que no es ninguno de los directorios configurados.',
       );
+    });
+  });
+
+  describe('hosts (ADR 0009)', () => {
+    it('+ add offers a host and builds its form from the template', async () => {
+      start({ systems: [directory('ready')] });
+      const panel = await openPanel();
+      await userEvent.click(within(panel).getByRole('button', { name: '+ add' }));
+      const form = within(panel).getByRole('tabpanel');
+      await userEvent.selectOptions(within(form).getByLabelText('Kind'), 'host');
+      expect(within(form).getByLabelText(/^Address/)).toBeRequired();
+      expect(within(form).getByLabelText(/^Host key/)).toBeRequired();
+      expect(within(form).getByLabelText(/^Password/)).not.toBeRequired();
+    });
+
+    it('an unapproved host shows its address, user and fingerprint with Approve on this machine', async () => {
+      const approved = { systems: [idmHost('approved', { commandsNeedingApproval: 0 })] };
+      const { server } = start({ systems: [idmHost('not-approved')], onApproveHost: () => ({ body: approved }) });
+      const form = await selectTab(await openPanel(), /idm-server/);
+      expect(form).toHaveTextContent('idm.lab.example.org:22');
+      expect(form).toHaveTextContent('idmtest');
+      expect(form).toHaveTextContent('ssh-ed25519 SHA256:qEJXrtUDM2Tp1vROnkyqBu+6e/X+wQbrJv/AipOJygU');
+      expect(form).toHaveTextContent('password ${IDM_SSH_PASSWORD}');
+      await userEvent.click(within(form).getByRole('button', { name: 'Approve on this machine' }));
+      const sent = server.sent.filter((r) => r.url.startsWith('/api/lab/hosts/approve'));
+      expect(sent).toHaveLength(1);
+      expect(sent[0].url).toBe('/api/lab/hosts/approve?profile=lab');
+      expect(sent[0].body).toEqual({ name: 'idm-server', hash: 'b'.repeat(64) });
+      await waitFor(() => expect(within(form).queryByRole('button', { name: 'Approve on this machine' })).toBeNull());
+    });
+
+    it('Test connection on an unapproved host is disabled', async () => {
+      start({ systems: [idmHost('changed')] });
+      const form = await selectTab(await openPanel(), /idm-server/);
+      expect(within(form).getByRole('button', { name: 'Test connection' })).toBeDisabled();
+    });
+
+    it('a host key mismatch shows both fingerprints', async () => {
+      const message = "Connected · Host 'idm-server' presented the key SHA256:presentedAAA, but the settings pin SHA256:pinnedBBB.";
+      start({ systems: [idmHost('approved', { commandsNeedingApproval: 0 })],
+        onTest: () => ({ ok: false, message, millis: 40 }) });
+      const form = await selectTab(await openPanel(), /idm-server/);
+      await userEvent.click(within(form).getByRole('button', { name: 'Test connection' }));
+      await waitFor(() => expect(form).toHaveTextContent('SHA256:presentedAAA'));
+      expect(form).toHaveTextContent('SHA256:pinnedBBB');
+    });
+
+    it('saving a changed host says how many commands need approval again', async () => {
+      start({ systems: [idmHost('approved', { commandsNeedingApproval: 0 })],
+        onSave: () => ({ body: { systems: [idmHost('changed', { commandsNeedingApproval: 2 })] } }) });
+      const form = await selectTab(await openPanel(), /idm-server/);
+      expect(form).not.toHaveTextContent('need approval again');
+      const address = within(form).getByLabelText(/^Address/);
+      await userEvent.clear(address);
+      await userEvent.type(address, 'idm2.lab.example.org');
+      await userEvent.click(within(form).getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(form).toHaveTextContent('2 commands that run on this host need approval again'));
     });
   });
 });

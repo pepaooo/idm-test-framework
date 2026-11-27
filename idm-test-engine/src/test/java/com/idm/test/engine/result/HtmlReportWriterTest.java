@@ -319,6 +319,16 @@ class HtmlReportWriterTest {
     }
 
     @Test
+    @DisplayName("Command evidence names the host a command ran on, never its address")
+    void testCommandEvidenceOnHost() {
+        assertThat(renderStep(withEvidence(true, null, CommandEvidence.ran("driver-state", List.of("/opt/dxcmd"),
+                Set.of(), 0, 1500, false, "", "", 0, 0, "idm-server"))))
+                .contains("Command · driver-state · on host &#39;idm-server&#39; · exit 0 · 1.5 s");
+        assertThat(renderStepEs(withEvidence(true, null, CommandEvidence.ran("c", List.of("t"), Set.of(), 3, 10,
+                false, "", "", 0, 0, "lab")))).contains("Comando · c · en el host &#39;lab&#39; · salida 3");
+    }
+
+    @Test
     @DisplayName("LDAP evidence: operation, DN and an attribute table")
     void testLdapEvidence() {
         String html = renderStep(withEvidence(true, null, LdapEvidence.written(null, "cn=u,ou=users", "create",

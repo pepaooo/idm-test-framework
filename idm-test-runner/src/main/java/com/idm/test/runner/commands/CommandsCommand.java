@@ -2,7 +2,10 @@ package com.idm.test.runner.commands;
 
 import com.idm.test.connector.exec.client.CommandConnector;
 import com.idm.test.connector.exec.client.CommandDefinition;
+import com.idm.test.connector.exec.client.HostDefinition;
 import com.idm.test.connector.exec.client.RegisteredCommand;
+import com.idm.test.connector.exec.client.RegisteredHost;
+import com.idm.test.connector.exec.remote.HostKey;
 import com.idm.test.engine.i18n.Messages;
 import com.idm.test.engine.i18n.ReportLocale;
 import com.idm.test.engine.spi.Message;
@@ -92,12 +95,15 @@ public final class CommandsCommand {
             out.println();
             out.println(name + "  (" + text(Message.of(state), locale) + ")");
             describe(command.asWritten(), out, locale);
+            if (command.host() != null) {
+                describeHost(command.host(), out, locale);
+            }
             if (!action.equals("approve") || state.equals("runner.commands.state.approved")) {
                 continue;
             }
             boolean approve = line.yes() || ask(name, in, out, locale);
             if (approve) {
-                store.approve(root, profile, name, command.hash());
+                store.approveAll(root, profile, entries(name, command));
                 out.println(text(Message.of("runner.commands.approved", name), locale));
             } else {
                 out.println(text(Message.of("runner.commands.skipped", name), locale));
@@ -106,8 +112,50 @@ public final class CommandsCommand {
         return ExitCodes.OK;
     }
 
+    /**
+     * What approving {@code command} writes: its hash, and for a command on a declared host the host's own
+     * hash too, since the person saw the host lines with the command (ADR 0009).
+     */
+    public static Map<String, String> entries(String name, RegisteredCommand command) {
+        Map<String, String> entries = new LinkedHashMap<>();
+        entries.put(name, command.hash());
+        if (command.host() != null) {
+            entries.put(ApprovalStore.hostEntry(command.host().name()), command.host().hash());
+        }
+        return entries;
+    }
+
+    /** The host a command runs on, as written: the key by fingerprint, the credential by reference. */
+    public static void describeHost(RegisteredHost host, PrintStream out, Locale locale) {
+        HostDefinition written = host.asWritten();
+        out.println(text(Message.of("runner.commands.host", host.name()), locale));
+        out.println(text(Message.of("runner.commands.host.address", written.address() + ":" + written.port()), locale));
+        out.println(text(Message.of("runner.commands.host.user", written.user()), locale));
+        String key;
+        try {
+            HostKey parsed = HostKey.parse(written.hostKey());
+            key = parsed.type() + " " + parsed.fingerprint();
+        } catch (RuntimeException e) {
+            key = "?";
+        }
+        out.println(text(Message.of("runner.commands.host.key", key), locale));
+        out.println(text(written.password() != null
+                ? Message.of("runner.commands.host.password", written.password())
+                : Message.of("runner.commands.host.privateKey", written.privateKeyFile(),
+                String.valueOf(written.privateKeyPassphrase())), locale));
+    }
+
+    /** A profile's commands and hosts, as a run binds them. */
+    public record Bound(Map<String, RegisteredCommand> commands, Map<String, RegisteredHost> hosts) {
+    }
+
     /** The profile's commands as a run binds them: the same settings, secrets and Spring configuration. */
     public static Map<String, RegisteredCommand> load(Workspace workspace, String profile) {
+        return loadAll(workspace, profile).commands();
+    }
+
+    /** The profile's commands and declared hosts as a run binds them. */
+    public static Bound loadAll(Workspace workspace, String profile) {
         Map<String, String> secrets = SecretsEnv.read(workspace.secretsFile());
         List<String> args = new ArrayList<>(List.of(RunnerSettings.commandLineArgs(profile, null)));
         args.add("--spring.main.lazy-initialization=true");
@@ -129,7 +177,11 @@ public final class CommandsCommand {
             for (String name : connector.commandNames()) {
                 commands.put(name, connector.command(name).orElseThrow());
             }
-            return commands;
+            Map<String, RegisteredHost> hosts = new LinkedHashMap<>();
+            for (String name : connector.hostNames()) {
+                hosts.put(name, connector.host(name).orElseThrow());
+            }
+            return new Bound(commands, hosts);
         }
     }
 
@@ -142,7 +194,8 @@ public final class CommandsCommand {
         if (!definition.env().isEmpty()) {
             out.println(text(Message.of("runner.commands.env", new TreeSet<>(definition.env().keySet())), locale));
         }
-        String workingDir = definition.workingDir() == null
+        String workingDir = definition.host() != null ? text(Message.of("runner.commands.remoteDir"), locale)
+                : definition.workingDir() == null
                 ? text(Message.of("runner.commands.workspaceDir"), locale) : definition.workingDir();
         out.println(text(Message.of("runner.commands.limits", definition.timeout().toSeconds() + " s",
                 String.valueOf(definition.maxOutput()), definition.exitCodes(), workingDir), locale));

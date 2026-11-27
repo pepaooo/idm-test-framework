@@ -58,6 +58,16 @@ export function CommandPanel({ system, profile, readOnly, hidden, panelId, onSav
 
   const rows: [string, string][] = command && approval !== 'not-registered'
     ? [
+        ...(command.host ? [[t('ui.lab.command.host'), command.host] as [string, string]] : []),
+        ...(command.hostSettings
+          ? ([
+              [t('ui.lab.host.address'), `${command.hostSettings.address ?? ''}:${command.hostSettings.port ?? 22}`],
+              [t('ui.lab.host.user'), command.hostSettings.user ?? ''],
+              [t('ui.lab.host.key'), command.hostSettings.keyType && command.hostSettings.fingerprint
+                ? `${command.hostSettings.keyType} ${command.hostSettings.fingerprint}` : '—'],
+              [t('ui.lab.host.credential'), command.hostSettings.credential ?? '—'],
+            ] as [string, string][])
+          : []),
         [t('ui.lab.command.executable'), command.executable ?? ''],
         [t('ui.lab.command.args'), (command.args ?? []).map(shownArg).join(' ') || '—'],
         ...Object.entries(command.params ?? {}).map(([param, pattern]): [string, string] => [
@@ -65,7 +75,8 @@ export function CommandPanel({ system, profile, readOnly, hidden, panelId, onSav
           pattern,
         ]),
         ...(command.env && command.env.length ? [[t('ui.lab.command.env'), command.env.join(', ')] as [string, string]] : []),
-        [t('ui.lab.command.workingDir'), command.workingDir ?? t('ui.lab.command.workspaceDir')],
+        [t('ui.lab.command.workingDir'), command.workingDir
+          ?? (command.host ? t('ui.lab.command.remoteDir') : t('ui.lab.command.workspaceDir'))],
         [
           t('ui.lab.command.limits'),
           t('ui.lab.command.limitsValue', {
@@ -107,7 +118,8 @@ export function CommandPanel({ system, profile, readOnly, hidden, panelId, onSav
       <p className="lab-where">{t('ui.lab.command.readOnly')}</p>
       {approval !== 'approved' && approval !== 'not-registered' && (
         <div className="lab-actions">
-          <p className="lab-note">{t('ui.lab.command.approveHint')}</p>
+          <p className="lab-note">{command?.host ? t('ui.lab.command.approveHintRemote', { host: command.host })
+            : t('ui.lab.command.approveHint')}</p>
           <span className="spacer" />
           <button type="button" className="primary" disabled={readOnly || busy || !command?.hash} onClick={() => void approve()}>
             {busy ? t('ui.lab.command.approving') : t('ui.lab.command.approve')}

@@ -1,6 +1,7 @@
 package com.idm.test.runner.commands;
 
 import com.idm.test.connector.exec.client.RegisteredCommand;
+import com.idm.test.connector.exec.client.RegisteredHost;
 import com.idm.test.runner.Workspace;
 
 import java.io.IOException;
@@ -28,8 +29,8 @@ import java.util.stream.Stream;
  */
 public final class WorkspaceCommands {
 
-    /** The commands, or why they could not be bound (the settings do not load); never both. */
-    public record Loaded(Map<String, RegisteredCommand> commands, String error) {
+    /** The commands and hosts, or why they could not be bound (the settings do not load); never both. */
+    public record Loaded(Map<String, RegisteredCommand> commands, Map<String, RegisteredHost> hosts, String error) {
     }
 
     /** A command's approval here: approved, changed since its approval, or never approved. */
@@ -45,11 +46,11 @@ public final class WorkspaceCommands {
         }
     }
 
-    private final BiFunction<Workspace, String, Map<String, RegisteredCommand>> loader;
+    private final BiFunction<Workspace, String, CommandsCommand.Bound> loader;
     private final Supplier<ApprovalStore> store;
     private final Map<String, Loaded> cache = new ConcurrentHashMap<>();
 
-    public WorkspaceCommands(BiFunction<Workspace, String, Map<String, RegisteredCommand>> loader,
+    public WorkspaceCommands(BiFunction<Workspace, String, CommandsCommand.Bound> loader,
                              Supplier<ApprovalStore> store) {
         this.loader = loader;
         this.store = store;
@@ -57,7 +58,7 @@ public final class WorkspaceCommands {
 
     /** Bound as {@code idmtest run} binds them; approvals in {@code <user.home>} as it is at each call. */
     public static WorkspaceCommands standard() {
-        return new WorkspaceCommands(CommandsCommand::load, ApprovalStore::inUserHome);
+        return new WorkspaceCommands(CommandsCommand::loadAll, ApprovalStore::inUserHome);
     }
 
     /** The profile's commands: kept while the settings files are unchanged. */
@@ -80,14 +81,15 @@ public final class WorkspaceCommands {
 
     private Loaded bind(Workspace workspace, String profile) {
         try {
-            return new Loaded(Map.copyOf(loader.apply(workspace, profile)), null);
+            CommandsCommand.Bound bound = loader.apply(workspace, profile);
+            return new Loaded(Map.copyOf(bound.commands()), Map.copyOf(bound.hosts()), null);
         } catch (RuntimeException e) {
             Throwable cause = e;
             while (cause.getCause() != null && cause.getCause() != cause) {
                 cause = cause.getCause();
             }
             // the type only: a message may quote a setting's value
-            return new Loaded(Map.of(), cause.getClass().getSimpleName());
+            return new Loaded(Map.of(), Map.of(), cause.getClass().getSimpleName());
         }
     }
 
@@ -100,9 +102,26 @@ public final class WorkspaceCommands {
         return approval.hash().equals(command.hash()) ? Approval.APPROVED : Approval.CHANGED;
     }
 
-    /** Approves {@code hash} for {@code name} on this machine. */
-    public void approve(Path root, String profile, String name, String hash) {
-        store.get().approve(root, profile, name, hash);
+    /**
+     * Approves {@code command} on this machine as {@code name}, with its host when it runs on one
+     * (ADR 0009). The caller has checked that {@code command} is the definition that was shown.
+     */
+    public void approve(Path root, String profile, String name, RegisteredCommand command) {
+        store.get().approveAll(root, profile, CommandsCommand.entries(name, command));
+    }
+
+    /** Whether this machine approved {@code host} as it is now: on its own, or with a command that uses it. */
+    public Approval hostApproval(Path root, String profile, RegisteredHost host) {
+        ApprovalStore.Approval approval = store.get().approvals(root, profile).get(ApprovalStore.hostEntry(host.name()));
+        if (approval == null) {
+            return Approval.NOT_APPROVED;
+        }
+        return approval.hash().equals(host.hash()) ? Approval.APPROVED : Approval.CHANGED;
+    }
+
+    /** Approves {@code hash} for host {@code name} on this machine. */
+    public void approveHost(Path root, String profile, String name, String hash) {
+        store.get().approve(root, profile, ApprovalStore.hostEntry(name), hash);
     }
 
     /**

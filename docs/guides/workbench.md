@@ -270,7 +270,27 @@ says "Lab: Command driver-state is not approved on this machine" with **Open the
 scenario that runs commands has a ⚙ next to its name in the tree (pointing at it names the
 commands), and before a run the run panel names the commands it will start on this machine. The
 finding panel shows a command step's evidence: the exit code and duration, the command line as it
-started (secrets masked) and what it wrote.
+started (secrets masked) and what it wrote. A command that runs on a host shows **Runs on host** in
+its definition.
+
+### Hosts (commands over SSH)
+
+A host commands run on (`idm.test.hosts`, ADR 0009) is an entry of the lab panel
+(`host:idm-server`), added with **+ add** → **SSH host** and saved like other connections: the
+password or key passphrase goes to `secrets.env` behind a `${…}` reference. Its fields are the
+address, port, user, host key (the server's public key as `ssh-keyscan` prints it), password, private
+key file and key passphrase.
+
+A host is tested only **as saved and approved on this machine**. Its entry shows what the approval
+covers: address and port, user, the key's type and SHA-256 fingerprint, and the credential by
+reference. Compare the fingerprint with the server, then **Approve on this machine**; approving a
+command that runs on the host approves it too. Until then **Test connection** is off, so a pushed
+change to the address cannot collect your password. **Test connection** then connects, checks the
+pinned key, logs in and checks that the user's login shell reads the quoting; a key mismatch shows
+both fingerprints. It runs no command.
+
+The entry lists the commands that run on the host, and says how many need approval again after the
+host changed.
 
 ### Create a profile
 

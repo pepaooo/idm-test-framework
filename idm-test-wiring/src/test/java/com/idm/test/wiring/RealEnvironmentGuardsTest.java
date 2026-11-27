@@ -965,6 +965,61 @@ class RealEnvironmentGuardsTest {
         return new CommandConnector(registered, null);
     }
 
+    private static final String HOST_KEY =
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPEtvLILSVo+9v/GfuL1fR6vi3DGgCgUeRdwijih1ZAs fixture";
+
+    /** One remote command 'state' on host 'lab', whose resolved credential is {@code password} or {@code keyFile}. */
+    private static CommandConnector remote(String hostName, boolean declared, String password, String keyFile,
+                                           boolean badHost) {
+        com.idm.test.connector.exec.client.HostDefinition resolved = new com.idm.test.connector.exec.client.HostDefinition(
+                "localhost", 1, "idmtest", badHost ? null : HOST_KEY, password, keyFile, null, null);
+        com.idm.test.connector.exec.client.HostDefinition written = new com.idm.test.connector.exec.client.HostDefinition(
+                "localhost", 1, "idmtest", badHost ? null : HOST_KEY, password == null ? null : "${IDM_SSH_PASSWORD}",
+                keyFile == null ? null : "${IDM_SSH_KEY}", null, null);
+        com.idm.test.connector.exec.client.RegisteredHost host = com.idm.test.connector.exec.client.RegisteredHost
+                .of("lab", resolved, written, java.util.Optional.empty());
+        CommandDefinition definition = new CommandDefinition("/opt/dxcmd", List.of(), Map.of(), null, null, null, null,
+                null, null, hostName);
+        return new CommandConnector(Map.of("state", RegisteredCommand.of(definition, definition, declared ? host : null)),
+                Map.of("lab", host), null);
+    }
+
+    private static final CommandApproval ALL = (name, hash) -> true;
+
+    @Test
+    @DisplayName("Commands: refuses a remote command whose host is not declared, naming the declared hosts")
+    void testRemoteCommandUnknownHost() {
+        assertThatThrownBy(() -> RealEnvironmentGuards.requireCommands(Set.of("state"),
+                remote("nowhere", false, "pw", null, false), ALL, Locale.ENGLISH))
+                .isInstanceOf(RealEnvironmentGuards.Refusal.class)
+                .hasMessage("Command 'state' runs on host 'nowhere', which is not declared under idm.test.hosts. "
+                        + "Declared hosts: [lab]");
+    }
+
+    @Test
+    @DisplayName("Commands: refuses a remote command whose host breaks a rule, without connecting")
+    void testRemoteCommandBadHost() {
+        assertThatThrownBy(() -> RealEnvironmentGuards.requireCommands(Set.of("state"),
+                remote("lab", true, "pw", null, true), ALL, Locale.ENGLISH))
+                .isInstanceOf(RealEnvironmentGuards.Refusal.class)
+                .hasMessageContaining("Host 'lab' is not usable: host-key is required");
+    }
+
+    @Test
+    @DisplayName("Commands: refuses a host whose credential does not resolve, naming the setting, never a value")
+    void testRemoteCredentialMustResolve() {
+        assertThatThrownBy(() -> RealEnvironmentGuards.requireCommands(Set.of("state"),
+                remote("lab", true, " ", null, false), ALL, Locale.ENGLISH))
+                .isInstanceOf(RealEnvironmentGuards.Refusal.class)
+                .hasMessage("Host 'lab' needs idm.test.hosts.lab.password: set the variable it names in secrets.env "
+                        + "or the environment");
+        assertThatThrownBy(() -> RealEnvironmentGuards.requireCommands(Set.of("state"),
+                remote("lab", true, null, "/nonexistent/id_ed25519", false), ALL, Locale.ENGLISH))
+                .hasMessageContaining("idm.test.hosts.lab.private-key-file");
+        assertThatCode(() -> RealEnvironmentGuards.requireCommands(Set.of("state"),
+                remote("lab", true, "fake-pw", null, false), ALL, Locale.ENGLISH)).doesNotThrowAnyException();
+    }
+
     @Test
     @DisplayName("Commands: passes when every command used is registered and its definition approved here")
     void testCommandsPass() {

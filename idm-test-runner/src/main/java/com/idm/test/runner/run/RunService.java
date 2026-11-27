@@ -536,6 +536,8 @@ public final class RunService {
         }
 
         private ScenarioEngine engine() {
+            // Stop reaches a running command: it is ended here, or on its host (ADR 0009)
+            context.getBean(CommandConnector.class).stopWhen(stopRequested);
             Map<String, StepType> registry = StepRegistry.of(
                     context.getBean(LdapDirectories.class),
                     context.getBean(MultiDatabaseConnector.class),

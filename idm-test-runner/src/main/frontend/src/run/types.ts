@@ -90,6 +90,8 @@ export interface CommandEvidence {
   stderr: string | null;
   stdoutBytes: number | null;
   stderrBytes: number | null;
+  /** The host it ran on over SSH (its settings name, never its address); absent or null when it ran here. */
+  host?: string | null;
 }
 
 export type Evidence = HttpEvidence | SqlEvidence | LdapEvidence | FileEvidence | CommandEvidence;

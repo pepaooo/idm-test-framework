@@ -83,6 +83,12 @@ class LabControllerTest {
         System.setProperty("user.home", realHome);
     }
 
+    /** Approvals live in the shared home: each test starts without any. */
+    @org.junit.jupiter.api.AfterEach
+    void forgetApprovals() throws IOException {
+        Files.deleteIfExists(home.resolve(".idmtest/command-approvals.json"));
+    }
+
     private Path openWorkspace(UiServer on) throws IOException {
         Path ws = temp.resolve("ws");
         InitCommand.run(ws, new PrintStream(OutputStream.nullOutputStream()));
@@ -176,7 +182,7 @@ class LabControllerTest {
 
         assertThat(templates).as("templates").isNotNull();
         assertThat(templates.properties().stream().map(Map.Entry::getKey).toList())
-                .containsExactly("ldap", "database", "rest", "soap", "folder");
+                .containsExactly("ldap", "database", "rest", "soap", "folder", "host");
         JsonNode rest = templates.get("rest");
         assertThat(templateKeys(rest, f -> true)).containsExactly("label", "base-url", "username", "password", "use-oauth",
                 "oauth-client-name", "client-id", "client-secret", "token-uri", "scope");
@@ -682,6 +688,204 @@ class LabControllerTest {
         assertThat(changed.get("command").get("hash").asString()).isNotEqualTo(hash);
         Response old = approve(server, "java-version", hash);
         assertThat(old.status()).isEqualTo(409);
+    }
+
+    // --- hosts (ITF-75) ----------------------------------------------------------------------
+
+    private static final String SSH_PASSWORD = com.idm.test.utils.ssh.EmbeddedSshServer.PASSWORD;
+
+    /** A workspace with host 'idm-server' for {@code ssh}, pinned to {@code hostKey}, and two commands on it. */
+    private static void hostWorkspace(Path ws, com.idm.test.utils.ssh.EmbeddedSshServer ssh, String hostKey)
+            throws IOException {
+        Path settings = ws.resolve("config/application-lab.yml");
+        Path template = ws.resolve("config/application-lab.yml.orig");
+        if (!Files.exists(template)) {
+            Files.copy(settings, template);
+        }
+        Files.writeString(settings, Files.readString(template) + """
+                idm:
+                  test:
+                    hosts:
+                      idm-server:
+                        address: 127.0.0.1
+                        port: %d
+                        user: %s
+                        host-key: "%s"
+                        password: ${IDM_SSH_PASSWORD}
+                    commands:
+                      state:
+                        host: idm-server
+                        executable: /bin/echo
+                        args: ["state"]
+                      start:
+                        host: idm-server
+                        executable: /bin/echo
+                        args: ["start"]
+                """.formatted(ssh.port(), com.idm.test.utils.ssh.EmbeddedSshServer.USER, hostKey));
+        Files.writeString(ws.resolve("secrets.env"), "IDM_SSH_PASSWORD=" + SSH_PASSWORD + "\n");
+    }
+
+    private static Response testHost(UiServer on, Map<String, String> values) throws IOException {
+        Map<String, Object> form = new LinkedHashMap<>();
+        form.put("systemId", "host:idm-server");
+        form.put("profile", "lab");
+        form.put("values", values);
+        form.put("secrets", Map.of());
+        return UiHttp.send(on, "POST", "/api/lab/test", JSON.writeValueAsString(form));
+    }
+
+    private static Response approveHost(UiServer on, String hash) throws IOException {
+        return UiHttp.send(on, "POST", "/api/lab/hosts/approve?profile=lab",
+                JSON.writeValueAsString(Map.of("name", "idm-server", "hash", hash)));
+    }
+
+    @Test
+    @DisplayName("The host template lists the host fields, with the password and passphrase secret")
+    void testHostTemplate() throws IOException {
+        openWorkspace(server);
+        JsonNode host = lab(server, "lab").get("templates").get("host");
+        assertThat(templateKeys(host, f -> true)).containsExactly("label", "address", "port", "user", "host-key",
+                "password", "private-key-file", "private-key-passphrase");
+        assertThat(templateKeys(host, f -> f.get("secret").asBoolean())).containsExactly("password",
+                "private-key-passphrase");
+        assertThat(templateKeys(host, f -> f.get("required").asBoolean())).containsExactly("address", "user", "host-key");
+    }
+
+    @Test
+    @DisplayName("Saving a host writes its password to secrets.env behind a reference, never into a response")
+    void testSaveHostWritesSecretReference() throws IOException {
+        Path ws = openWorkspace(server);
+        Response saved = put(server, "lab", "host:idm-server", Map.of("address", "idm.lab.example.org",
+                "user", "idmtest", "host-key", HostKeyFixture.LINE), Map.of("password", "fake-ssh-pw-9Zq"));
+        assertThat(saved.status()).as(saved.body()).isEqualTo(200);
+        assertThat(saved.body()).doesNotContain("fake-ssh-pw-9Zq");
+        String yaml = Files.readString(ws.resolve("config/application-lab.yml"));
+        assertThat(yaml).contains("hosts:", "idm-server:", "address: idm.lab.example.org").containsPattern(
+                "password: \\$\\{[A-Z_]+}").doesNotContain("fake-ssh-pw-9Zq");
+        assertThat(Files.readString(ws.resolve("secrets.env"))).contains("fake-ssh-pw-9Zq");
+        JsonNode host = system(JSON.readTree(saved.body()), "host:idm-server");
+        assertThat(host.get("kind").asString()).isEqualTo("host");
+        assertThat(field(host, "password").get("state").asString()).isEqualTo("set");
+    }
+
+    @Test
+    @DisplayName("A host lists the commands that use it, how many need approval, and is approved with a command")
+    void testHostViewListsCommandsAndApprovals() throws Exception {
+        try (com.idm.test.utils.ssh.EmbeddedSshServer ssh = new com.idm.test.utils.ssh.EmbeddedSshServer()) {
+            Path ws = openWorkspace(server);
+            hostWorkspace(ws, ssh, ssh.hostKeyLine());
+            JsonNode lab = lab(server, "lab");
+            JsonNode host = system(lab, "host:idm-server").get("host");
+            assertThat(host.get("approval").asString()).isEqualTo("not-approved");
+            assertThat(host.get("commands").toString()).isEqualTo("[\"start\",\"state\"]");
+            assertThat(host.get("commandsNeedingApproval").asInt()).isEqualTo(2);
+            assertThat(host.get("address").asString()).isEqualTo("127.0.0.1");
+            assertThat(host.get("user").asString()).isEqualTo(com.idm.test.utils.ssh.EmbeddedSshServer.USER);
+            assertThat(host.get("keyType").asString()).isEqualTo("ssh-ed25519");
+            assertThat(host.get("fingerprint").asString()).startsWith("SHA256:");
+            assertThat(host.get("credential").asString()).isEqualTo("password ${IDM_SSH_PASSWORD}");
+            assertThat(system(lab, "command:state").get("command").get("host").asString()).isEqualTo("idm-server");
+            // approving the command approves the host, so its entry shows what the host approval covers
+            JsonNode settings = system(lab, "command:state").get("command").get("hostSettings");
+            assertThat(settings.get("address").asString()).isEqualTo("127.0.0.1");
+            assertThat(settings.get("port").asInt()).isEqualTo(ssh.port());
+            assertThat(settings.get("fingerprint").asString())
+                    .isEqualTo(com.idm.test.connector.exec.remote.HostKey.parse(ssh.hostKeyLine()).fingerprint());
+            assertThat(settings.get("credential").asString()).isEqualTo("password ${IDM_SSH_PASSWORD}");
+
+            String hash = system(lab, "command:state").get("command").get("hash").asString();
+            Response approved = approve(server, "state", hash);
+            assertThat(approved.status()).as(approved.body()).isEqualTo(200);
+            JsonNode after = system(JSON.readTree(approved.body()), "host:idm-server").get("host");
+            assertThat(after.get("approval").asString()).isEqualTo("approved");
+            assertThat(after.get("commandsNeedingApproval").asInt()).isEqualTo(1);
+            assertThat(approved.body()).doesNotContain(SSH_PASSWORD);
+        }
+    }
+
+    @Test
+    @DisplayName("Test connection never logs in to a host this machine has not approved")
+    void testTestConnectionRefusesUnapprovedHost() throws Exception {
+        try (com.idm.test.utils.ssh.EmbeddedSshServer ssh = new com.idm.test.utils.ssh.EmbeddedSshServer()) {
+            Path ws = openWorkspace(server);
+            hostWorkspace(ws, ssh, ssh.hostKeyLine());
+            Response tested = testHost(server, Map.of());
+            assertThat(tested.status()).as(tested.body()).isEqualTo(200);
+            JsonNode result = JSON.readTree(tested.body());
+            assertThat(result.get("ok").asBoolean()).isFalse();
+            assertThat(result.get("message").asString()).contains("not approved on this machine");
+            assertThat(ssh.connections()).isZero();
+        }
+    }
+
+    @Test
+    @DisplayName("Test connection logs in once the host is approved as shown, step by step")
+    void testTestConnectionAfterApproval() throws Exception {
+        try (com.idm.test.utils.ssh.EmbeddedSshServer ssh = new com.idm.test.utils.ssh.EmbeddedSshServer()) {
+            Path ws = openWorkspace(server);
+            hostWorkspace(ws, ssh, ssh.hostKeyLine());
+            String hash = system(lab(server, "lab"), "host:idm-server").get("host").get("hash").asString();
+            Response approved = approveHost(server, hash);
+            assertThat(approved.status()).as(approved.body()).isEqualTo(200);
+            Response tested = testHost(server, Map.of());
+            JsonNode result = JSON.readTree(tested.body());
+            assertThat(result.get("ok").asBoolean()).as(tested.body()).isTrue();
+            assertThat(result.get("message").asString())
+                    .isEqualTo("Connected · host key matches · logged in · the shell passed the quoting check");
+            assertThat(tested.body()).doesNotContain(SSH_PASSWORD);
+            assertThat(system(lab(server, "lab"), "host:idm-server").get("status").asString()).isEqualTo("ready");
+        }
+    }
+
+    @Test
+    @DisplayName("Approving a host that changed since the panel showed it is refused")
+    void testApproveStaleHostConflicts() throws Exception {
+        try (com.idm.test.utils.ssh.EmbeddedSshServer ssh = new com.idm.test.utils.ssh.EmbeddedSshServer()) {
+            Path ws = openWorkspace(server);
+            hostWorkspace(ws, ssh, ssh.hostKeyLine());
+            String hash = system(lab(server, "lab"), "host:idm-server").get("host").get("hash").asString();
+            Path settings = ws.resolve("config/application-lab.yml");
+            Files.writeString(settings, Files.readString(settings).replace("address: 127.0.0.1", "address: localhost"));
+            Response stale = approveHost(server, hash);
+            assertThat(stale.status()).as(stale.body()).isEqualTo(409);
+            assertThat(key(stale)).isEqualTo("ui.lab.host.changed");
+        }
+    }
+
+    @Test
+    @DisplayName("A host is tested only as saved: form values are refused")
+    void testHostTestRefusesFormValues() throws Exception {
+        try (com.idm.test.utils.ssh.EmbeddedSshServer ssh = new com.idm.test.utils.ssh.EmbeddedSshServer()) {
+            Path ws = openWorkspace(server);
+            hostWorkspace(ws, ssh, ssh.hostKeyLine());
+            Response tested = testHost(server, Map.of("address", "x"));
+            assertThat(tested.status()).as(tested.body()).isEqualTo(400);
+            assertThat(key(tested)).isEqualTo("ui.lab.host.saveFirst");
+            assertThat(ssh.connections()).isZero();
+        }
+    }
+
+    @Test
+    @DisplayName("A key mismatch shows both fingerprints, never the presented key")
+    void testHostKeyMismatchShowsBothFingerprints() throws Exception {
+        try (com.idm.test.utils.ssh.EmbeddedSshServer ssh = new com.idm.test.utils.ssh.EmbeddedSshServer()) {
+            Path ws = openWorkspace(server);
+            hostWorkspace(ws, ssh, HostKeyFixture.LINE);
+            String hash = system(lab(server, "lab"), "host:idm-server").get("host").get("hash").asString();
+            approveHost(server, hash);
+            JsonNode result = JSON.readTree(testHost(server, Map.of()).body());
+            assertThat(result.get("ok").asBoolean()).isFalse();
+            String presented = com.idm.test.connector.exec.remote.HostKey.parse(ssh.hostKeyLine()).fingerprint();
+            assertThat(result.get("message").asString()).contains(presented, HostKeyFixture.FINGERPRINT)
+                    .doesNotContain(ssh.hostKeyLine().split(" ")[1]);
+        }
+    }
+
+    /** A host key nobody's server has, with its fingerprint as ssh-keygen printed it. */
+    private static final class HostKeyFixture {
+        static final String LINE =
+                "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPEtvLILSVo+9v/GfuL1fR6vi3DGgCgUeRdwijih1ZAs fixture";
+        static final String FINGERPRINT = "SHA256:qEJXrtUDM2Tp1vROnkyqBu+6e/X+wQbrJv/AipOJygU";
     }
 
     private static Response approve(UiServer on, String name, String hash) throws IOException {

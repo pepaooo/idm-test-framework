@@ -89,6 +89,24 @@ public final class ApprovalStore {
         write(approvals);
     }
 
+    /**
+     * Approves several entries in one write, each replacing an earlier approval of it: a command and its
+     * host, {@code host:<name>} (ADR 0009). Command names cannot contain {@code :}, so the two never collide.
+     */
+    public synchronized void approveAll(Path workspace, String profile, Map<String, String> hashesByEntry) {
+        String key = key(workspace);
+        List<Approval> approvals = new ArrayList<>(readForChange());
+        approvals.removeIf(a -> a.workspace().equals(key) && a.profile().equals(profile)
+                && hashesByEntry.containsKey(a.command()));
+        hashesByEntry.forEach((entry, hash) -> approvals.add(new Approval(key, profile, entry, hash, clock.instant())));
+        write(approvals);
+    }
+
+    /** The entry a host's approval is stored under. */
+    public static String hostEntry(String host) {
+        return "host:" + host;
+    }
+
     /** Removes the approval of {@code command}; returns whether there was one. */
     public synchronized boolean revoke(Path workspace, String profile, String command) {
         String key = key(workspace);

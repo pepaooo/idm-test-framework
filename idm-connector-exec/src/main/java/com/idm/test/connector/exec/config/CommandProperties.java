@@ -1,6 +1,7 @@
 package com.idm.test.connector.exec.config;
 
 import com.idm.test.connector.exec.client.CommandDefinition;
+import com.idm.test.connector.exec.client.HostDefinition;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.util.unit.DataSize;
 
@@ -30,6 +31,15 @@ import java.util.Map;
 public class CommandProperties {
 
     private Map<String, CommandConfig> commands = new LinkedHashMap<>();
+    private Map<String, HostConfig> hosts = new LinkedHashMap<>();
+
+    public Map<String, HostConfig> getHosts() {
+        return hosts;
+    }
+
+    public void setHosts(Map<String, HostConfig> hosts) {
+        this.hosts = hosts;
+    }
 
     public Map<String, CommandConfig> getCommands() {
         return commands;
@@ -51,10 +61,19 @@ public class CommandProperties {
         private DataSize maxOutput;
         private List<Integer> exitCodes = new ArrayList<>();
         private String encoding;
+        private String host;
 
         public CommandDefinition toDefinition() {
             return new CommandDefinition(executable, args, params, env, workingDir, timeout,
-                    maxOutput == null ? null : maxOutput.toBytes(), exitCodes, encoding);
+                    maxOutput == null ? null : maxOutput.toBytes(), exitCodes, encoding, host);
+        }
+
+        public String getHost() {
+            return host;
+        }
+
+        public void setHost(String host) {
+            this.host = host;
         }
 
         public String getLabel() {
@@ -148,6 +167,15 @@ public class CommandProperties {
         private Map<String, String> params = new LinkedHashMap<>();
         private Map<String, String> env = new LinkedHashMap<>();
         private String workingDir;
+        private String host;
+
+        public String getHost() {
+            return host;
+        }
+
+        public void setHost(String host) {
+            this.host = host;
+        }
 
         public String getExecutable() {
             return executable;
@@ -188,5 +216,101 @@ public class CommandProperties {
         public void setWorkingDir(String workingDir) {
             this.workingDir = workingDir;
         }
+    }
+
+    /** A host ({@code idm.test.hosts.<name>}, ADR 0009), as a run uses it: {@code ${NAME}} resolved. */
+    public static class HostConfig {
+        private String label;
+        private String address;
+        private Integer port;
+        private String user;
+        private String hostKey;
+        private String password;
+        private String privateKeyFile;
+        private String privateKeyPassphrase;
+        private Duration connectTimeout;
+
+        public HostDefinition toDefinition() {
+            return new HostDefinition(address, port, user, hostKey, password, privateKeyFile, privateKeyPassphrase,
+                    connectTimeout);
+        }
+
+        public String getLabel() { return label; }
+        public void setLabel(String label) { this.label = label; }
+        public String getAddress() { return address; }
+        public void setAddress(String address) { this.address = address; }
+        public Integer getPort() { return port; }
+        public void setPort(Integer port) { this.port = port; }
+        public String getUser() { return user; }
+        public void setUser(String user) { this.user = user; }
+        public String getHostKey() { return hostKey; }
+        public void setHostKey(String hostKey) { this.hostKey = hostKey; }
+        public String getPassword() { return password; }
+        public void setPassword(String password) { this.password = password; }
+        public String getPrivateKeyFile() { return privateKeyFile; }
+        public void setPrivateKeyFile(String privateKeyFile) { this.privateKeyFile = privateKeyFile; }
+        public String getPrivateKeyPassphrase() { return privateKeyPassphrase; }
+        public void setPrivateKeyPassphrase(String privateKeyPassphrase) { this.privateKeyPassphrase = privateKeyPassphrase; }
+        public Duration getConnectTimeout() { return connectTimeout; }
+        public void setConnectTimeout(Duration connectTimeout) { this.connectTimeout = connectTimeout; }
+
+        /** Never shows the credentials. */
+        @Override
+        public String toString() {
+            return "HostConfig[address=" + address + ", user=" + user + "]";
+        }
+    }
+
+    /**
+     * A host's fields exactly as written, {@code ${NAME}} unresolved and every value as text: bound without
+     * resolving placeholders, for the approval hash and for the checks that what was approved is what
+     * connects.
+     */
+    public static class HostText {
+        private String address;
+        private String port;
+        private String user;
+        private String hostKey;
+        private String password;
+        private String privateKeyFile;
+        private String privateKeyPassphrase;
+        private String connectTimeout;
+
+        /** @return the fields that must be literal, by setting name, in the order the settings list them */
+        public java.util.Map<String, String> literalFields() {
+            java.util.Map<String, String> fields = new LinkedHashMap<>();
+            fields.put("address", address);
+            fields.put("port", port);
+            fields.put("user", user);
+            fields.put("host-key", hostKey);
+            fields.put("connect-timeout", connectTimeout);
+            return fields;
+        }
+
+        /** @return every field, by setting name */
+        public java.util.Map<String, String> allFields() {
+            java.util.Map<String, String> fields = literalFields();
+            fields.put("password", password);
+            fields.put("private-key-file", privateKeyFile);
+            fields.put("private-key-passphrase", privateKeyPassphrase);
+            return fields;
+        }
+
+        public String getAddress() { return address; }
+        public void setAddress(String address) { this.address = address; }
+        public String getPort() { return port; }
+        public void setPort(String port) { this.port = port; }
+        public String getUser() { return user; }
+        public void setUser(String user) { this.user = user; }
+        public String getHostKey() { return hostKey; }
+        public void setHostKey(String hostKey) { this.hostKey = hostKey; }
+        public String getPassword() { return password; }
+        public void setPassword(String password) { this.password = password; }
+        public String getPrivateKeyFile() { return privateKeyFile; }
+        public void setPrivateKeyFile(String privateKeyFile) { this.privateKeyFile = privateKeyFile; }
+        public String getPrivateKeyPassphrase() { return privateKeyPassphrase; }
+        public void setPrivateKeyPassphrase(String privateKeyPassphrase) { this.privateKeyPassphrase = privateKeyPassphrase; }
+        public String getConnectTimeout() { return connectTimeout; }
+        public void setConnectTimeout(String connectTimeout) { this.connectTimeout = connectTimeout; }
     }
 }

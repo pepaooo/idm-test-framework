@@ -191,7 +191,7 @@ public final class SecretMask {
             case CommandEvidence command -> new CommandEvidence(apply(command.command()),
                     command.argv().stream().map(this::apply).toList(), command.exitCode(), command.durationMillis(),
                     command.timedOut(), apply(command.stdout()), apply(command.stderr()), command.stdoutBytes(),
-                    command.stderrBytes());
+                    command.stderrBytes(), apply(command.host()));
         };
     }
 

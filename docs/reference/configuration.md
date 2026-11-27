@@ -334,6 +334,7 @@ command registered here, by name: `dxcmd` to start a driver or read its state, a
 site script. A scenario never gives an executable or a command line; it names the command and passes
 the parameters its definition declares. A command runs on this machine, without a shell, and **only
 once its definition is approved on this machine** (see [Approving commands](#approving-commands)).
+A command with `host:` runs on that host over SSH instead (see [Commands on a host](#commands-on-a-host-ssh)).
 
 ```yaml
 idm:
@@ -357,11 +358,12 @@ idm:
 | `params` | `{}` | each parameter a scenario may pass, with a Java regular expression its value must match **in full**. Every `{name}` in `args` must be declared here, and every declared name used |
 | `env` | `{}` | extra environment variables for the process; values may use `${NAME}` |
 | `working-dir` | the workspace folder | where the process starts; it must exist |
-| `timeout` | `60s` | after this the process and every process it started are stopped, and the step fails as a setup problem |
+| `timeout` | `60s` | after this the process and every process it started are stopped, and the step fails as a setup problem. A run's **Stop** also ends a running command at once |
 | `max-output` | `64KB` | bytes kept of stdout and of stderr each; the rest is read and counted, not kept |
 | `exit-codes` | `[0]` | the exit codes `exec.run` treats as success |
-| `encoding` | the platform's | how stdout and stderr are decoded |
+| `encoding` | the platform's (UTF-8 on a host) | how stdout and stderr are decoded |
 | `label` | — | the name the workbench shows |
+| `host` | — | a host under `idm.test.hosts`: the command runs there over SSH |
 
 A parameter value only ever fills an `args` entry that is exactly `{name}`, as one argument: it never
 reaches the executable, `env`, `working-dir`, a `${…}` reference or a secret. There is no shell: pipes,
@@ -382,6 +384,64 @@ quote (`"`) is refused, because Windows programs split such an argument differen
 written. A Java program started on Windows receives its arguments in the system's ANSI code page, so
 characters outside it arrive as `?`; set the program's own option for UTF-8 where it has one.
 
+#### Commands on a host (SSH)
+
+Most IdM checks need a command on the IdM or eDirectory server itself. Declare the server once under
+`idm.test.hosts` and give a command `host:`; scenarios do not change (ADR 0009).
+
+```yaml
+idm:
+  test:
+    hosts:
+      idm-server:
+        label: IdM engine (lab)
+        address: idm.lab.example.org
+        port: 22                                   # optional
+        user: idmtest
+        host-key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA..."
+        password: ${IDM_SSH_PASSWORD}              # or private-key-file (+ private-key-passphrase)
+        connect-timeout: 10s                       # optional
+    commands:
+      driver-state:
+        host: idm-server
+        executable: /opt/novell/eDirectory/bin/dxcmd
+        args: ["-user", "admin.sa.system", "-password", "${IDM_DXCMD_PASSWORD}", "-getstate", "{driver}"]
+        params:
+          driver: "[A-Za-z0-9 ._=,-]+"
+        timeout: 30s
+```
+
+| Host key | Meaning |
+|---|---|
+| `address`, `user` | required; written literally, never as `${…}` |
+| `port` | default `22`; literal |
+| `host-key` | required: the server's public key in one line, as `ssh-keyscan -t ed25519 <address>` prints it (`ssh-ed25519`, `ecdsa-sha2-nistp256/384/521` or `ssh-rsa`); literal. Compare its fingerprint with the server (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`) before you save it |
+| `password` | exactly one `${NAME}` reference to `secrets.env` or the environment; a literal is refused |
+| `private-key-file` | instead of `password`: an OpenSSH or PEM private key file; a `${NAME}` or a path. A PuTTY `.ppk` is refused: convert it with `puttygen <file> -O private-openssh -o <new file>` |
+| `private-key-passphrase` | the key's passphrase, as one `${NAME}` |
+| `connect-timeout` | default `10s`, for connecting and for logging in; literal |
+| `label` | the name the workbench shows |
+
+- **The key is pinned.** A server that presents another key is refused, naming both SHA-256
+  fingerprints; no key is ever trusted on first use. An RSA key is checked only with SHA-2 signatures
+  (any OpenSSH since 2016).
+- **What was approved is what connects.** An environment variable, a `secrets.env` line or a
+  command-line option that changes a host field is refused, naming the variable; only the
+  `${NAME}` references of the password and passphrase are read from them.
+- **The remote command.** The `executable` must be an absolute path; `env` and `working-dir` are
+  refused (use the program's own options, or a site script). Each argument is quoted for POSIX `sh`, so
+  a value is always one argument and never shell syntax. Before the first command of a run, a check
+  proves the user's login shell reads that quoting: a user whose login shell is `csh`, `fish` or a
+  restricted shell is refused. The command runs as `timeout -k 5 <seconds> …`, so the host needs
+  coreutils' `timeout`; without it the host is refused.
+- **Timeout and Stop.** The remote `timeout` ends the command even if the connection drops. Ten
+  seconds after the timeout, or at once when the run is stopped, a second connection ends the remote
+  process group. If that second connection fails, the step says the command may keep running there
+  until its own timeout.
+- **Root.** There is no sudo password: register `sudo` with `-n` as the executable, and give the user
+  a passwordless sudo rule for exactly that command on the server.
+- **Linux only.** Windows servers are not supported. Each command run opens its own SSH connection.
+
 #### Approving commands
 
 A workspace's settings are shared through Git, so a pulled commit can add a command and a scenario
@@ -390,7 +450,11 @@ person who runs it (ADR 0008):
 
 - **Approvals** are kept in `~/.idmtest/command-approvals.json`, per workspace folder, profile and
   command name, as a SHA-256 of the definition as written. A `${NAME}` counts by its name, so rotating
-  a secret does not ask again; changing anything else in the definition does.
+  a secret does not ask again; changing anything else in the definition does. For a command on a host
+  the hash also covers the host as written (its address, port, user, pinned key, connect timeout and
+  credential references, not its label), so a changed host needs its commands approved again.
+- **Hosts are approved too.** The workbench's **Test connection** logs in to a host only once it is
+  approved on this machine. Approving a command that runs on a host also approves the host.
 - A run whose scenarios use a command that is not registered, never approved here, or changed since
   its approval is refused before any step runs, naming the commands and how to approve them.
 - **`idmtest commands approve --profile <p>`** shows each definition as it will run and asks y/N for

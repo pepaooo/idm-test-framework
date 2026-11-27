@@ -50,10 +50,14 @@ public final class CommandConnector {
     /** Why a double quote cannot be passed on Windows. */
     private static final String WINDOWS_QUOTE = "Windows does not pass a double quote inside an argument as written";
 
+    /** Why a NUL cannot reach a remote command. */
+    private static final String NUL = "a NUL character, which cannot be passed to a remote command";
+
     /** How long to wait for the output readers once the process has ended or been killed. */
     private static final Duration DRAIN = Duration.ofSeconds(5);
 
     private final Map<String, RegisteredCommand> commands;
+    private final Map<String, RegisteredHost> hosts;
     private final Path defaultWorkingDir;
     private final boolean windows;
 
@@ -62,12 +66,26 @@ public final class CommandConnector {
      * @param defaultWorkingDir where a command without {@code working-dir} starts: the workspace folder
      */
     public CommandConnector(Map<String, RegisteredCommand> commands, Path defaultWorkingDir) {
-        this(commands, defaultWorkingDir,
+        this(commands, Map.of(), defaultWorkingDir);
+    }
+
+    /**
+     * @param hosts the declared hosts ({@code idm.test.hosts}), by name, including those no command uses
+     */
+    public CommandConnector(Map<String, RegisteredCommand> commands, Map<String, RegisteredHost> hosts,
+                            Path defaultWorkingDir) {
+        this(commands, hosts, defaultWorkingDir,
                 System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("windows"));
     }
 
     CommandConnector(Map<String, RegisteredCommand> commands, Path defaultWorkingDir, boolean windows) {
+        this(commands, Map.of(), defaultWorkingDir, windows);
+    }
+
+    CommandConnector(Map<String, RegisteredCommand> commands, Map<String, RegisteredHost> hosts,
+                     Path defaultWorkingDir, boolean windows) {
         this.commands = Collections.unmodifiableMap(new LinkedHashMap<>(commands == null ? Map.of() : commands));
+        this.hosts = Collections.unmodifiableMap(new LinkedHashMap<>(hosts == null ? Map.of() : hosts));
         this.defaultWorkingDir = defaultWorkingDir;
         this.windows = windows;
     }
@@ -82,6 +100,16 @@ public final class CommandConnector {
         return Collections.unmodifiableSet(new TreeSet<>(commands.keySet()));
     }
 
+    /** @return the declared host {@code name}, if there is one */
+    public Optional<RegisteredHost> host(String name) {
+        return Optional.ofNullable(hosts.get(name));
+    }
+
+    /** @return the declared host names, sorted */
+    public Set<String> hostNames() {
+        return Collections.unmodifiableSet(new TreeSet<>(hosts.keySet()));
+    }
+
     /**
      * Runs a registered command.
      *
@@ -94,7 +122,21 @@ public final class CommandConnector {
             return CommandProblem.of(Kind.NOT_CONFIGURED, name, commandNames()).toResult();
         }
         CommandDefinition definition = command.definition();
-        Optional<CommandProblem> bad = checkDefinition(name, definition);
+        if (name.indexOf(':') >= 0) {
+            return CommandProblem.of(Kind.BAD_DEFINITION, name,
+                    "a command name cannot contain ':', which host approvals use").toResult();
+        }
+        boolean remote = definition.host() != null;
+        if (remote && command.host() == null) {
+            return CommandProblem.of(Kind.HOST_NOT_CONFIGURED, name, definition.host(), hostNames()).toResult();
+        }
+        if (remote && command.host().problem().isPresent()) {
+            return command.host().problem().get().toResult();
+        }
+        Optional<CommandProblem> bad = remote ? checkRemote(name, definition) : Optional.empty();
+        if (bad.isEmpty()) {
+            bad = checkDefinition(name, definition, windows && !remote);
+        }
         if (bad.isPresent()) {
             return bad.get().toResult();
         }
@@ -121,7 +163,10 @@ public final class CommandConnector {
             if (!Pattern.compile(pattern).matcher(value).matches()) {
                 return CommandProblem.of(Kind.PARAM_REJECTED, name, parameter, pattern).toResult();
             }
-            if (windows && value.indexOf('"') >= 0) {
+            if (remote && value.indexOf('\u0000') >= 0) {
+                return CommandProblem.of(Kind.PARAM_UNSAFE, name, parameter, NUL).toResult();
+            }
+            if (windows && !remote && value.indexOf('"') >= 0) {
                 return CommandProblem.of(Kind.PARAM_UNSAFE, name, parameter, WINDOWS_QUOTE).toResult();
             }
             argv.add(value);
@@ -140,7 +185,30 @@ public final class CommandConnector {
         return start(name, definition, argv, workingDir, charset);
     }
 
-    private Optional<CommandProblem> checkDefinition(String name, CommandDefinition definition) {
+    /** What a command on a host cannot have (ADR 0009); checked before the rules every command follows. */
+    private static Optional<CommandProblem> checkRemote(String name, CommandDefinition definition) {
+        String executable = definition.executable();
+        if (executable != null && !executable.isBlank() && !executable.startsWith("/")) {
+            return Optional.of(CommandProblem.of(Kind.BAD_DEFINITION, name,
+                    "on a host the executable must be an absolute path: a remote PATH is unpredictable"));
+        }
+        if (!definition.env().isEmpty()) {
+            return Optional.of(CommandProblem.of(Kind.BAD_DEFINITION, name,
+                    "env cannot be set on a host (SSH servers refuse client variables); use the program's options"));
+        }
+        if (definition.workingDir() != null) {
+            return Optional.of(CommandProblem.of(Kind.BAD_DEFINITION, name,
+                    "working-dir cannot be set on a host; use the program's options or a site script"));
+        }
+        for (String arg : definition.args()) {
+            if (arg != null && arg.indexOf('\u0000') >= 0) {
+                return Optional.of(CommandProblem.of(Kind.BAD_DEFINITION, name, "an argument contains " + NUL));
+            }
+        }
+        return Optional.empty();
+    }
+
+    private Optional<CommandProblem> checkDefinition(String name, CommandDefinition definition, boolean windows) {
         String executable = definition.executable();
         if (executable == null || executable.isBlank()) {
             return Optional.of(CommandProblem.of(Kind.BAD_DEFINITION, name, "no executable"));

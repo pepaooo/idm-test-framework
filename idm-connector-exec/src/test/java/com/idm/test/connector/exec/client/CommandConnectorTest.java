@@ -406,4 +406,58 @@ class CommandConnectorTest {
                     .isEqualTo(DefinitionHash.of(base));
         }
     }
+
+    @Nested
+    @DisplayName("Remote definitions")
+    class RemoteDefinitions {
+
+        private final HostDefinition lab = new HostDefinition("lab.example.org", 22, "tester", HostRulesTest.KEY,
+                "${P}", null, null, null);
+
+        private CommandConnector remote(Map<String, CommandDefinition> definitions) {
+            RegisteredHost host = RegisteredHost.of("lab", lab, lab, java.util.Optional.empty());
+            Map<String, RegisteredCommand> commands = new LinkedHashMap<>();
+            definitions.forEach((name, definition) -> commands.put(name, RegisteredCommand.of(definition, definition,
+                    "lab".equals(definition.host()) ? host : null)));
+            return new CommandConnector(commands, Map.of("lab", host), workspace, false);
+        }
+
+        private CommandDefinition on(String host, String executable, List<String> args, Map<String, String> env,
+                                     String workingDir) {
+            return new CommandDefinition(executable, args, Map.of(), env, workingDir, null, null, null, null, host);
+        }
+
+        @Test
+        @DisplayName("Should refuse what a remote command cannot have, before connecting")
+        void testRemoteDefinitionRules() {
+            CommandConnector connector = remote(Map.of(
+                    "relative", on("lab", "dxcmd", List.of(), null, null),
+                    "env", on("lab", "/bin/x", List.of(), Map.of("A", "b"), null),
+                    "dir", on("lab", "/bin/x", List.of(), null, "/tmp"),
+                    "nul", on("lab", "/bin/x", List.of("a\u0000b"), null, null)));
+            for (String name : List.of("relative", "env", "dir", "nul")) {
+                CommandProblem problem = problem(connector.run(name, Map.of()));
+                assertThat(problem.kind()).as(name).isEqualTo(CommandProblem.Kind.BAD_DEFINITION);
+            }
+            assertThat(problem(connector.run("relative", Map.of())).english()).contains("absolute");
+        }
+
+        @Test
+        @DisplayName("Should name the declared hosts when a command's host is not declared")
+        void testUnknownHost() {
+            CommandConnector connector = remote(Map.of("lost", on("nowhere", "/bin/x", List.of(), null, null)));
+            CommandProblem problem = problem(connector.run("lost", Map.of()));
+            assertThat(problem.kind()).isEqualTo(CommandProblem.Kind.HOST_NOT_CONFIGURED);
+            assertThat(problem.values()).containsExactly("lost", "nowhere", java.util.Set.of("lab"));
+            assertThat(connector.hostNames()).containsExactly("lab");
+            assertThat(connector.host("lab")).isPresent();
+        }
+
+        @Test
+        @DisplayName("Should refuse a command name with ':', which host approvals use")
+        void testColonInCommandNameRefused() {
+            CommandConnector connector = connector(Map.of("host:x", definition(List.of(), Map.of())));
+            assertThat(problem(connector.run("host:x", Map.of())).kind()).isEqualTo(CommandProblem.Kind.BAD_DEFINITION);
+        }
+    }
 }

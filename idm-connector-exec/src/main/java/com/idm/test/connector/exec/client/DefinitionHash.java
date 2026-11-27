@@ -30,6 +30,37 @@ public final class DefinitionHash {
         field(text, "max-output", Long.toString(definition.maxOutput()));
         list(text, "exit-codes", definition.exitCodes().stream().map(String::valueOf).toList());
         field(text, "encoding", definition.encoding());
+        return sha256(text);
+    }
+
+    /** The host fields as written, in a fixed order; credentials by their reference, never a value. */
+    static void host(StringBuilder text, String name, HostDefinition host) {
+        field(text, "host", name);
+        field(text, "address", host.address());
+        field(text, "port", String.valueOf(host.port()));
+        field(text, "user", host.user());
+        field(text, "host-key", normalizedKey(host.hostKey()));
+        field(text, "connect-timeout", host.connectTimeout().toString());
+        if (host.password() != null) {
+            field(text, "credential", "password");
+            field(text, "password", host.password());
+        } else {
+            field(text, "credential", "private-key");
+            field(text, "private-key-file", host.privateKeyFile());
+            field(text, "private-key-passphrase", host.privateKeyPassphrase());
+        }
+    }
+
+    /** {@code <type> <base64>}: whitespace and the comment do not count. */
+    private static String normalizedKey(String hostKey) {
+        if (hostKey == null) {
+            return null;
+        }
+        String[] parts = hostKey.strip().split("\\s+");
+        return parts.length >= 2 ? parts[0] + " " + parts[1] : hostKey.strip();
+    }
+
+    static String sha256(StringBuilder text) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             return HexFormat.of().formatHex(digest.digest(text.toString().getBytes(StandardCharsets.UTF_8)));

@@ -22,11 +22,12 @@ import java.util.Map;
  * @param timeout    after this the process and its descendants are killed; {@code null} for 60 seconds
  * @param maxOutput  bytes kept of stdout and of stderr each; {@code null} for 64 KiB
  * @param exitCodes  what {@code exec.run} treats as success; {@code null} or empty for {@code [0]}
- * @param encoding   how the output is decoded; {@code null} or blank for the platform's
+ * @param encoding   how the output is decoded; {@code null} or blank for the platform's (UTF-8 on a host)
+ * @param host       the {@code idm.test.hosts} name it runs on over SSH (ADR 0009); {@code null} to run here
  */
 public record CommandDefinition(String executable, List<String> args, Map<String, String> params,
                                 Map<String, String> env, String workingDir, Duration timeout, Long maxOutput,
-                                List<Integer> exitCodes, String encoding) {
+                                List<Integer> exitCodes, String encoding, String host) {
 
     public static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(60);
     public static final long DEFAULT_MAX_OUTPUT = 64 * 1024;
@@ -40,6 +41,14 @@ public record CommandDefinition(String executable, List<String> args, Map<String
         maxOutput = maxOutput == null ? DEFAULT_MAX_OUTPUT : maxOutput;
         exitCodes = exitCodes == null || exitCodes.isEmpty() ? List.of(0) : List.copyOf(exitCodes);
         encoding = encoding == null || encoding.isBlank() ? null : encoding;
+        host = host == null || host.isBlank() ? null : host;
+    }
+
+    /** A command that runs on this machine. */
+    public CommandDefinition(String executable, List<String> args, Map<String, String> params,
+                             Map<String, String> env, String workingDir, Duration timeout, Long maxOutput,
+                             List<Integer> exitCodes, String encoding) {
+        this(executable, args, params, env, workingDir, timeout, maxOutput, exitCodes, encoding, null);
     }
 
     /** @return whether {@code arg} is a whole placeholder, {@code {name}} */

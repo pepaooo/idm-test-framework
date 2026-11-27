@@ -2,7 +2,7 @@
 
 Ticket: ITF-33. Builds on the [multi-directory work](2026-09-28-ldap-directories-design.md)
 (named directories, `directory:` on every `ldap.*` step, configurable `objectClass`). Binary
-attributes, `objectGUID`/`objectSid` and Windows dates move to a follow-up ticket (§9).
+attributes, `objectGUID`/`objectSid` and Windows dates move to ITF-77 (§9).
 
 ## 1. Intent
 
@@ -42,7 +42,7 @@ and nothing more. This design covers both directions with the existing `ldap.*` 
 
 **Non-goals**
 - Binary attributes, `objectGUID`/`objectSid` string forms and Windows FILETIME dates
-  (`accountExpires`, `pwdLastSet`, `lastLogonTimestamp`). They go to the follow-up ticket (§9).
+  (`accountExpires`, `pwdLastSet`, `lastLogonTimestamp`). They go to ITF-77 (§9).
 - Paging. Steps never list entries, and `find:` wants exactly one. AD's 1000-entry cap can't bite.
 - Group checks from the group's side (`member`). AD returns more than 1500 values in ranges.
   Scenarios check `memberOf` on the user, which already works with `contains:`.
@@ -405,7 +405,7 @@ The PDF evidence report is the record.
 
 ## 9. Follow-up ticket
 
-A new ITF ticket takes:
+ITF-77 takes:
 - binary attributes in general (`jpegPhoto`, `userCertificate`: base64 in YAML, shown as base64
   or `<N bytes>`);
 - the `objectGUID` and `objectSid` string forms;

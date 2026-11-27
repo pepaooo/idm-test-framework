@@ -289,4 +289,18 @@ class TestDataGeneratorTest {
         assertThatThrownBy(() -> generator.randomElement(List.of()))
                 .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    @DisplayName("A generated password meets AD's default complexity, and each is new")
+    void testPasswordMeetsAdComplexity() {
+        TestDataGenerator generator = new TestDataGenerator();
+        Set<String> seen = new HashSet<>();
+        for (int i = 0; i < 1000; i++) {
+            String password = generator.generatePassword();
+            assertThat(password).hasSize(16);
+            assertThat(password).matches(".*[A-Z].*").matches(".*[a-z].*").matches(".*[0-9].*")
+                    .matches(".*[!#$%&*@^].*");
+            assertThat(seen.add(password)).as("unique").isTrue();
+        }
+    }
 }

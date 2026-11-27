@@ -23,6 +23,7 @@ export function directory(status: LabSystem['status'] = 'ready'): LabSystem {
       field('base-dn', 'Base DN', 'o=data', 'application.yml'),
       field('user-dn', 'Bind DN', 'cn=admin,o=system', 'environment'),
       secret('password', 'Password', 'set'),
+      field('type', 'Type (active-directory, or empty for LDAP)', null, 'not set'),
     ],
     status,
     lastTest: null,
@@ -185,6 +186,7 @@ export const TEMPLATES: Record<LabKind, LabField[]> = {
     templateField('base-dn', 'Base DN', false, false),
     templateField('user-dn', 'Bind DN', false, false),
     templateField('password', 'Password', true, false),
+    templateField('type', 'Type (active-directory, or empty for LDAP)', false, false),
   ],
   database: [
     templateField('label', 'Label', false, false),

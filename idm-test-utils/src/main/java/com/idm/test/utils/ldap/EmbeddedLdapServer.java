@@ -88,6 +88,25 @@ public final class EmbeddedLdapServer implements AutoCloseable {
             int port,
             String ldifClasspathResource,
             Schema schema) throws LDAPException, LDIFException, IOException {
+        return start(baseDn, bindDn, bindPassword, port, ldifClasspathResource, schema,
+                new InMemoryOperationInterceptor[0]);
+    }
+
+    /**
+     * Starts an in-memory directory with a specific schema and extra interceptors, for tests that
+     * need the directory to answer as a real one would where UnboundID does not (a password
+     * policy refusal, say). The interceptors run after the request counter.
+     *
+     * @see #start(String, String, String, int, String, Schema)
+     */
+    public static EmbeddedLdapServer start(
+            String baseDn,
+            String bindDn,
+            String bindPassword,
+            int port,
+            String ldifClasspathResource,
+            Schema schema,
+            InMemoryOperationInterceptor... interceptors) throws LDAPException, LDIFException, IOException {
 
         InMemoryDirectoryServerConfig config = new InMemoryDirectoryServerConfig(baseDn);
         if (schema != null) {
@@ -97,6 +116,9 @@ public final class EmbeddedLdapServer implements AutoCloseable {
         config.addAdditionalBindCredentials(bindDn, bindPassword);
         RequestCounter counter = new RequestCounter();
         config.addInMemoryOperationInterceptor(counter);
+        for (InMemoryOperationInterceptor interceptor : interceptors) {
+            config.addInMemoryOperationInterceptor(interceptor);
+        }
 
         InMemoryDirectoryServer server = new InMemoryDirectoryServer(config);
         server.add(buildBaseEntry(baseDn));

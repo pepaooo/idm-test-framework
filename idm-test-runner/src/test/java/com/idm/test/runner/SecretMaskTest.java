@@ -170,4 +170,17 @@ class SecretMaskTest {
         assertThat(mask.runInfo(run).endpoints()).containsExactly(Map.entry("REST target idm", "http://h/tenant-****"));
         assertThat(mask.runInfo(run).profiles()).containsExactly("lab");
     }
+
+    @Test
+    @DisplayName("Values added to the live set after the mask was made are masked too (ITF-33)")
+    void testLiveValuesAddedAfterCreation() {
+        com.idm.test.engine.result.SecretValues live = new com.idm.test.engine.result.SecretValues();
+        SecretMask mask = SecretMask.ofValues(java.util.List.of("Fixed-Secret-1")).with(live);
+
+        live.add("Later-Secret-2");
+
+        assertThat(mask.apply("a Fixed-Secret-1 b Later-Secret-2")).isEqualTo("a **** b ****");
+        assertThat(mask.live()).isSameAs(live);
+        assertThat(SecretMask.ofValues(java.util.List.of()).with(live).apply("Later-Secret-2")).isEqualTo("****");
+    }
 }

@@ -180,7 +180,8 @@ idm:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `url` | — | `ldap://host:389` or `ldaps://host:636` |
+| `type` | — | `active-directory` for Active Directory (ITF-33): passwords, `enabled:` and AD's login reasons in the `ldap.*` steps, referrals ignored. Leave it out for eDirectory, OpenLDAP and other directories |
+| `url` | — | `ldap://host:389` or `ldaps://host:636`; on Active Directory, the Global Catalog is `ldaps://dc:3269` (or `ldap://dc:3268`), for reading only |
 | `base-dn` | — | the base every `ldap.*` step's DN is relative to |
 | `user-dn`, `password` | — | the bind account; both blank binds anonymously |
 | `pooled` | `true` | pool connections (Spring LDAP `PooledContextSource`) |
@@ -211,6 +212,7 @@ idm:
         user-dn: cn=admin,o=company
         password: ${EDIR_PASSWORD}
       ad:
+        type: active-directory
         url: ldaps://dc01.company.com:636
         base-dn: dc=corp,dc=company,dc=com
         user-dn: CN=svc-idmtest,OU=Service,DC=corp,DC=company,DC=com
@@ -227,6 +229,13 @@ idm:
   set `default-directory` unless the old block is the directory your steps (and the Java tier)
   should use; otherwise steps without `directory:` go to the old block, not to "the only
   named directory".
+- **Active Directory needs `type: active-directory`** for the steps to set passwords (`password:`),
+  enable and disable accounts (`enabled:`) and read AD's login reasons. Such a directory needs an
+  `ldaps://` URL whenever a scenario sends it a password or checks a login: AD accepts passwords only
+  encrypted, and the runner refuses the run before anything connects otherwise. An unknown `type`
+  fails startup, naming the directory. Referrals are ignored on such a directory, because following
+  AD's referrals (`DomainDnsZones`, other domains) can stall on names the test machine can't resolve.
+  See the [Active Directory guide](../guides/active-directory.md).
 - **Name directories with lower-case letters and digits.** The environment-variable form
   (`IDM_TEST_DIRECTORIES_<NAME>_URL`) upper-cases the name and drops dashes, so other names
   cannot be set from environment variables reliably.

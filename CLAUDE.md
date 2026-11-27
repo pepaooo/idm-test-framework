@@ -127,7 +127,7 @@ Purpose: Provides `waitUntil()` and `executeWithRetry()` for async provisioning 
 
 ### 2. Connectors (Simple, Focused)
 Each connector does ONE thing:
-- **EdirectoryConnector**: LDAP CRUD operations
+- **EdirectoryConnector**: LDAP CRUD operations; `find` by attribute; on a `type: active-directory` directory, `unicodePwd` passwords, `setEnabled` (the disabled bit of `userAccountControl`) and `login` checks (AD reason codes; `ldap.verify` allows at most 3 wrong passwords per step, ITF-33)
 - **MultiDatabaseConnector**: Execute raw SQL on any configured database
 - **IdmRestConnector**: Thin wrapper around Spring's RestClient
 - **RestAuthenticator**: Authorization header from a REST target's settings (basic, or OAuth2 client credentials via Spring Security)

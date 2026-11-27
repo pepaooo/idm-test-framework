@@ -1085,4 +1085,63 @@ class RealEnvironmentGuardsTest {
                 .isInstanceOf(RealEnvironmentGuards.Refusal.class)
                 .hasMessageContaining("not approved on this machine");
     }
+
+    // ----- Active Directory (ITF-33) -----
+
+    private static MockEnvironment directory(String name, String type, String url) {
+        MockEnvironment environment = target(null, null, "dev");
+        environment.setProperty("idm.test.directories." + name + ".url", url);
+        environment.setProperty("idm.test.directories." + name + ".base-dn", "DC=corp,DC=example");
+        environment.setProperty("idm.test.directories." + name + ".user-dn", "CN=svc,DC=corp,DC=example");
+        environment.setProperty("idm.test.directories." + name + ".password", "real-pass");
+        if (type != null) {
+            environment.setProperty("idm.test.directories." + name + ".type", type);
+        }
+        return environment;
+    }
+
+    private static ScenarioNeeds account(String directory, boolean password, boolean adOnly) {
+        return new ScenarioNeeds(Set.of(directory), Set.of(), false, false, Set.of(), Set.of(), Set.of(), Set.of(),
+                password ? Set.of(directory) : Set.of(), adOnly ? Set.of(directory) : Set.of());
+    }
+
+    @Test
+    @DisplayName("An unknown directory type is refused, naming the directory")
+    void testUnknownDirectoryTypeRefused() {
+        assertThatThrownBy(() -> RealEnvironmentGuards.requireEndpoints(directory("ad", "openldap", "ldaps://localhost:1"),
+                account("ad", false, false)))
+                .hasMessageContaining("ad").hasMessageContaining("openldap");
+    }
+
+    @Test
+    @DisplayName("Passwords to an AD directory over ldap:// are refused before anything connects")
+    void testAdPasswordOverLdapRefused() {
+        assertThatThrownBy(() -> RealEnvironmentGuards.requireEndpoints(
+                directory("ad", "active-directory", "ldap://localhost:1"), account("ad", true, true)))
+                .hasMessageContaining("ad").hasMessageContaining("ldaps://");
+    }
+
+    @Test
+    @DisplayName("Passwords to an AD directory over ldaps:// pass")
+    void testAdPasswordOverLdapsAllowed() {
+        assertThatCode(() -> RealEnvironmentGuards.requireEndpoints(
+                directory("ad", "active-directory", "ldaps://localhost:1"), account("ad", true, true)))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("password: or enabled: on a directory that isn't AD is refused")
+    void testEnabledOnPlainDirectoryRefused() {
+        assertThatThrownBy(() -> RealEnvironmentGuards.requireEndpoints(
+                directory("edir", null, "ldaps://localhost:1"), account("edir", false, true)))
+                .hasMessageContaining("edir").hasMessageContaining("active-directory");
+    }
+
+    @Test
+    @DisplayName("login: on a plain directory over ldap:// is allowed")
+    void testLoginOnPlainLdapAllowed() {
+        assertThatCode(() -> RealEnvironmentGuards.requireEndpoints(
+                directory("edir", null, "ldap://localhost:1"), account("edir", true, false)))
+                .doesNotThrowAnyException();
+    }
 }

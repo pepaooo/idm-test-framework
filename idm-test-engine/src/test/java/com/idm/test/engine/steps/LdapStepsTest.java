@@ -232,9 +232,9 @@ class LdapStepsTest {
         // assertion. A typo like "expct" (with no exists: present either) is still caught,
         // not by requiredParams() anymore, but by rejectMalformedAssertion's "neither
         // supplied" branch, exercised in testVerifyRejectsNeitherExpectNorExists.
-        assertThat(verify.requiredParams()).containsExactly("dn");
-        assertThat(verify.acceptedParams())
-                .containsExactlyInAnyOrder("dn", "expect", "exists", "wait", "directory");
+        // ITF-33: 'dn' or 'find', exactly one, checked in execute() before any I/O.
+        assertThat(verify.requiredParams()).isEmpty();
+        assertThat(verify.acceptedParams()).contains("dn", "find", "expect", "exists", "wait", "directory");
     }
 
     @Test
@@ -243,7 +243,8 @@ class LdapStepsTest {
         LdapCreateStep create = new LdapCreateStep(directories);
 
         assertThat(create.requiredParams()).containsExactly("dn");
-        assertThat(create.acceptedParams()).containsExactlyInAnyOrder("dn", "attributes", "directory");
+        // ITF-33 adds the Active Directory parameters password and enabled.
+        assertThat(create.acceptedParams()).containsExactlyInAnyOrder("dn", "attributes", "directory", "password", "enabled");
     }
 
     @Test
@@ -928,7 +929,7 @@ class LdapStepsTest {
         LdapUpdateStep update = new LdapUpdateStep(directories);
 
         assertThat(spanish(noRequests(server, () -> update.execute(Map.of("dn", "cn=x,ou=users", "attributes", Map.of()), false))))
-                .isEqualTo("ldap.update para cn=x,ou=users no tiene atributos que cambiar");
+                .isEqualTo("ldap.update para cn=x,ou=users no tiene nada que cambiar: indica attributes, password o enabled");
     }
 
     @Test
@@ -1144,5 +1145,165 @@ class LdapStepsTest {
         } finally {
             remove(server, dn);
         }
+    }
+
+    // ----- find: (ITF-33) -----
+
+    @Test
+    @DisplayName("ldap.verify finds the entry by attribute and captures its dn")
+    void testVerifyByFind() {
+        String dn = addPerson(server, "cn=find.verify,ou=users", "uid: find-verify-1");
+        try {
+            StepOutcome outcome = new LdapVerifyStep(directories).execute(Map.of(
+                    "find", Map.of("uid", "find-verify-1"), "expect", Map.of("sn", "X")), true);
+            assertThat(outcome.success()).as(outcome.message()).isTrue();
+            assertThat(outcome.message()).contains(dn).contains("uid=find-verify-1");
+            assertThat(((Map<?, ?>) outcome.value()).get("dn")).isEqualTo(dn);
+        } finally {
+            remove(server, dn);
+        }
+    }
+
+    @Test
+    @DisplayName("find: with no match is a failure wait: retries, with the search as evidence")
+    void testFindNoneIsRetryable() {
+        StepOutcome outcome = new LdapVerifyStep(directories).execute(Map.of(
+                "find", Map.of("uid", "nobody-has-this"), "expect", Map.of("sn", "X")), false);
+        assertThat(outcome.success()).isFalse();
+        assertThat(outcome.isFinal()).isFalse();
+        assertThat(outcome.message()).contains("uid=nobody-has-this");
+        LdapEvidence evidence = (LdapEvidence) outcome.evidence();
+        assertThat(evidence.find()).isEqualTo("uid=nobody-has-this");
+        assertThat(evidence.dn()).isNull();
+        assertThat(evidence.present()).isFalse();
+    }
+
+    @Test
+    @DisplayName("find: with two matches is final and names both")
+    void testFindManyIsFinal() {
+        String a = addPerson(server, "cn=find.twin.a,ou=users", "uid: find-twin");
+        String b = addPerson(server, "cn=find.twin.b,ou=users", "uid: find-twin");
+        try {
+            StepOutcome outcome = new LdapVerifyStep(directories).execute(Map.of(
+                    "find", Map.of("uid", "find-twin"), "expect", Map.of("sn", "X")), false);
+            assertThat(outcome.success()).isFalse();
+            assertThat(outcome.isFinal()).isTrue();
+            assertThat(outcome.message()).contains(a).contains(b);
+        } finally {
+            remove(server, a);
+            remove(server, b);
+        }
+    }
+
+    @Test
+    @DisplayName("dn: and find: together are refused before any I/O")
+    void testDnAndFindRefusedBeforeIo() {
+        StepOutcome verify = noRequests(server, () -> new LdapVerifyStep(directories).execute(Map.of(
+                "dn", "cn=x,ou=users", "find", Map.of("uid", "x"), "expect", Map.of("sn", "X")), false));
+        StepOutcome update = noRequests(server, () -> new LdapUpdateStep(directories).execute(Map.of(
+                "dn", "cn=x,ou=users", "find", Map.of("uid", "x"), "attributes", Map.of("sn", "Y")), false));
+        StepOutcome delete = noRequests(server, () -> new LdapDeleteStep(directories).execute(Map.of(
+                "dn", "cn=x,ou=users", "find", Map.of("uid", "x")), false));
+        for (StepOutcome outcome : List.of(verify, update, delete)) {
+            assertThat(outcome.isFinal()).isTrue();
+            assertThat(outcome.message()).contains("both 'dn' and 'find'");
+        }
+    }
+
+    @Test
+    @DisplayName("Neither dn: nor find: is refused before any I/O")
+    void testNeitherDnNorFind() {
+        StepOutcome outcome = noRequests(server, () -> new LdapVerifyStep(directories).execute(Map.of(
+                "expect", Map.of("sn", "X")), false));
+        assertThat(outcome.isFinal()).isTrue();
+        assertThat(outcome.message()).contains("neither 'dn' nor 'find'");
+        StepOutcome delete = noRequests(server, () -> new LdapDeleteStep(directories).execute(Map.of(), false));
+        assertThat(delete.isFinal()).isTrue();
+    }
+
+    @Test
+    @DisplayName("An empty find:, or a value that is not text, is refused before any I/O")
+    void testFindEmptyMapOrNonStringValue() {
+        LdapVerifyStep verify = new LdapVerifyStep(directories);
+        StepOutcome empty = noRequests(server, () -> verify.execute(Map.of("find", Map.of(), "expect", Map.of("sn", "X")), false));
+        StepOutcome notMap = noRequests(server, () -> verify.execute(Map.of("find", "uid=x", "expect", Map.of("sn", "X")), false));
+        StepOutcome number = noRequests(server, () -> verify.execute(Map.of("find", Map.of("uid", 5), "expect", Map.of("sn", "X")), false));
+        StepOutcome blank = noRequests(server, () -> verify.execute(Map.of("find", Map.of("uid", " "), "expect", Map.of("sn", "X")), false));
+        assertThat(List.of(empty, notMap, number, blank)).allSatisfy(outcome -> assertThat(outcome.isFinal()).isTrue());
+        assertThat(empty.message()).contains("'find' must be a map");
+        assertThat(number.message()).contains("uid");
+        assertThat(blank.message()).contains("uid");
+    }
+
+    @Test
+    @DisplayName("ldap.update finds the entry by attribute")
+    void testUpdateByFind() throws Exception {
+        String dn = addPerson(server, "cn=find.update,ou=users", "uid: find-update-1");
+        try {
+            StepOutcome outcome = new LdapUpdateStep(directories).execute(Map.of(
+                    "find", Map.of("uid", "find-update-1"), "attributes", Map.of("title", "Found")), true);
+            assertThat(outcome.success()).as(outcome.message()).isTrue();
+            assertThat(outcome.value()).isEqualTo(dn);
+            assertThat(server.getServer().getEntry(dn + "," + BASE_DN).getAttributeValue("title")).isEqualTo("Found");
+        } finally {
+            remove(server, dn);
+        }
+    }
+
+    @Test
+    @DisplayName("ldap.delete finds the entry by attribute")
+    void testDeleteByFind() {
+        String dn = addPerson(server, "cn=find.delete,ou=users", "uid: find-delete-1");
+        StepOutcome outcome = new LdapDeleteStep(directories).execute(Map.of("find", Map.of("uid", "find-delete-1")), true);
+        assertThat(outcome.success()).as(outcome.message()).isTrue();
+        assertThat(outcome.value()).isEqualTo(dn);
+        assertThat(present(server, dn)).isFalse();
+    }
+
+    @Test
+    @DisplayName("exists: false with find: passes when nothing matches; exists: true passes on one match")
+    void testExistsFalseWithFindPassesWhenNoneMatch() {
+        LdapVerifyStep verify = new LdapVerifyStep(directories);
+        StepOutcome absent = verify.execute(Map.of("find", Map.of("uid", "find-gone"), "exists", false), false);
+        assertThat(absent.success()).as(absent.message()).isTrue();
+        String dn = addPerson(server, "cn=find.exists,ou=users", "uid: find-exists");
+        try {
+            StepOutcome present = verify.execute(Map.of("find", Map.of("uid", "find-exists"), "exists", true), false);
+            assertThat(present.success()).as(present.message()).isTrue();
+            StepOutcome notGone = verify.execute(Map.of("find", Map.of("uid", "find-exists"), "exists", false), false);
+            assertThat(notGone.success()).isFalse();
+        } finally {
+            remove(server, dn);
+        }
+    }
+
+    @Test
+    @DisplayName("find: on a secret-named attribute never shows its value")
+    void testFindOnSecretAttributeMasksValue() {
+        StepOutcome outcome = new LdapVerifyStep(directories).execute(Map.of(
+                "find", Map.of("secretAnswer", "Sekr3t-Find-77"), "expect", Map.of("sn", "X")), false);
+        assertThat(outcome.success()).isFalse();
+        assertThat(outcome.message()).doesNotContain("Sekr3t-Find-77").contains("secretAnswer=***");
+        assertThat(((LdapEvidence) outcome.evidence()).find()).isEqualTo("secretAnswer=***");
+    }
+
+    @Test
+    @DisplayName("Validation catches neither or both of dn/find, and an update or verify with nothing to do (ITF-33 review)")
+    void testLiteralProblems() {
+        LdapVerifyStep verify = new LdapVerifyStep(directories);
+        LdapUpdateStep update = new LdapUpdateStep(directories);
+        LdapDeleteStep delete = new LdapDeleteStep(directories);
+
+        assertThat(delete.literalProblem(Map.of())).hasValueSatisfying(m -> assertThat(m.key()).isEqualTo("step.ldap.find.neither"));
+        assertThat(delete.literalProblem(Map.of("dn", "a", "find", Map.of("uid", "a"))))
+                .hasValueSatisfying(m -> assertThat(m.key()).isEqualTo("step.ldap.find.dnAndFind"));
+        assertThat(update.literalProblem(Map.of("dn", "a")))
+                .hasValueSatisfying(m -> assertThat(m.key()).isEqualTo("step.ldap.update.nothingToChange"));
+        assertThat(verify.literalProblem(Map.of("find", Map.of("uid", "a"))))
+                .hasValueSatisfying(m -> assertThat(m.key()).isEqualTo("step.ldap.verify.nothingToCheck"));
+
+        assertThat(delete.literalProblem(Map.of("dn", "${x}"))).isEmpty();
+        assertThat(update.literalProblem(Map.of("find", Map.of("uid", "a"), "enabled", false))).isEmpty();
+        assertThat(verify.literalProblem(Map.of("dn", "a", "login", Map.of("password", "${p}")))).isEmpty();
     }
 }

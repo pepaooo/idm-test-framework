@@ -37,6 +37,7 @@ import com.idm.test.runner.RunLog;
 import com.idm.test.runner.RunnerApplication;
 import com.idm.test.runner.RunnerSettings;
 import com.idm.test.runner.commands.ApprovalStore;
+import com.idm.test.engine.result.SecretValues;
 import com.idm.test.runner.SecretMask;
 import com.idm.test.runner.SecretsEnv;
 import com.idm.test.runner.SecretsInitializer;
@@ -97,6 +98,9 @@ public final class RunService {
     private static final Logger LOG = LoggerFactory.getLogger(RunService.class);
 
     private static final String RESULTS_FILE = "results.json";
+
+    /** The last run's secret values, for tests that need to know what a run generated. */
+    private volatile SecretValues lastSecretValues;
     /** Concatenated so CatalogTest, which reads {@code "report.*"} literals as message keys, skips it. */
     private static final String REPORT_FILE = "report" + ".html";
 
@@ -171,7 +175,10 @@ public final class RunService {
             events.warning(warning, Messages.render(warning, early));
         }
         // The values the run will use, environment variables included, not only the file's.
-        SecretMask mask = SecretMask.of(secrets, variables);
+        // Plus every password the run generates or is given under a secret-looking key (ITF-33).
+        SecretValues live = new SecretValues();
+        lastSecretValues = live;
+        SecretMask mask = SecretMask.of(secrets, variables).with(live);
 
         Path folder = workspace.newRunFolder(request.profile(), clock);
         events.runFolder(folder.getFileName().toString());
@@ -550,7 +557,7 @@ public final class RunService {
                     context.getBean(CommandConnector.class),
                     commandApproval());
             return EngineFactory.engine(registry, context.getBean(TestDataGenerator.class),
-                    context.getBean(TestExecutor.class), context.getBean(TestExecutorProperties.class));
+                    context.getBean(TestExecutor.class), context.getBean(TestExecutorProperties.class), mask.live());
         }
 
         /** The report header, its filter being the request's patterns rather than the JUnit runners' property. */
@@ -672,5 +679,10 @@ public final class RunService {
     }
 
     private record Loaded(Map<String, Scenario> scenarios, Map<String, ScenarioResult> failures) {
+    }
+
+    /** The secret values the last run met (generated passwords and the like); for tests. */
+    SecretValues lastSecretValues() {
+        return lastSecretValues;
     }
 }

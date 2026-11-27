@@ -103,7 +103,10 @@ class LdapProblemTest {
                 LdapValueChanges.reasonProblem(LdapValueChanges.REMOVE, "mail", List.of("a")),
                 LdapValueChanges.reasonProblem(LdapValueChanges.REMOVE, "mail", List.of("a", "b")),
                 LdapValueChanges.secretReasonProblem(LdapValueChanges.ADD, "userPassword"),
-                LdapValueChanges.secretReasonProblem(LdapValueChanges.REMOVE, "userPassword")));
+                LdapValueChanges.secretReasonProblem(LdapValueChanges.REMOVE, "userPassword"),
+                EdirectoryConnector.findProblem(boom),
+                LdapProblem.of(LdapProblem.Kind.PASSWORD_REFUSED, "too short"),
+                LdapProblem.of(LdapProblem.Kind.ACCOUNT_CONTROL_UNREADABLE, "userAccountControl", "cn=x")));
         return problems;
     }
 

@@ -50,9 +50,20 @@ public class EdirectoryConnector {
     private static final Logger log = LoggerFactory.getLogger(EdirectoryConnector.class);
 
     private final LdapTemplate ldapTemplate;
+    private final DirectorySettings settings;
 
     public EdirectoryConnector(LdapTemplate ldapTemplate) {
+        this(ldapTemplate, DirectorySettings.plain());
+    }
+
+    public EdirectoryConnector(LdapTemplate ldapTemplate, DirectorySettings settings) {
         this.ldapTemplate = ldapTemplate;
+        this.settings = settings == null ? DirectorySettings.plain() : settings;
+    }
+
+    /** The directory's type, URL and base. */
+    public DirectorySettings settings() {
+        return settings;
     }
 
     /**
@@ -120,6 +131,18 @@ public class EdirectoryConnector {
      * @return operation result indicating success or failure
      */
     public OperationResult<LdapUser> create(LdapUser user) {
+        return create(user, null, null);
+    }
+
+    /**
+     * Creates {@code user} as {@link #create(LdapUser)} does, in the same add request also writing
+     * AD's {@code unicodePwd} from {@code adPassword} and {@code userAccountControl} from
+     * {@code accountControl}, each when not null (ITF-33). When a password is sent, a failure never
+     * carries it: AD's policy refusal becomes {@link LdapProblem.Kind#PASSWORD_REFUSED} with AD's
+     * reason, anything else the directory's text with the password replaced, and the result's
+     * throwable has no cause that could quote it.
+     */
+    public OperationResult<LdapUser> create(LdapUser user, String adPassword, Integer accountControl) {
         log.debug("Creating LDAP user: {}", user.getDn());
 
         try {
@@ -160,6 +183,13 @@ public class EdirectoryConnector {
                 }
             }
 
+            if (adPassword != null) {
+                context.setAttributeValue(AdPassword.ATTRIBUTE, AdPassword.encode(adPassword));
+            }
+            if (accountControl != null) {
+                context.setAttributeValue(AccountControl.ATTRIBUTE, String.valueOf(accountControl));
+            }
+
             ldapTemplate.bind(context);
 
             log.info("LDAP user created successfully: {}", user.getDn());
@@ -171,12 +201,14 @@ public class EdirectoryConnector {
                     .build();
 
         } catch (Exception e) {
-            log.error("Failed to create LDAP user '{}': {}", user.getDn(), e.getMessage());
+            Throwable failure = adPassword == null ? e : passwordFailure(e, adPassword, LdapProblem.Kind.CREATE_FAILED);
+            String message = createProblem(failure).english();
+            log.error("Failed to create LDAP user '{}': {}", user.getDn(), message);
             return OperationResult.<LdapUser>builder()
                     .success(false)
-                    .message(createProblem(e).english())
+                    .message(message)
                     .errorType(errorType(e))
-                    .throwable(e)
+                    .throwable(failure)
                     .build();
         }
     }
@@ -281,7 +313,7 @@ public class EdirectoryConnector {
         NamingEnumeration<? extends Attribute> all = attributes.getAll();
         while (all.hasMore()) {
             Attribute attribute = all.next();
-            if (!EXCLUDED_ATTRIBUTE.equalsIgnoreCase(attribute.getID())) {
+            if (!excluded(attribute.getID())) {
                 result.put(attribute.getID(), valueOf(attribute));
             }
         }
@@ -314,6 +346,15 @@ public class EdirectoryConnector {
      * @return operation result indicating success or failure
      */
     public OperationResult<Void> update(String dn, Map<String, Object> attributes) {
+        return update(dn, attributes, null);
+    }
+
+    /**
+     * As {@link #update(String, Map)}, also replacing AD's {@code unicodePwd} with
+     * {@code adPassword} in the same modify request when it is not null: the administrator reset
+     * (ITF-33). A failure never carries the password (see {@link #create(LdapUser, String, Integer)}).
+     */
+    public OperationResult<Void> update(String dn, Map<String, Object> attributes, String adPassword) {
         log.debug("Updating LDAP user: {}", dn);
 
         try {
@@ -336,6 +377,11 @@ public class EdirectoryConnector {
                 }
             }
 
+            if (adPassword != null) {
+                mods.add(new ModificationItem(DirContext.REPLACE_ATTRIBUTE,
+                        new BasicAttribute(AdPassword.ATTRIBUTE, AdPassword.encode(adPassword))));
+            }
+
             ldapTemplate.modifyAttributes(name, mods.toArray(new ModificationItem[0]));
 
             log.info("LDAP user updated successfully: {}", dn);
@@ -345,11 +391,33 @@ public class EdirectoryConnector {
                     .message("User updated successfully")
                     .build();
 
-        } catch (org.springframework.ldap.AttributeInUseException e) {
-            return refused(dn, attributes, LdapValueChanges.ADD, e);
-        } catch (org.springframework.ldap.NoSuchAttributeException e) {
-            return refused(dn, attributes, LdapValueChanges.REMOVE, e);
         } catch (Exception e) {
+            if (adPassword != null) {
+                // With a password in the request, no refusal is explained from the entry, and no
+                // directory text is passed on without the password taken out.
+                // With a secret-named attribute in the same request, only AD's policy reason is
+                // passed on: the directory's other texts may quote that attribute's value.
+                Throwable failure = passwordFailure(e, adPassword, LdapProblem.Kind.UPDATE_FAILED);
+                if (touchesSecret(attributes) && failure instanceof PasswordRequestException carried
+                        && carried.problem().kind() != LdapProblem.Kind.PASSWORD_REFUSED) {
+                    failure = new PasswordRequestException(LdapProblem.of(LdapProblem.Kind.UPDATE_REFUSED_REQUEST),
+                            carried.errorType());
+                }
+                String message = updateProblem(attributes, failure).english();
+                log.error("Failed to update LDAP user '{}': {}", dn, message);
+                return OperationResult.<Void>builder()
+                        .success(false)
+                        .message(message)
+                        .errorType(errorType(e))
+                        .throwable(failure)
+                        .build();
+            }
+            if (e instanceof org.springframework.ldap.AttributeInUseException) {
+                return refused(dn, attributes, LdapValueChanges.ADD, e);
+            }
+            if (e instanceof org.springframework.ldap.NoSuchAttributeException) {
+                return refused(dn, attributes, LdapValueChanges.REMOVE, e);
+            }
             String detail = touchesSecret(attributes) ? "the directory refused the request" : e.getMessage();
             log.error("Failed to update LDAP user '{}': {}", dn, detail);
             return OperationResult.<Void>builder()
@@ -453,7 +521,44 @@ public class EdirectoryConnector {
      * problem's {@link LdapProblem#english()}. Lets a caller word the failure in another language.
      */
     public static LdapProblem createProblem(Throwable e) {
+        if (e instanceof PasswordRequestException carried) {
+            return carried.problem();
+        }
         return LdapProblem.of(LdapProblem.Kind.CREATE_FAILED, e.getMessage());
+    }
+
+    /**
+     * A failed request that carried {@code password}, as a throwable that cannot quote it: AD's
+     * policy refusal as {@link LdapProblem.Kind#PASSWORD_REFUSED} with its reason, anything else as
+     * {@code otherwise} with the directory's text, the password replaced. It keeps no cause.
+     */
+    private static PasswordRequestException passwordFailure(Throwable e, String password, LdapProblem.Kind otherwise) {
+        String text = e.getMessage();
+        LdapProblem problem = AdPassword.refusalReason(text, password)
+                .map(reason -> LdapProblem.of(LdapProblem.Kind.PASSWORD_REFUSED, reason))
+                .orElseGet(() -> LdapProblem.of(otherwise, AdPassword.scrub(text, password)));
+        return new PasswordRequestException(problem, errorType(e));
+    }
+
+    /** A failure of a request that carried a password, already worded without it. */
+    static final class PasswordRequestException extends RuntimeException {
+
+        private final transient LdapProblem problem;
+        private final ErrorType errorType;
+
+        PasswordRequestException(LdapProblem problem, ErrorType errorType) {
+            super(problem.english(), null, false, false);
+            this.problem = problem;
+            this.errorType = errorType;
+        }
+
+        LdapProblem problem() {
+            return problem;
+        }
+
+        ErrorType errorType() {
+            return errorType;
+        }
     }
 
     /** Why {@link #readAttributes} of {@code dn} failed with {@code e}, structured. */
@@ -472,6 +577,9 @@ public class EdirectoryConnector {
     public static LdapProblem updateProblem(Map<String, Object> attributes, Throwable e) {
         if (e instanceof RefusedUpdateException refused) {
             return refused.problem();
+        }
+        if (e instanceof PasswordRequestException carried) {
+            return carried.problem();
         }
         return touchesSecret(attributes)
                 ? LdapProblem.of(LdapProblem.Kind.UPDATE_REFUSED_REQUEST)
@@ -676,6 +784,148 @@ public class EdirectoryConnector {
         }
     }
 
+    /** How long a login check waits to connect and for an answer. */
+    static final int LOGIN_TIMEOUT_MILLIS = 10_000;
+
+    /**
+     * Tries to log in as the entry at {@code dn} with {@code password} (ITF-33): a separate,
+     * unpooled connection to the directory's URL, a simple bind as the entry's full DN, then closed.
+     * The result is always a success carrying the {@link LoginOutcome}; for
+     * {@link LoginOutcome#OTHER} its message is the directory's text with the password taken out.
+     * Every refused attempt may count toward the directory's lockout policy: callers limit them.
+     */
+    public OperationResult<LoginOutcome> login(String dn, String password) {
+        String fullDn = LoginCheck.fullDn(dn, settings.baseDn());
+        java.util.Hashtable<String, Object> env = new java.util.Hashtable<>();
+        env.put(javax.naming.Context.INITIAL_CONTEXT_FACTORY, "com.sun.jndi.ldap.LdapCtxFactory");
+        env.put(javax.naming.Context.PROVIDER_URL, settings.url());
+        env.put(javax.naming.Context.SECURITY_AUTHENTICATION, "simple");
+        env.put(javax.naming.Context.SECURITY_PRINCIPAL, fullDn);
+        env.put(javax.naming.Context.SECURITY_CREDENTIALS, password);
+        env.put(javax.naming.Context.REFERRAL, "ignore");
+        env.put("com.sun.jndi.ldap.connect.timeout", String.valueOf(LOGIN_TIMEOUT_MILLIS));
+        env.put("com.sun.jndi.ldap.read.timeout", String.valueOf(LOGIN_TIMEOUT_MILLIS));
+        env.put("com.sun.jndi.ldap.connect.pool", "false");
+        DirContext context = null;
+        try {
+            context = new javax.naming.directory.InitialDirContext(env);
+            log.info("Login check for {}: accepted", dn);
+            return loginResult(LoginOutcome.ACCEPTED, "accepted");
+        } catch (NamingException e) {
+            LoginOutcome outcome = LoginCheck.classify(settings.type(), e);
+            String detail = AdPassword.scrub(String.valueOf(e.getMessage()), password);
+            log.info("Login check for {}: {} ({})", dn, outcome, detail);
+            return loginResult(outcome, detail);
+        } catch (RuntimeException e) {
+            String detail = AdPassword.scrub(String.valueOf(e.getMessage()), password);
+            log.info("Login check for {}: {} ({})", dn, LoginOutcome.OTHER, detail);
+            return loginResult(LoginOutcome.OTHER, detail);
+        } finally {
+            if (context != null) {
+                try {
+                    context.close();
+                } catch (NamingException ignored) {
+                    // the check is over; a failed close changes nothing it found
+                }
+            }
+        }
+    }
+
+    private static OperationResult<LoginOutcome> loginResult(LoginOutcome outcome, String detail) {
+        return OperationResult.<LoginOutcome>builder().success(true).data(outcome).message(detail).build();
+    }
+
+    /**
+     * Enables or disables the AD account at {@code dn} by changing only the "disabled" flag of its
+     * {@code userAccountControl} (ITF-33): the value is read, then replaced. A missing value, more
+     * than one, or one that is not a number fails, naming the attribute and the entry, and nothing
+     * is written. Someone else's change between the read and the write is overwritten.
+     */
+    public OperationResult<Void> setEnabled(String dn, boolean enabled) {
+        log.debug("Setting LDAP account {} enabled={}", dn, enabled);
+        try {
+            Name name = LdapNameBuilder.newInstance(dn).build();
+            List<Object> values = ldapTemplate.lookup(name, new String[]{AccountControl.ATTRIBUTE},
+                    (AttributesMapper<List<Object>>) attributes -> {
+                        Attribute attribute = attributes.get(AccountControl.ATTRIBUTE);
+                        List<Object> found = new ArrayList<>();
+                        for (int i = 0; attribute != null && i < attribute.size(); i++) {
+                            found.add(attribute.get(i));
+                        }
+                        return found;
+                    });
+            java.util.OptionalInt current = values.size() == 1 ? AccountControl.parse(values.get(0)) : java.util.OptionalInt.empty();
+            if (current.isEmpty()) {
+                LdapProblem problem = LdapProblem.of(LdapProblem.Kind.ACCOUNT_CONTROL_UNREADABLE, AccountControl.ATTRIBUTE, dn);
+                log.error("Failed to set account state of '{}': {}", dn, problem.english());
+                return OperationResult.<Void>builder()
+                        .success(false)
+                        .message(problem.english())
+                        .errorType(ErrorType.LDAP_ERROR)
+                        .throwable(new PasswordRequestException(problem, ErrorType.LDAP_ERROR))
+                        .build();
+            }
+            int next = AccountControl.withEnabled(current.getAsInt(), enabled);
+            ldapTemplate.modifyAttributes(name, new ModificationItem[]{new ModificationItem(DirContext.REPLACE_ATTRIBUTE,
+                    new BasicAttribute(AccountControl.ATTRIBUTE, String.valueOf(next)))});
+            log.info("LDAP account {} {}", dn, enabled ? "enabled" : "disabled");
+            return OperationResult.<Void>builder().success(true).message(enabled ? "Account enabled" : "Account disabled").build();
+        } catch (Exception e) {
+            log.error("Failed to set account state of '{}': {}", dn, e.getMessage());
+            return OperationResult.<Void>builder()
+                    .success(false)
+                    .message(accountStateProblem(dn, e).english())
+                    .errorType(e instanceof org.springframework.ldap.NameNotFoundException ? ErrorType.NOT_FOUND : errorType(e))
+                    .throwable(e)
+                    .build();
+        }
+    }
+
+    /** Why {@link #setEnabled} of {@code dn} failed with {@code e}, structured. */
+    public static LdapProblem accountStateProblem(String dn, Throwable e) {
+        if (e instanceof PasswordRequestException carried) {
+            return carried.problem();
+        }
+        return e instanceof org.springframework.ldap.NameNotFoundException
+                ? LdapProblem.of(LdapProblem.Kind.ENTRY_NOT_FOUND, dn)
+                : LdapProblem.of(LdapProblem.Kind.UPDATE_FAILED, e.getMessage());
+    }
+
+    /**
+     * The entries under the base, whole subtree, that have every one of {@code equalities}
+     * (an AND of equality matches; values are escaped, so {@code *} and {@code (} are literal).
+     * Asks for at most two: a step wants exactly one, and two are enough to say it is ambiguous.
+     */
+    public OperationResult<FindResult> find(Map<String, String> equalities) {
+        log.debug("Finding LDAP entry by {}", equalities.keySet());
+        try {
+            org.springframework.ldap.filter.AndFilter filter = new org.springframework.ldap.filter.AndFilter();
+            equalities.forEach((name, value) -> filter.and(new org.springframework.ldap.filter.EqualsFilter(name, value)));
+            LdapQuery query = query().countLimit(2).attributes("1.1").filter(filter);
+            List<String> dns = ldapTemplate.search(query,
+                    (org.springframework.ldap.core.ContextMapper<String>) ctx ->
+                            ((org.springframework.ldap.core.DirContextAdapter) ctx).getDn().toString());
+            return OperationResult.<FindResult>builder()
+                    .success(true)
+                    .data(new FindResult(dns.size() > 2 ? dns.subList(0, 2) : dns))
+                    .message("Found " + dns.size() + " entr" + (dns.size() == 1 ? "y" : "ies"))
+                    .build();
+        } catch (Exception e) {
+            log.error("LDAP find failed: {}", e.getMessage());
+            return OperationResult.<FindResult>builder()
+                    .success(false)
+                    .message(findProblem(e).english())
+                    .errorType(errorType(e))
+                    .throwable(e)
+                    .build();
+        }
+    }
+
+    /** Why {@link #find} failed with {@code e}, structured. */
+    public static LdapProblem findProblem(Throwable e) {
+        return LdapProblem.of(LdapProblem.Kind.FIND_FAILED, e.getMessage());
+    }
+
     /**
      * Searches LDAP directory.
      *
@@ -731,6 +981,11 @@ public class EdirectoryConnector {
      */
     private static final String EXCLUDED_ATTRIBUTE = "userPassword";
 
+    /** Never returned either: AD's password attribute (ITF-33). AD never sends it; other directories might. */
+    private static boolean excluded(String id) {
+        return EXCLUDED_ATTRIBUTE.equalsIgnoreCase(id) || AdPassword.ATTRIBUTE.equalsIgnoreCase(id);
+    }
+
     /**
      * Maps every attribute the directory returns, not a fixed list.
      * <p>
@@ -755,7 +1010,7 @@ public class EdirectoryConnector {
                     Attribute attribute = all.next();
                     String id = attribute.getID();
 
-                    if (EXCLUDED_ATTRIBUTE.equalsIgnoreCase(id)) {
+                    if (excluded(id)) {
                         continue;
                     }
                     if (MAPPED_ATTRIBUTES.contains(id)) {

@@ -8,6 +8,8 @@ import com.idm.test.engine.model.Scenario;
 import com.idm.test.engine.model.StepSpec;
 import com.idm.test.engine.model.WaitSpec;
 import com.idm.test.engine.result.CleanupResult;
+import com.idm.test.engine.result.ResultText;
+import com.idm.test.engine.result.SecretValues;
 import com.idm.test.engine.result.CleanupStatus;
 import com.idm.test.engine.result.ScenarioResult;
 import com.idm.test.engine.result.StepResult;
@@ -28,6 +30,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -68,6 +71,8 @@ public final class ScenarioEngine {
     private final Duration defaultTimeout;
     private final Duration defaultPoll;
     private final ExpressionEvaluator evaluator;
+    private final SecretValues secretValues;
+    private final ResultText masked;
 
     public ScenarioEngine(
             Map<String, StepType> registry,
@@ -76,12 +81,35 @@ public final class ScenarioEngine {
             Duration defaultTimeout,
             Duration defaultPoll,
             ExpressionEvaluator evaluator) {
+        this(registry, fixtures, executor, defaultTimeout, defaultPoll, evaluator, new SecretValues());
+    }
+
+    /**
+     * @param secretValues the run's secret values (ITF-33): this engine adds every generated
+     *                     password and every value given under a secret-looking key, and masks
+     *                     them in what it reports. A runner shares the same set with its own mask.
+     */
+    public ScenarioEngine(
+            Map<String, StepType> registry,
+            FixtureFactory fixtures,
+            TestExecutor executor,
+            Duration defaultTimeout,
+            Duration defaultPoll,
+            ExpressionEvaluator evaluator,
+            SecretValues secretValues) {
+        this.secretValues = secretValues;
+        this.masked = new ResultText(secretValues::mask);
         this.registry = registry;
         this.fixtures = fixtures;
         this.executor = executor;
         this.defaultTimeout = defaultTimeout;
         this.defaultPoll = defaultPoll;
         this.evaluator = evaluator;
+    }
+
+    /** The secret values this engine has met so far, masked by value in everything it reports. */
+    public SecretValues secretValues() {
+        return secretValues;
     }
 
     public ScenarioResult run(Scenario scenario, String sourceName) {
@@ -98,7 +126,7 @@ public final class ScenarioEngine {
     public ScenarioResult run(Scenario scenario, String sourceName, RunListener runListener,
                               BooleanSupplier stopRequested) {
         // Every call goes through the guard: a listener that throws must not change the run.
-        RunListener listener = guarded(runListener);
+        RunListener listener = masking(guarded(runListener));
         long started = System.currentTimeMillis();
         StepContext context = new StepContext(Instant.ofEpochMilli(started));
         Map<String, Object> scope = new LinkedHashMap<>();
@@ -119,6 +147,7 @@ public final class ScenarioEngine {
             // zero steps, since none can run without fixtures — instead of throwing.
             try {
                 scope.putAll(fixtures.build(scenario.fixtures()));
+                collectSecrets(null, scope);
             } catch (RuntimeException e) {
                 success = false;
                 failureDetail = Message.of("engine.fixture.failed", thrown(e));
@@ -133,6 +162,7 @@ public final class ScenarioEngine {
                     stopped.set(true);
                     result = failed(i, step.type(), Map.of(), stepStarted, STOPPED, describe(step, scope));
                 } else {
+                    collectLiteralSecrets(null, step.params());
                     listener.stepStarted(i, step.type(), describe(step, scope));
                     try {
                         result = runStep(step, i, scope, context, listener, stopRequested, stopped);
@@ -170,16 +200,93 @@ public final class ScenarioEngine {
         boolean cleanupFailed = cleanupResults.stream()
                 .anyMatch(entry -> entry.status() == CleanupStatus.FAILED);
 
-        return new ScenarioResult(scenario.name(), sourceName, success && !cleanupFailed,
+        return masked.result(new ScenarioResult(scenario.name(), sourceName, success && !cleanupFailed,
                 System.currentTimeMillis() - started, results, cleanupResults,
                 failureDetail == null ? null : Messages.english(failureDetail), scenario.description(),
-                key(failureDetail), args(failureDetail), stopped.get(), skippedCleanup);
+                key(failureDetail), args(failureDetail), stopped.get(), skippedCleanup));
+    }
+
+    /**
+     * Adds to the run's secret values every text under a key named {@code password} in
+     * {@code value}, at any depth (a step's {@code password:}, {@code login.password}, a fixture's
+     * generated password); under such a key, every text inside it. Only that exact name, ignoring
+     * case: a key that merely contains a secret-looking word, such as eDirectory's
+     * {@code passwordRequired: TRUE}, is masked by name where it is written, not by value everywhere.
+     * {@code key} is the key {@code value} sits under, or null at the top.
+     */
+    private void collectSecrets(String key, Object value) {
+        boolean secret = passwordKey(key);
+        switch (value) {
+            case null -> { }
+            case String text -> {
+                if (secret) {
+                    secretValues.add(text);
+                }
+            }
+            case Map<?, ?> map -> map.forEach((name, inner) ->
+                    collectSecrets(secret ? key : String.valueOf(name), inner));
+            case Collection<?> values -> values.forEach(inner -> collectSecrets(key, inner));
+            default -> { }
+        }
+    }
+
+    /**
+     * Adds a step's literal secret values before anything about it is reported, so its own
+     * description is masked when it starts. A value with {@code ${…}} or {@code js:} is added once
+     * resolved.
+     */
+    private void collectLiteralSecrets(String key, Object value) {
+        boolean secret = passwordKey(key);
+        switch (value) {
+            case null -> { }
+            case String text -> {
+                if (secret && !text.contains("${") && !text.startsWith("js:")) {
+                    secretValues.add(text);
+                }
+            }
+            case Map<?, ?> map -> map.forEach((name, inner) ->
+                    collectLiteralSecrets(secret ? key : String.valueOf(name), inner));
+            case Collection<?> values -> values.forEach(inner -> collectLiteralSecrets(key, inner));
+            default -> { }
+        }
+    }
+
+    /** The key whose values are masked by value (spec §5.6): {@code password}, ignoring case. */
+    private static boolean passwordKey(String key) {
+        return "password".equalsIgnoreCase(key);
+    }
+
+    /** {@code listener} told only masked texts, masked with the values known at each call. */
+    private RunListener masking(RunListener listener) {
+        return new RunListener() {
+            @Override
+            public void stepStarted(int index, String type, String description) {
+                listener.stepStarted(index, type, secretValues.mask(description));
+            }
+
+            @Override
+            public void attempt(int index, int attempt, long elapsedMillis, String message) {
+                listener.attempt(index, attempt, elapsedMillis, secretValues.mask(message));
+            }
+
+            @Override
+            public void stepFinished(StepResult result) {
+                listener.stepFinished(masked.step(result));
+            }
+
+            @Override
+            public void cleanupFinished(CleanupResult result) {
+                listener.cleanupFinished(masked.cleanup(result));
+            }
+        };
     }
 
     @SuppressWarnings("unchecked")
-    private StepResult runStep(StepSpec step, int index, Map<String, Object> scope, StepContext context,
+    private StepResult runStep(StepSpec step, int index, Map<String, Object> scope, StepContext scenarioContext,
                                RunListener listener,
                                BooleanSupplier stopRequested, AtomicBoolean stopped) {
+        // One memory per step occurrence, shared by every attempt of its wait.
+        StepContext context = scenarioContext.forStep();
 
         long started = System.currentTimeMillis();
 
@@ -212,6 +319,7 @@ public final class ScenarioEngine {
             }
         }
         Map<String, Object> resolved = (Map<String, Object>) Interpolator.resolve(immediate, scope, evaluator);
+        collectSecrets(null, resolved);
         deferred.forEach((name, value) -> resolved.put(name, defer(value, scope)));
 
         WaitSpec wait = WaitSpec.parse(resolved.remove("wait"), defaultTimeout, defaultPoll);
@@ -453,6 +561,7 @@ public final class ScenarioEngine {
 
         for (Map.Entry<String, Object> entry : withoutDescription(step.params()).entrySet()) {
             Object value = Interpolator.resolve(entry.getValue(), scope, evaluator);
+            collectSecrets(entry.getKey(), value);
             scope.put(entry.getKey(), value);
             bound.put(entry.getKey(), value);
         }
@@ -548,7 +657,8 @@ public final class ScenarioEngine {
 
     @SuppressWarnings("unchecked")
     private CleanupResult runCleanupEntry(
-            StepSpec entry, int index, Map<String, Object> scope, StepContext context, long started) {
+            StepSpec entry, int index, Map<String, Object> scope, StepContext scenarioContext, long started) {
+        StepContext context = scenarioContext.forStep();
 
         Set<String> unbound = new TreeSet<>(Interpolator.references(withoutDescription(entry.params())));
         unbound.removeAll(scope.keySet());
@@ -567,6 +677,7 @@ public final class ScenarioEngine {
 
         Map<String, Object> resolved =
                 (Map<String, Object>) Interpolator.resolve(withoutDescription(entry.params()), scope, evaluator);
+        collectSecrets(null, resolved);
         StepOutcome outcome = type.execute(resolved, false, context);
 
         return new CleanupResult(index, entry.type(), resolved,

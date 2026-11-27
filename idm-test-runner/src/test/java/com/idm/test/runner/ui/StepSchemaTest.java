@@ -63,9 +63,10 @@ class StepSchemaTest {
     void testLdapVerifyParams() {
         JsonNode verify = schema().at("/$defs/step/properties/ldap.verify");
 
-        assertThat(texts(verify.get("required"))).containsExactly("dn");
+        // ITF-33: dn or find, exactly one, is checked when the step runs, so the schema requires neither.
+        assertThat(texts(verify.get("required"))).isEmpty();
         assertThat(verify.get("properties").propertyNames())
-                .contains("dn", "expect", "exists", "wait", "directory", "as", "description");
+                .contains("dn", "find", "expect", "exists", "enabled", "login", "wait", "directory", "as", "description");
         assertThat(verify.get("additionalProperties").asBoolean()).isFalse();
     }
 

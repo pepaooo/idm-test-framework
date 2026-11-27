@@ -1,5 +1,7 @@
 package com.idm.test.connector.ldap.config;
 
+import com.idm.test.connector.ldap.client.DirectorySettings;
+import com.idm.test.connector.ldap.client.DirectoryType;
 import com.idm.test.connector.ldap.client.LdapDirectories;
 import com.idm.test.utils.ldap.EmbeddedLdapServer;
 import org.junit.jupiter.api.DisplayName;
@@ -183,5 +185,55 @@ class LdapConfigurationTest {
                     .hasMessageContaining("49");
             directories.close();
         }
+    }
+
+    @Test
+    @DisplayName("An Active Directory directory ignores referrals; a plain one still follows them")
+    void testActiveDirectoryTypeIgnoresReferrals() {
+        assertThat(LdapConfiguration.referral(DirectoryType.ACTIVE_DIRECTORY)).isEqualTo("ignore");
+        assertThat(LdapConfiguration.referral(DirectoryType.LDAP)).isEqualTo("follow");
+    }
+
+    @Test
+    @DisplayName("A directory without a type is plain LDAP")
+    void testPlainDirectoryStillFollowsReferrals() {
+        assertThat(DirectoryType.parse("edir", null)).isEqualTo(DirectoryType.LDAP);
+        assertThat(DirectoryType.parse("edir", " ")).isEqualTo(DirectoryType.LDAP);
+        assertThat(DirectoryType.parse("ad", "Active-Directory")).isEqualTo(DirectoryType.ACTIVE_DIRECTORY);
+        assertThat(DirectoryType.ACTIVE_DIRECTORY.settingValue()).isEqualTo("active-directory");
+    }
+
+    @Test
+    @DisplayName("An unknown type fails startup, naming the directory and the accepted value")
+    void testUnknownTypeNamesDirectory() {
+        LdapProperties ad = directory("ldap://localhost:1");
+        ad.setType("openldap");
+        LdapConfiguration configuration = new LdapConfiguration();
+
+        assertThatThrownBy(() -> configuration.ldapDirectories(directory(null), directories(null, Map.of("ad", ad))))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("idm.test.directories.ad.type 'openldap' is not supported; use active-directory or leave it out");
+    }
+
+    @Test
+    @DisplayName("Each connector knows its directory's type, url and base")
+    void testConnectorKnowsItsSettings() {
+        LdapProperties ad = new LdapProperties();
+        ad.setType("active-directory");
+        ad.setUrl("ldaps://dc:636");
+        ad.setBaseDn("DC=corp,DC=example");
+        ad.setPooled(false);
+        LdapProperties legacy = directory("ldap://edir:389");
+        legacy.setType("active-directory");
+        legacy.setPooled(false);
+
+        LdapDirectories directories = new LdapConfiguration().ldapDirectories(legacy, directories(null, Map.of("ad", ad)));
+
+        assertThat(directories.connector("ad").orElseThrow().settings())
+                .isEqualTo(new DirectorySettings(DirectoryType.ACTIVE_DIRECTORY, "ldaps://dc:636", "DC=corp,DC=example"));
+        assertThat(directories.connector("default").orElseThrow().settings().type())
+                .isEqualTo(DirectoryType.ACTIVE_DIRECTORY);
+        assertThat(new DirectorySettings(DirectoryType.LDAP, "LDAPS://x", null).ldaps()).isTrue();
+        assertThat(DirectorySettings.plain().ldaps()).isFalse();
     }
 }

@@ -44,10 +44,13 @@ export interface SqlEvidence {
 export interface LdapEvidence {
   kind: 'ldap';
   directory: string | null;
-  dn: string;
+  /** Null when a `find:` search matched nothing. */
+  dn: string | null;
   operation: string;
   attributes: Record<string, unknown>;
   present: boolean | null;
+  /** The `find:` search that located the entry (`sAMAccountName=jdoe`), or null when the step gave a dn. */
+  find?: string | null;
 }
 
 /** One row of a delimited file, as the step kept it (engine `FileEvidence.Row`). */

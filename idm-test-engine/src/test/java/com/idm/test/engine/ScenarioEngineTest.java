@@ -1723,4 +1723,96 @@ class ScenarioEngineTest {
         assertThat(result.success()).isTrue();
         assertThat(events).containsExactly("run:a:step", "run:a:cleanup");
     }
+
+    @Test
+    @DisplayName("A step's memory lasts across its wait: attempts, and each step occurrence starts afresh (ITF-33)")
+    void testStepMemorySurvivesWaitAttempts() {
+        List<Integer> seen = new java.util.ArrayList<>();
+        StepType counting = new StepType() {
+            public String name() { return "count"; }
+            public boolean retryable() { return true; }
+            public StepOutcome execute(Map<String, Object> params, boolean captureRequested) {
+                throw new AssertionError("the engine calls the context overload");
+            }
+            public StepOutcome execute(Map<String, Object> params, boolean captureRequested,
+                                       com.idm.test.engine.spi.StepContext context) {
+                int n = context.memory().increment("n");
+                seen.add(n);
+                return n < 3 ? StepOutcome.failure("not yet") : StepOutcome.success("third time");
+            }
+        };
+        ScenarioEngine engine = engineWith(counting);
+
+        ScenarioResult result = engine.run(scenario(
+                new StepSpec("count", Map.of("wait", Map.of("timeout", "5s", "poll", "1s"))),
+                new StepSpec("count", Map.of("wait", Map.of("timeout", "5s", "poll", "1s")))), "t.yaml");
+
+        assertThat(result.success()).as(result.failureSummary()).isTrue();
+        assertThat(seen).containsExactly(1, 2, 3, 1, 2, 3);
+    }
+
+    /** Echoes its 'newValue' as its message, evidence and value; fails until its third call. */
+    private static StepType echo() {
+        AtomicInteger calls = new AtomicInteger();
+        return new StepType() {
+            public String name() { return "echo"; }
+            public boolean retryable() { return true; }
+            public java.util.Set<String> acceptedParams() { return java.util.Set.of("newValue", "note", "password", "wait"); }
+            public StepOutcome execute(Map<String, Object> params, boolean captureRequested) {
+                String text = "sent " + params.getOrDefault("newValue", params.get("note"));
+                StepOutcome outcome = calls.incrementAndGet() < 2 ? StepOutcome.failure(text) : StepOutcome.success(text, text);
+                return outcome.withEvidence(new com.idm.test.engine.spi.CommandEvidence("echo", List.of(text), 0, 1L,
+                        false, text, null, null, null, null));
+            }
+        };
+    }
+
+    @Test
+    @DisplayName("A generated password is masked by value under any key: message, params, evidence, waits, listener (ITF-33)")
+    void testGeneratedPasswordMaskedUnderAnyKey() {
+        List<String> heard = new java.util.ArrayList<>();
+        com.idm.test.engine.spi.RunListener listener = new com.idm.test.engine.spi.RunListener() {
+            public void stepStarted(int index, String type, String description) { heard.add(String.valueOf(description)); }
+            public void attempt(int index, int attempt, long elapsedMillis, String message) { heard.add(message); }
+            public void stepFinished(StepResult result) { heard.add(String.valueOf(result)); }
+        };
+        ScenarioEngine engine = engineWith(echo());
+
+        ScenarioResult result = engine.run(new Scenario("Test", null,
+                Map.of("user", new FixtureSpec("random-user", Map.of())),
+                List.of(new StepSpec("echo", Map.of(
+                        "newValue", "{\"pw\":\"${user.password}\"}",
+                        "description", "sending ${user.password}",
+                        "wait", Map.of("timeout", "5s", "poll", "1s")))),
+                List.of()), "t.yaml", listener, () -> false);
+
+        String password = engine.secretValues().values().stream().filter(v -> v.length() == 16).findFirst().orElseThrow();
+        assertThat(result.success()).as(result.failureSummary()).isTrue();
+        assertThat(String.valueOf(result)).doesNotContain(password).contains("****");
+        assertThat(heard).isNotEmpty().allSatisfy(text -> assertThat(text).doesNotContain(password));
+    }
+
+    @Test
+    @DisplayName("A value written under a secret-looking key is masked wherever it shows later (ITF-33)")
+    void testResolvedSecretKeyValueMaskedElsewhere() {
+        ScenarioEngine engine = engineWith(echo());
+
+        ScenarioResult result = engine.run(scenario(
+                new StepSpec("echo", Map.of("password", "Lit3ral-Value", "note", "first")),
+                new StepSpec("echo", Map.of("note", "Lit3ral-Value"))), "t.yaml");
+
+        assertThat(String.valueOf(result.steps())).doesNotContain("Lit3ral-Value");
+    }
+
+    @Test
+    @DisplayName("Only values under a key named password are masked by value: passwordRequired: TRUE is not (ITF-33 review)")
+    void testOnlyPasswordKeysMaskedByValue() {
+        ScenarioEngine engine = engineWith(echo());
+
+        ScenarioResult result = engine.run(scenario(
+                new StepSpec("echo", Map.of("passwordRequired", "TRUE", "note", "TRUE"))), "t.yaml");
+
+        assertThat(engine.secretValues().values()).doesNotContain("TRUE");
+        assertThat(result.steps().get(0).message()).isEqualTo("sent TRUE");
+    }
 }

@@ -30,7 +30,8 @@ public record LdapProblem(Kind kind, List<Object> values) {
         CHANGES_OVERLAP_SECRET, CHANGES_OVERLAP,
         // EdirectoryConnector operation failures: the directory's own text is a value
         CREATE_FAILED, ENTRY_NOT_FOUND, READ_FAILED, UPDATE_FAILED, UPDATE_REFUSED_REQUEST,
-        UPDATE_REFUSED_CHANGE, DELETE_FAILED, EXISTS_FAILED,
+        UPDATE_REFUSED_CHANGE, DELETE_FAILED, EXISTS_FAILED, FIND_FAILED, PASSWORD_REFUSED,
+        ACCOUNT_CONTROL_UNREADABLE,
         // why the directory refused an add/remove; REFUSED_ALL joins several, its values are problems
         REFUSED_ADD_ONE, REFUSED_ADD_OTHER, REFUSED_REMOVE_ONE, REFUSED_REMOVE_OTHER,
         REFUSED_ADD_SECRET, REFUSED_REMOVE_SECRET, REFUSED_ALL
@@ -108,6 +109,10 @@ public record LdapProblem(Kind kind, List<Object> values) {
             case UPDATE_REFUSED_CHANGE -> "Failed to update user: the directory refused the add/remove (" + text(0) + ")";
             case DELETE_FAILED -> "Failed to delete user: " + text(0);
             case EXISTS_FAILED -> "Error checking existence: " + text(0);
+            case FIND_FAILED -> "Failed to search for the entry: " + text(0);
+            case PASSWORD_REFUSED -> "the directory refused the password: " + text(0);
+            case ACCOUNT_CONTROL_UNREADABLE -> "cannot change the account state: " + text(1)
+                    + " has no single number in " + text(0);
             case REFUSED_ADD_ONE -> "cannot add " + text(0) + " to " + text(1) + ": the entry already has it";
             case REFUSED_ADD_OTHER -> "cannot add " + text(0) + " to " + text(1) + ": the entry already has them";
             case REFUSED_REMOVE_ONE -> "cannot remove " + text(0) + " from " + text(1) + ": the entry does not have it";

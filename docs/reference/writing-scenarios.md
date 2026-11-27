@@ -112,8 +112,11 @@ A parameter's value can be:
 ```
 
 Resolved values are written to the results file as resolved, except that a value under a key
-that looks secret (`password`, `token`, …; see §9) is written as `***`. Masking goes by key name
-only, so use synthetic data, and keep passwords and tokens in target settings, never in scenario YAML.
+that looks secret (`password`, `token`, …; see §9) is written as `***`. A value given under such a
+key, and every `random-user` password, is also masked by value (`****`) wherever else it appears,
+for example in a REST body field called `newValue` (values of 4 characters or more). Keep passwords
+and tokens of your systems in target settings, never in scenario YAML; for test accounts, use the
+generated `password`.
 
 **Describing steps.** Any step or cleanup entry may say why it exists with `description:`.
 It's text, `${…}` references are resolved, and `js:{ … }` is not allowed. It appears in the
@@ -147,8 +150,12 @@ fixtures:
 ```
 
 - **`random-user`** is the only generator. It produces these keys: `userId`, `firstName`,
-  `lastName`, `email`, `department`, `jobTitle`, `phoneNumber` and `employeeId`. Each run
+  `lastName`, `email`, `department`, `jobTitle`, `phoneNumber`, `employeeId` and `password`. Each run
   generates new values, so scenarios don't collide.
+- **`password`** is 16 random characters with upper and lower case letters, a digit and a symbol, so
+  it meets Active Directory's default complexity policy. It is masked as `****` wherever it appears,
+  under any key: in messages, evidence, the results file, the reports, `run.log` and the workbench.
+  Use it instead of writing a password in the scenario.
 - **`values`** are literal: `${…}` and `js:{…}` inside them are not evaluated.
 - An unknown generator is rejected when the file loads.
 
@@ -185,6 +192,44 @@ default]`), and the real-environment runner refuses such a scenario before runni
 With more than one directory configured, step messages name the directory
 (`created cn=jdoe,ou=users in directory 'ad'`).
 
+**Finding an entry.** `ldap.verify`, `ldap.update` and `ldap.delete` take `find:` instead of `dn:`
+when the scenario knows an attribute, not the DN, for example the `sAMAccountName` IdM gave the
+account. Give exactly one of `dn` and `find`.
+
+```yaml
+- ldap.verify:
+    directory: ad
+    find: { sAMAccountName: "${user.userId}" }
+    expect:
+      memberOf: { contains: "CN=Finance,OU=Groups,DC=corp,DC=example" }
+    wait: { timeout: 2m, poll: 5s }
+    as: account          # ${account.dn} is the DN it found, relative to the base DN
+```
+
+- `find:` maps attribute names to text values; the entry must have all of them. Values are
+  literal: `*`, `(` and `\` match themselves.
+- The search covers the whole subtree under the base DN.
+- No match is a failure that `wait:` retries, so a check can wait for IdM to create the account.
+- Two or more matches fail at once and name two of them: make the search match exactly one.
+- With `exists: false`, no match passes; with `exists: true`, exactly one match does.
+- Messages and evidence show the DN found and the search (`CN=Jane Doe,OU=Joiners (found by
+  sAMAccountName=jdoe)`). A secret-named attribute's value in `find:` shows as `***`.
+
+**Active Directory.** A directory with `type: active-directory` in its settings (see
+[configuration](configuration.md#several-directories)) also takes:
+
+- `password:` on `ldap.create` and `ldap.update`, written to `unicodePwd` the way AD needs it;
+- `enabled: true|false` on `ldap.create`, `ldap.update` and `ldap.verify`, the "disabled" flag of
+  `userAccountControl`;
+- `login:` on `ldap.verify`, which logs in as the entry. It works on any directory.
+
+Its referrals are ignored rather than followed. A password needs an `ldaps://` URL. Group
+membership is checked on the user: `memberOf: { contains: … }`. A group's own `member` list is
+returned in ranges past 1500 members, so don't check membership from the group's side. Binary
+attributes (`objectGUID`, `objectSid`, `jpegPhoto`) and Windows dates (`accountExpires`,
+`pwdLastSet`) are not readable yet (ITF-77). The [Active Directory guide](../guides/active-directory.md)
+has a ready check to run against your own AD.
+
 ```yaml
 - ldap.verify:
     directory: ad
@@ -203,6 +248,8 @@ With more than one directory configured, step messages name the directory
 | `dn` | yes | the entry's DN, relative to the base DN |
 | `attributes` | no | a map of attribute name to value; the directory's schema decides which attributes are allowed and which are required |
 | `directory` | no | the configured directory to work in (`idm.test.directories.<name>`); without it, the default directory. See **Several directories** under LDAP |
+| `password` | no | Active Directory only: the account's password, written to `unicodePwd`. Needs an `ldaps://` URL |
+| `enabled` | no | Active Directory only: `true` or `false`. Without it, an account created with a `password` is enabled, and one without stays disabled, as AD makes it |
 
 **Captures:** the DN you gave, as text. Capture it and reference it in `cleanup:` to delete the
 entry afterwards.
@@ -222,8 +269,29 @@ use other classes, for example for an Active Directory user:
       sn: ${user.lastName}
 ```
 
-Active Directory creates such an account disabled and without a password; setting passwords
-and enabling accounts is not supported yet (ITF-33).
+Without `password:`, Active Directory creates such an account disabled and without a password.
+To create one IdM can pick up, give it a password; it is then enabled in the same request:
+
+```yaml
+- ldap.create:
+    directory: ad
+    dn: "CN=${user.firstName} ${user.lastName},OU=Joiners"
+    password: "${user.password}"
+    attributes:
+      objectClass: [top, person, organizationalPerson, user]
+      sAMAccountName: "jd-${user.employeeId}"       # AD allows at most 20 characters
+      userPrincipalName: "jd-${user.employeeId}@corp.example"
+      givenName: ${user.firstName}
+      sn: ${user.lastName}
+```
+
+`enabled: true` without `password:` fails at once, because AD refuses an enabled account without
+one. `password:` or `enabled:` on a directory without `type: active-directory`, `password:` over
+`ldap://`, a password that is not text, `unicodePwd` or `userPassword` among the attributes beside
+`password:`, and `userAccountControl` among the attributes beside `enabled:` also fail at once,
+before the directory is contacted. When AD's password policy refuses the password, the message
+gives AD's reason (`the directory refused the password: … the password is too short …`), never the
+password.
 
 **Several values:** give a list to write an attribute with several values, for any attribute
 (`ou: [Engineering, Security]`). An empty list, or a list holding `null`, a map or a list, fails
@@ -249,9 +317,25 @@ the schema or the bind lacks rights.
 
 | Parameter | Required | Meaning |
 |---|---|---|
-| `dn` | yes | the entry's DN, relative to the base DN |
-| `attributes` | yes | a map of attribute name to new value (one value, or a list of several); attributes not listed are left as they are |
+| `dn` | no | the entry's DN, relative to the base DN. Give exactly one of `dn` and `find` |
+| `find` | no | attributes that find the entry, instead of `dn`; see **Finding an entry** under LDAP |
+| `attributes` | no | a map of attribute name to new value (one value, or a list of several); attributes not listed are left as they are |
+| `password` | no | Active Directory only: resets the password (`unicodePwd`), in the same request as `attributes`. Needs an `ldaps://` URL |
+| `enabled` | no | Active Directory only: `false` disables the account, `true` enables it. Only the "disabled" flag of `userAccountControl` changes; the other flags stay as they are |
 | `directory` | no | the configured directory to work in (`idm.test.directories.<name>`); without it, the default directory. See **Several directories** under LDAP |
+
+Give at least one of `attributes`, `password` and `enabled`.
+
+```yaml
+- ldap.update:                 # a leaver: IdM should react to the disabled account
+    directory: ad
+    find: { sAMAccountName: "jd-${user.employeeId}" }
+    enabled: false
+```
+
+`enabled:` reads `userAccountControl` and writes it back with one flag changed, in two requests:
+a change someone else makes between the two is overwritten. An entry whose `userAccountControl` is
+missing, not a number, or has several values fails and is left as it is.
 
 **Captures:** the DN, as text. Nothing is restored automatically: to put old values back,
 capture them first with `ldap.verify … as:` and write an `ldap.update` in `cleanup:`.
@@ -283,8 +367,8 @@ also ignoring spacing. For secret-named attributes (`userPassword`,
 only apply to `ldap.update`; `ldap.create` refuses them. An empty `add` or `remove`, unknown keys,
 or the same value in both fail the step before the directory is contacted.
 
-**Fails when:** `attributes` is empty, or a list holds `null`, a map or a list. It also fails when the
-directory refuses the change (no such entry, a schema violation, insufficient rights), or refuses an
+**Fails when:** there is nothing to change (no `attributes`, `password` or `enabled`), or a list
+holds `null`, a map or a list. It also fails when the directory refuses the change (no such entry, a schema violation, insufficient rights), or refuses an
 add/remove as above.
 
 ```yaml
@@ -300,7 +384,8 @@ add/remove as above.
 
 | Parameter | Required | Meaning |
 |---|---|---|
-| `dn` | yes | the entry's DN, relative to the base DN |
+| `dn` | no | the entry's DN, relative to the base DN. Give exactly one of `dn` and `find` |
+| `find` | no | attributes that find the entry, instead of `dn`; see **Finding an entry** under LDAP |
 | `directory` | no | the configured directory to work in (`idm.test.directories.<name>`); without it, the default directory. See **Several directories** under LDAP |
 
 **Captures:** the DN, as text.
@@ -320,9 +405,12 @@ fails; see [Cleanup](#6-cleanup).
 
 | Parameter | Required | Meaning |
 |---|---|---|
-| `dn` | yes | the entry's DN, relative to the base DN |
-| `expect` | no | a map of attribute name to expected value (see **Values** below); only the listed attributes are compared. Give exactly one of `expect` or `exists` |
-| `exists` | no | `true` to assert the entry is present, `false` to assert it is absent. Give exactly one of `expect` or `exists` |
+| `dn` | no | the entry's DN, relative to the base DN. Give exactly one of `dn` and `find` |
+| `find` | no | attributes that find the entry, instead of `dn`; see **Finding an entry** under LDAP |
+| `expect` | no | a map of attribute name to expected value (see **Values** below); only the listed attributes are compared |
+| `exists` | no | `true` to assert the entry is present, `false` to assert it is absent. It stands alone: not with `expect`, `enabled` or `login` |
+| `enabled` | no | Active Directory only: `true` or `false`, compared with the "disabled" flag of `userAccountControl` |
+| `login` | no | `{ password: …, accepted: true }`: logs in as the entry with that password; `accepted: false` expects it to be refused. See **Logging in** below |
 | `directory` | no | the configured directory to work in (`idm.test.directories.<name>`); without it, the default directory. See **Several directories** under LDAP |
 
 **Captures:** with `expect`, a map of the entry's attributes, taken from the same read the check used: every
@@ -354,8 +442,44 @@ compared as a set, since LDAP keeps no order.
   `cn: jdoe` fails. Use `cn: { contains: [jdoe] }`.
 - `excludes` cannot tell a misspelled attribute name from an absent attribute, so it passes for
   either. Pair it with a `contains` on the same attribute, or another check in the same step.
-- `userPassword` cannot be verified: it is never read back from the directory, so the step fails at
-  once if `expect` names it. Messages for other secret-named attributes never show values.
+- `userPassword` and `unicodePwd` cannot be verified: they are never read back from the directory,
+  so the step fails at once if `expect` names them; check a password with `login:` instead.
+  Messages for other secret-named attributes never show values.
+
+**Logging in.** `login:` opens its own connection to the directory's URL and binds as the entry
+with the password given. It runs only after every other check of the step has passed in that
+attempt, and a password is never shown.
+
+```yaml
+- ldap.verify:                 # the password IdM sent works
+    directory: ad
+    find: { sAMAccountName: "${user.userId}" }
+    enabled: true
+    login: { password: "${user.password}" }
+    wait: { timeout: 5m, poll: 15s }
+```
+
+Each wrong password counts toward the directory's lockout policy, so **a step accepts at most 3
+wrong-password refusals**, across all its `wait:` retries. The third fails the step at once and
+says why it stopped, which leaves room under a common policy of 5. To wait for IdM, put an `expect:`
+on something IdM sets in the same sync beside `login:`: no login is tried until it matches.
+Active Directory says why it refused a login, and the step reports it in words:
+
+| AD says | `accepted: true` (the default) | `accepted: false` |
+|---|---|---|
+| logged in | passes | fails ("the password logged in"); retried |
+| wrong password (`52e`) | fails, counts toward the 3; retried | passes |
+| account disabled (`533`) | fails ("the password wasn't tested"); retried, not counted | fails, same |
+| account locked out (`775`) | fails at once | fails at once |
+| must change password at next logon (`773`) | passes, and the message says so | fails; retried |
+| password expired (`532`) | passes, and the message says so | fails; retried |
+| account expired (`701`) | fails ("the password wasn't tested"); retried, not counted | fails, same |
+
+AD gives the reasons other than "wrong password" only when the password itself is right, so they
+never count toward the limit. On another directory, refused credentials count as a wrong password.
+On Active Directory, `login:` needs an `ldaps://` URL. Right after an administrator resets a
+password, AD and Samba can keep accepting the old one for up to an hour, so don't check that an
+old password is refused straight after a reset.
 
 ```yaml
 - roles.revoke:
@@ -370,8 +494,9 @@ compared as a set, since LDAP keeps no order.
     wait: { timeout: 5m, poll: 10s }
 ```
 
-**Fails when:** an attribute differs, or the entry is present or absent contrary to `exists`.
-These are retried under `wait:`. Giving both or neither of `expect`/`exists`, an empty `expect`,
+**Fails when:** an attribute differs, `enabled` or `login` doesn't hold, or the entry is present or
+absent contrary to `exists`. These are retried under `wait:`, except as the login table says.
+Giving none of `expect`/`exists`/`enabled`/`login`, `exists` with any of the others, an empty `expect`,
 a non-boolean `exists`, an `expect` value of `null` (usually a misspelled attribute name), or a
 malformed value form (an empty list; a map with keys other than `equals`, `contains`, `excludes`,
 `count`, `matches` and `ignoreCase`, or with none of them; an empty `equals`, `contains`,
@@ -1197,8 +1322,10 @@ rewritten after every scenario, so an interrupted run still has one.
   `authorization`, `credential`, `apikey`, `api_key`, `api-key` or `cookie` (matched anywhere in the
   key, case-insensitive, at any depth) are shown as `***` in the report, and written as `***` in the
   JSON results too, in steps and cleanup entries alike.
-  Masking is by parameter name only, so a secret written into a description, a message, or a
-  value under an ordinary key appears as written — keep secrets in target and database settings.
+  Masking by name also hides, by value (`****`), every value given under such a key and every
+  `random-user` password, wherever it appears: a password sent under an ordinary key such as
+  `newValue` is masked too. Any other secret written into a description, a message, or a value under
+  an ordinary key appears as written — keep secrets in target and database settings.
 - **Printing** or saving as PDF expands every scenario.
 
 **Evidence.** Under each step the report shows what the step sent and received, in an
@@ -1211,9 +1338,9 @@ the step's `evidence` key (`"kind": "http"`, `"sql"` or `"ldap"`).
 | `roles.grant`, `roles.revoke`, `resources.grant`, `resources.revoke` | the endpoint, the `SOAPAction`, the request and response envelopes, the status and the time, shown like an HTTP exchange; on a SOAP fault, the fault envelope; when the service could not be reached, or answered with an error that is not a SOAP message, the request and the error |
 | `db.verify` | the SQL, its parameters and the rows returned |
 | `db.execute` | the SQL, its parameters and the number of rows changed |
-| `ldap.create`, `ldap.update` | the DN and the attributes written |
+| `ldap.create`, `ldap.update` | the DN and the attributes written; a password as `unicodePwd: ***`, and the `userAccountControl` written |
 | `ldap.delete` | the DN, and that the entry was absent when there was none |
-| `ldap.verify` | with `expect`, every attribute read; with `exists`, whether the entry was there; with `expect`, that the entry was absent when there was none |
+| `ldap.verify` | with `expect`, `enabled` or `login`, every attribute read (passwords never), and a check for each, `login` saying how it ended and which wrong-password attempt it was; with `exists`, whether the entry was there; that the entry was absent when there was none. With `find:`, the search that found the entry, or that found none |
 
 - **Last attempt only:** a step with `wait:` keeps the evidence of its last attempt.
 - **Nothing sent, nothing shown:** a malformed parameter or an unknown target, database or

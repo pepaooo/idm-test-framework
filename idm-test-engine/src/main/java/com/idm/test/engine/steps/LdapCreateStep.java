@@ -40,7 +40,7 @@ public final class LdapCreateStep implements StepType {
 
     @Override
     public Set<String> acceptedParams() {
-        return Set.of("dn", "attributes", "directory");
+        return Set.of("dn", "attributes", "directory", AdAccountParams.PASSWORD, AdAccountParams.ENABLED);
     }
 
     @Override
@@ -63,9 +63,15 @@ public final class LdapCreateStep implements StepType {
             return StepOutcome.finalFailure(listProblem);
         }
 
-        LdapEvidence evidence = LdapEvidence.written(LdapTarget.requested(params), dn, "create", attributes);
+        AdAccountParams account = AdAccountParams.read("ldap.create", params, attributes, connector.settings(), where, true);
+        if (account.isFailure()) {
+            return account.failure();
+        }
+
+        LdapEvidence evidence = LdapEvidence.written(LdapTarget.requested(params), dn, "create",
+                withAccount(attributes, account, account.createAccountControl()));
         LdapUser user = toLdapUser(dn, attributes);
-        OperationResult<LdapUser> result = connector.create(user);
+        OperationResult<LdapUser> result = connector.create(user, account.password(), account.createAccountControl());
 
         if (!result.isSuccess()) {
             return StepOutcome.failure(Message.of("step.ldap.create.failed", where,
@@ -75,6 +81,24 @@ public final class LdapCreateStep implements StepType {
         }
 
         return StepOutcome.success(Message.of("step.ldap.create.created", where), dn).withEvidence(evidence);
+    }
+
+    /**
+     * The attributes as written, for evidence: with {@code unicodePwd} (the evidence masks it by
+     * name) when a password was sent, and the {@code userAccountControl} written.
+     */
+    static Map<String, Object> withAccount(Map<String, Object> attributes, AdAccountParams account, Integer accountControl) {
+        if (account.password() == null && accountControl == null) {
+            return attributes;
+        }
+        Map<String, Object> written = new LinkedHashMap<>(attributes);
+        if (account.password() != null) {
+            written.put(com.idm.test.connector.ldap.client.AdPassword.ATTRIBUTE, account.password());
+        }
+        if (accountControl != null) {
+            written.put(com.idm.test.connector.ldap.client.AccountControl.ATTRIBUTE, String.valueOf(accountControl));
+        }
+        return written;
     }
 
     /**

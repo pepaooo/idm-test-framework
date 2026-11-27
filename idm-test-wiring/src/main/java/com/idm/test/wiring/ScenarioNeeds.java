@@ -17,11 +17,13 @@ import java.util.TreeSet;
  * {@code file.delete}), and the registered commands the exec steps run. The real-environment guards check, and the run contacts, only these. Read
  * from every scenario's steps and cleanup. A name containing {@code ${} is only known at run
  * time and is skipped; a null name is skipped; anything else is converted with
- * {@code String.valueOf}, as the steps themselves do.
+ * {@code String.valueOf}, as the steps themselves do. Also which directories a step sends a
+ * password to or checks a login on ({@code password:}, {@code login:}), and which a step uses
+ * Active Directory's parameters on ({@code password:}, {@code enabled:}) (ITF-33).
  */
 public record ScenarioNeeds(Set<String> directories, Set<String> databases, boolean roles, boolean resources,
                      Set<String> restTargets, Set<String> readFolders, Set<String> writeFolders,
-                     Set<String> commands) {
+                     Set<String> commands, Set<String> passwordDirectories, Set<String> adOnlyDirectories) {
 
     /** Stands for "the default directory" in {@link #directories()}: an ldap.* step that names none. */
     public static final String DEFAULT_DIRECTORY = "<default>";
@@ -46,6 +48,18 @@ public record ScenarioNeeds(Set<String> directories, Set<String> databases, bool
         readFolders = Collections.unmodifiableSortedSet(new TreeSet<>(readFolders == null ? Set.of() : readFolders));
         writeFolders = Collections.unmodifiableSortedSet(new TreeSet<>(writeFolders == null ? Set.of() : writeFolders));
         commands = Collections.unmodifiableSortedSet(new TreeSet<>(commands == null ? Set.of() : commands));
+        passwordDirectories = Collections.unmodifiableSortedSet(
+                new TreeSet<>(passwordDirectories == null ? Set.of() : passwordDirectories));
+        adOnlyDirectories = Collections.unmodifiableSortedSet(
+                new TreeSet<>(adOnlyDirectories == null ? Set.of() : adOnlyDirectories));
+    }
+
+    /** Needs with no Active Directory parameters (ITF-33). */
+    public ScenarioNeeds(Set<String> directories, Set<String> databases, boolean roles, boolean resources,
+                         Set<String> restTargets, Set<String> readFolders, Set<String> writeFolders,
+                         Set<String> commands) {
+        this(directories, databases, roles, resources, restTargets, readFolders, writeFolders, commands,
+                Set.of(), Set.of());
     }
 
     /** Needs without commands. */
@@ -69,6 +83,8 @@ public record ScenarioNeeds(Set<String> directories, Set<String> databases, bool
         Set<String> readFolders = new TreeSet<>();
         Set<String> writeFolders = new TreeSet<>();
         Set<String> commands = new TreeSet<>();
+        Set<String> passwordDirectories = new TreeSet<>();
+        Set<String> adOnlyDirectories = new TreeSet<>();
         for (StepSpec step : entries(scenarios)) {
             String kind = kind(step.type());
             if (kind == null) {
@@ -77,10 +93,20 @@ public record ScenarioNeeds(Set<String> directories, Set<String> databases, bool
             Object name = NAME_KEYS.containsKey(kind) ? step.params().get(NAME_KEYS.get(kind)) : null;
             switch (kind) {
                 case LDAP -> {
+                    Set<String> named = new TreeSet<>();
                     if (name == null) {
-                        directories.add(DEFAULT_DIRECTORY);
+                        named.add(DEFAULT_DIRECTORY);
                     } else {
-                        addLiteral(directories, name);
+                        addLiteral(named, name);
+                    }
+                    directories.addAll(named);
+                    // ITF-33: which directories receive passwords, and which need type: active-directory.
+                    Map<String, Object> params = step.params();
+                    if (params.containsKey("password") || params.containsKey("login")) {
+                        passwordDirectories.addAll(named);
+                    }
+                    if (params.containsKey("password") || params.containsKey("enabled")) {
+                        adOnlyDirectories.addAll(named);
                     }
                 }
                 case DB -> addLiteral(databases, name);
@@ -92,7 +118,7 @@ public record ScenarioNeeds(Set<String> directories, Set<String> databases, bool
             }
         }
         return new ScenarioNeeds(directories, databases, roles, resources, targets, readFolders, writeFolders,
-                commands);
+                commands, passwordDirectories, adOnlyDirectories);
     }
 
     /**

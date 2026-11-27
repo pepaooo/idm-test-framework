@@ -703,4 +703,93 @@ class EdirectoryConnectorTest {
                 new javax.naming.NameAlreadyBoundException("[LDAP: error code 68 - Entry Already Exists]"))))
                 .isEqualTo(ErrorType.LDAP_ERROR);
     }
+
+    // ----- find (ITF-33) -----
+
+    private void person(String cn, String sn) {
+        LdapUser user = new LdapUser();
+        user.setDn("cn=" + cn + "," + TEST_BASE_DN);
+        user.setCn(cn);
+        user.setSn(sn);
+        assertThat(connector.create(user).isSuccess()).as("create " + cn).isTrue();
+    }
+
+    private void remove(String... cns) {
+        for (String cn : cns) {
+            connector.delete("cn=" + cn + "," + TEST_BASE_DN);
+        }
+    }
+
+    @Test
+    @DisplayName("find returns the one entry that matches, relative to the base")
+    void testFindOne() {
+        person("find.one", "FindOne");
+        try {
+            OperationResult<FindResult> result = connector.find(java.util.Map.of("sn", "FindOne"));
+            assertThat(result.isSuccess()).isTrue();
+            FindResult found = result.getData().orElseThrow();
+            assertThat(found.one()).isTrue();
+            assertThat(found.dn()).isEqualTo("cn=find.one,ou=people");
+        } finally {
+            remove("find.one");
+        }
+    }
+
+    @Test
+    @DisplayName("find with no match is none, not a failure")
+    void testFindNone() {
+        OperationResult<FindResult> result = connector.find(java.util.Map.of("sn", "NobodyHasThis"));
+        assertThat(result.isSuccess()).isTrue();
+        assertThat(result.getData().orElseThrow().none()).isTrue();
+    }
+
+    @Test
+    @DisplayName("find with two matches returns both")
+    void testFindMany() {
+        person("find.a", "FindTwin");
+        person("find.b", "FindTwin");
+        person("find.c", "FindTwin");
+        try {
+            FindResult found = connector.find(java.util.Map.of("sn", "FindTwin")).getData().orElseThrow();
+            assertThat(found.one()).isFalse();
+            assertThat(found.none()).isFalse();
+            assertThat(found.dns()).hasSize(2);
+        } finally {
+            remove("find.a", "find.b", "find.c");
+        }
+    }
+
+    @Test
+    @DisplayName("find needs every attribute to match")
+    void testFindAndOfTwoAttributes() {
+        person("find.x", "FindAnd");
+        person("find.y", "FindAnd");
+        try {
+            java.util.Map<String, String> both = new java.util.LinkedHashMap<>();
+            both.put("sn", "FindAnd");
+            both.put("cn", "find.y");
+            FindResult found = connector.find(both).getData().orElseThrow();
+            assertThat(found.one()).isTrue();
+            assertThat(found.dn()).isEqualTo("cn=find.y,ou=people");
+        } finally {
+            remove("find.x", "find.y");
+        }
+    }
+
+    @Test
+    @DisplayName("find takes * ( ) and \\ literally")
+    void testFindEscapesFilterCharacters() {
+        person("john", "FindEsc");
+        person("jo*hn", "FindEsc");
+        try {
+            FindResult star = connector.find(java.util.Map.of("cn", "jo*hn")).getData().orElseThrow();
+            assertThat(star.one()).isTrue();
+            assertThat(star.dn()).isEqualTo("cn=jo*hn,ou=people");
+            OperationResult<FindResult> odd = connector.find(java.util.Map.of("cn", "a(b)\\c"));
+            assertThat(odd.isSuccess()).isTrue();
+            assertThat(odd.getData().orElseThrow().none()).isTrue();
+        } finally {
+            remove("john", "jo*hn");
+        }
+    }
 }

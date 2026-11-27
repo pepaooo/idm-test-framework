@@ -84,7 +84,12 @@ export function evidenceText(evidence: Evidence): string {
       break;
     case 'ldap':
       lines.push(
-        [`${evidence.operation} ${evidence.dn}`, evidence.directory, evidence.present === false ? '(no entry)' : null].filter(Boolean).join(' · '),
+        [
+          evidence.dn ? `${evidence.operation} ${evidence.dn}` : evidence.operation,
+          evidence.find ? `found by ${evidence.find}` : null,
+          evidence.directory,
+          evidence.present === false ? '(no entry)' : null,
+        ].filter(Boolean).join(' · '),
       );
       Object.entries(evidence.attributes ?? {}).forEach(([name, value]) =>
         lines.push(`${name}: ${Array.isArray(value) ? value.map(valueText).join(', ') : valueText(value)}`),

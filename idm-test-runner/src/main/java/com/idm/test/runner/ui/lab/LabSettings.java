@@ -3,6 +3,7 @@ package com.idm.test.runner.ui.lab;
 import com.idm.test.connector.exec.client.CommandDefinition;
 import com.idm.test.connector.exec.client.RegisteredCommand;
 import com.idm.test.connector.file.config.FileProperties;
+import com.idm.test.connector.ldap.client.DirectoryType;
 import com.idm.test.connector.ldap.client.LdapDirectories;
 import com.idm.test.engine.ScenarioLoader;
 import com.idm.test.engine.i18n.Messages;
@@ -117,7 +118,9 @@ public final class LabSettings {
             new FieldSpec("url", "runner.ui.lab.field.url", false, false),
             new FieldSpec("base-dn", "runner.ui.lab.field.baseDn", false, false),
             new FieldSpec("user-dn", "runner.ui.lab.field.userDn", false, false),
-            new FieldSpec("password", "runner.ui.lab.field.password", true, false));
+            new FieldSpec("password", "runner.ui.lab.field.password", true, false),
+            // ITF-33: active-directory, or empty for plain LDAP; the form offers it as a choice.
+            new FieldSpec("type", "runner.ui.lab.field.directoryType", false, false));
     private static final List<FieldSpec> DATABASE_FIELDS = List.of(
             new FieldSpec("label", "runner.ui.lab.field.label", false, false),
             new FieldSpec("jdbc-url", "runner.ui.lab.field.jdbcUrl", false, false),
@@ -1275,6 +1278,9 @@ public final class LabSettings {
         if (ref.kind() == Kind.FOLDER) {
             checkFolderValues(plain);
         }
+        if (ref.kind() == Kind.LDAP) {
+            checkDirectoryType(plain);
+        }
         for (Map.Entry<String, String> entry : all) {
             Resolved r = resolved.get(entry.getKey());
             if (ENVIRONMENT.equals(r.state())) {
@@ -1300,6 +1306,19 @@ public final class LabSettings {
                 throw ApiError.badRequest("runner.ui.lab.badFolderValue", entry.getKey(), entry.getValue(),
                         allowedFolderValues(entry.getKey()));
             }
+        }
+    }
+
+    /** Refuses a directory type the runner would refuse at startup (ITF-33). */
+    private static void checkDirectoryType(Map<String, String> plain) {
+        String type = plain.get("type");
+        if (blank(type)) {
+            return;
+        }
+        try {
+            DirectoryType.parse("probe", type.strip());
+        } catch (IllegalStateException e) {
+            throw ApiError.badRequest("runner.ui.lab.badFolderValue", "type", type, DirectoryType.ACTIVE_DIRECTORY.settingValue());
         }
     }
 

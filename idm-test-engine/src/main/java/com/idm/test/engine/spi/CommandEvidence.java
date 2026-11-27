@@ -26,10 +26,18 @@ import java.util.Set;
  * @param stderr         what it wrote to stderr, cut; null when it never started
  * @param stdoutBytes    every byte it wrote to stdout, or null
  * @param stderrBytes    every byte it wrote to stderr, or null
+ * @param host           the {@code idm.test.hosts} name it ran on, or null when it ran here; never its address
  */
 public record CommandEvidence(String command, List<String> argv, Integer exitCode, Long durationMillis,
-                              Boolean timedOut, String stdout, String stderr, Long stdoutBytes, Long stderrBytes)
+                              Boolean timedOut, String stdout, String stderr, Long stdoutBytes, Long stderrBytes,
+                              String host)
         implements Evidence {
+
+    /** A command that ran here. */
+    public CommandEvidence(String command, List<String> argv, Integer exitCode, Long durationMillis, Boolean timedOut,
+                           String stdout, String stderr, Long stdoutBytes, Long stderrBytes) {
+        this(command, argv, exitCode, durationMillis, timedOut, stdout, stderr, stdoutBytes, stderrBytes, null);
+    }
 
     public CommandEvidence {
         argv = masked(argv);
@@ -45,6 +53,14 @@ public record CommandEvidence(String command, List<String> argv, Integer exitCod
     public static CommandEvidence ran(String command, List<String> argv, Set<Integer> secretPositions, int exitCode,
                                       long durationMillis, boolean timedOut, String stdout, String stderr,
                                       long stdoutBytes, long stderrBytes) {
+        return ran(command, argv, secretPositions, exitCode, durationMillis, timedOut, stdout, stderr, stdoutBytes,
+                stderrBytes, null);
+    }
+
+    /** A command that ran on {@code host} ({@code null}: here). */
+    public static CommandEvidence ran(String command, List<String> argv, Set<Integer> secretPositions, int exitCode,
+                                      long durationMillis, boolean timedOut, String stdout, String stderr,
+                                      long stdoutBytes, long stderrBytes, String host) {
         List<String> shown = new ArrayList<>(argv);
         List<String> secrets = new ArrayList<>();
         for (int position : secretPositions) {
@@ -55,7 +71,7 @@ public record CommandEvidence(String command, List<String> argv, Integer exitCod
         }
         // A tool may echo what it was given: a secret parameter's value is masked in its output too.
         return new CommandEvidence(command, shown, exitCode, durationMillis, timedOut, without(stdout, secrets),
-                without(stderr, secrets), stdoutBytes, stderrBytes);
+                without(stderr, secrets), stdoutBytes, stderrBytes, host);
     }
 
     /** Values shorter than this are not masked in output: they would mask ordinary text. */

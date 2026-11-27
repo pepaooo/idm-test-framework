@@ -179,6 +179,9 @@ final class EvidenceHtml {
 
     private static String commandSummary(CommandEvidence command, Locale locale) {
         String summary = label("evidence.command", locale) + " · " + command.command() + " · ";
+        if (command.host() != null) {
+            summary += label("evidence.command.onHost", locale, command.host()) + " · ";
+        }
         if (command.exitCode() == null) {
             return summary + label("evidence.command.notStarted", locale);
         }

@@ -1,6 +1,7 @@
 package com.idm.test.connector.exec.client;
 
 import com.idm.test.connector.exec.client.CommandProblem.Kind;
+import com.idm.test.connector.exec.remote.RemoteRunner;
 import com.idm.test.core.model.OperationResult;
 
 import java.io.IOException;
@@ -21,6 +22,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
@@ -42,13 +44,19 @@ import java.util.regex.PatternSyntaxException;
  * the steps decide what that means. A command that cannot run is a failure carrying a
  * {@link CommandProblem}.
  * <p>
+ * A command with a {@code host} runs there over SSH ({@link RemoteRunner}, ADR 0009). A run's Stop
+ * ({@link #stopWhen}) ends a running command, here (its process tree) or on its host.
+ * <p>
  * This connector does not decide whether a command may run: the caller checks the approval of
  * {@link RegisteredCommand#hash()} first (ADR 0008).
  */
-public final class CommandConnector {
+public final class CommandConnector implements AutoCloseable {
 
     /** Why a double quote cannot be passed on Windows. */
     private static final String WINDOWS_QUOTE = "Windows does not pass a double quote inside an argument as written";
+
+    /** How often a running command checks for Stop. */
+    private static final long STOP_POLL_MILLIS = 200;
 
     /** Why a NUL cannot reach a remote command. */
     private static final String NUL = "a NUL character, which cannot be passed to a remote command";
@@ -60,6 +68,8 @@ public final class CommandConnector {
     private final Map<String, RegisteredHost> hosts;
     private final Path defaultWorkingDir;
     private final boolean windows;
+    private final RemoteRunner remote = new RemoteRunner();
+    private volatile BooleanSupplier stop = () -> false;
 
     /**
      * @param commands          the registered commands, by name
@@ -98,6 +108,25 @@ public final class CommandConnector {
     /** @return the registered command names, sorted */
     public Set<String> commandNames() {
         return Collections.unmodifiableSet(new TreeSet<>(commands.keySet()));
+    }
+
+    /**
+     * Asked every 200 ms while a command runs: when it answers true the command is ended (the process tree
+     * here, the remote process group on a host) and its result says {@code stopped}. The runner passes its
+     * run's Stop.
+     */
+    public void stopWhen(BooleanSupplier stop) {
+        this.stop = stop == null ? () -> false : stop;
+    }
+
+    /** The SSH runner, for the workbench's Test connection of a host. */
+    public RemoteRunner remote() {
+        return remote;
+    }
+
+    @Override
+    public void close() {
+        remote.close();
     }
 
     /** @return the declared host {@code name}, if there is one */
@@ -173,8 +202,7 @@ public final class CommandConnector {
         }
 
         if (remote) {
-            // ITF-75 interim: never start a remote definition locally; the SSH runner arrives in Task 4
-            return CommandProblem.of(Kind.START_FAILED, name, "commands on a host are not available yet").toResult();
+            return this.remote.run(name, command.host(), definition, argv, stop);
         }
         Path workingDir;
         try {
@@ -321,9 +349,21 @@ public final class CommandConnector {
         Thread outReader = reader(out, name, "out");
         Thread errReader = reader(err, name, "err");
 
-        boolean timedOut;
+        boolean timedOut = false;
+        boolean stopped = false;
+        long deadline = System.nanoTime() + definition.timeout().toNanos();
         try {
-            timedOut = !process.waitFor(definition.timeout().toMillis(), TimeUnit.MILLISECONDS);
+            while (!process.waitFor(Math.max(0, Math.min(STOP_POLL_MILLIS,
+                    TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()))), TimeUnit.MILLISECONDS)) {
+                if (stop.getAsBoolean()) {
+                    stopped = true;
+                    break;
+                }
+                if (System.nanoTime() >= deadline) {
+                    break;
+                }
+            }
+            timedOut = stopped || process.isAlive();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             timedOut = true;
@@ -340,8 +380,8 @@ public final class CommandConnector {
         long millis = Duration.ofNanos(System.nanoTime() - started).toMillis();
         int exitCode = timedOut ? -1 : process.exitValue();
         return OperationResult.success(new CommandResult(exitCode, new String(out.kept(), charset),
-                new String(err.kept(), charset), out.total(), err.total(), millis, timedOut, argv),
-                "Command '" + name + "' " + (timedOut ? "timed out" : "exited with " + exitCode));
+                new String(err.kept(), charset), out.total(), err.total(), millis, timedOut, argv, null, stopped, false),
+                "Command '" + name + "' " + (stopped ? "was stopped" : timedOut ? "timed out" : "exited with " + exitCode));
     }
 
     private static Thread reader(OutputBuffer buffer, String name, String stream) {

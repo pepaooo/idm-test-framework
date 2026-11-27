@@ -76,11 +76,18 @@ final class ExecSteps {
         CommandResult ran = result.getDataOrThrow();
         CommandEvidence evidence = CommandEvidence.ran(command, ran.argv(),
                 secretPositions(registered.map(RegisteredCommand::definition).orElse(null)), ran.exitCode(),
-                ran.durationMillis(), ran.timedOut(), ran.stdout(), ran.stderr(), ran.stdoutBytes(), ran.stderrBytes());
+                ran.durationMillis(), ran.timedOut(), ran.stdout(), ran.stderr(), ran.stdoutBytes(), ran.stderrBytes(),
+                ran.host());
+        String timeout = registered.map(r -> r.definition().timeout().toSeconds() + " s").orElse("?");
+        if (ran.stopped()) {
+            Message message = ran.mayStillRun() ? Message.of("step.exec.stoppedMayRun", command, ran.host(), timeout)
+                    : Message.of("step.exec.stopped", command);
+            return new Ran(ran, evidence, StepOutcome.failure(message, ErrorType.CONFIGURATION_ERROR).withEvidence(evidence));
+        }
         if (ran.timedOut()) {
-            return new Ran(ran, evidence, StepOutcome.failure(Message.of("step.exec.timedOut", command,
-                    registered.map(r -> r.definition().timeout().toSeconds() + " s").orElse("?")), ErrorType.TIMEOUT)
-                    .withEvidence(evidence));
+            Message message = ran.mayStillRun() ? Message.of("step.exec.timedOutMayRun", command, timeout, ran.host())
+                    : Message.of("step.exec.timedOut", command, timeout);
+            return new Ran(ran, evidence, StepOutcome.failure(message, ErrorType.TIMEOUT).withEvidence(evidence));
         }
         return new Ran(ran, evidence, null);
     }

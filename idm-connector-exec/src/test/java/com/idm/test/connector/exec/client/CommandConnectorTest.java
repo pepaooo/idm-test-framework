@@ -460,4 +460,17 @@ class CommandConnectorTest {
             assertThat(problem(connector.run("host:x", Map.of())).kind()).isEqualTo(CommandProblem.Kind.BAD_DEFINITION);
         }
     }
+
+    @Test
+    @DisplayName("Should kill a running local command when the run is stopped")
+    void testStopKillsLocalCommand() {
+        CommandConnector connector = connector(Map.of("slow", new CommandDefinition(JAVA,
+                program("sleep", "60000"), Map.of(), null, null, Duration.ofSeconds(60), null, null, "UTF-8")));
+        long started = System.nanoTime();
+        connector.stopWhen(() -> System.nanoTime() - started > Duration.ofSeconds(1).toNanos());
+        CommandResult result = ran(connector.run("slow", Map.of()));
+        assertThat(result.stopped()).isTrue();
+        assertThat(result.timedOut()).isTrue();
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(10));
+    }
 }

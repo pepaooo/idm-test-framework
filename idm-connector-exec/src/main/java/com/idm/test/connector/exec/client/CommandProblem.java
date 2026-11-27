@@ -77,7 +77,7 @@ public record CommandProblem(Kind kind, List<Object> values) {
         return ErrorType.CONFIGURATION_ERROR;
     }
 
-    <T> OperationResult<T> toResult() {
+    public <T> OperationResult<T> toResult() {
         return OperationResult.failure(new Failure(this), errorType());
     }
 

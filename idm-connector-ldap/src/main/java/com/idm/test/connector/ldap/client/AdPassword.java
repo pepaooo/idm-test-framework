@@ -33,6 +33,8 @@ public final class AdPassword {
         if (message == null) {
             return Optional.empty();
         }
+        // Masked before anything is cut: a password holding ']' must not end the reason inside itself.
+        message = scrub(message, password);
         int code = message.indexOf(POLICY_CODE);
         if (code < 0) {
             return Optional.empty();
@@ -45,7 +47,7 @@ public final class AdPassword {
         if (end >= 0) {
             reason = reason.substring(0, end);
         }
-        return Optional.of(scrub(reason.trim(), password));
+        return Optional.of(reason.trim());
     }
 
     /** {@code text} with every occurrence of {@code password} replaced. */

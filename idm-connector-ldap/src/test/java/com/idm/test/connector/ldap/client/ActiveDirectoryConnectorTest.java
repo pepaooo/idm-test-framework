@@ -54,7 +54,8 @@ class ActiveDirectoryConnectorTest {
                     "dn: cn=schema", "objectClass: top", "objectClass: ldapSubentry", "objectClass: subschema",
                     "attributeTypes: ( 1.2.840.113556.1.4.90 NAME 'unicodePwd' SYNTAX 1.3.6.1.4.1.1466.115.121.1.40 )",
                     "attributeTypes: ( 1.2.840.113556.1.4.8 NAME 'userAccountControl' SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 )",
-                    "attributeTypes: ( 1.2.840.113556.1.4.221 NAME 'sAMAccountName' SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 )")));
+                    "attributeTypes: ( 1.2.840.113556.1.4.221 NAME 'sAMAccountName' SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 )",
+                    "attributeTypes: ( 1.3.6.1.4.1.32473.1.2 NAME 'secretAnswer' SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 )")));
         } catch (Exception e) {
             throw new ExceptionInInitializerError(e);
         }
@@ -75,6 +76,10 @@ class ActiveDirectoryConnectorTest {
         @Override
         public void processModifyRequest(InMemoryInterceptedModifyRequest request) throws LDAPException {
             for (Modification modification : request.getRequest().getModifications()) {
+                if ("secretAnswer".equalsIgnoreCase(modification.getAttributeName())) {
+                    throw new LDAPException(ResultCode.UNWILLING_TO_PERFORM,
+                            "cannot store '" + modification.getValues()[0] + "'");
+                }
                 if ("unicodePwd".equalsIgnoreCase(modification.getAttributeName())
                         && java.util.Arrays.equals(modification.getValueByteArrays()[0], REFUSED)) {
                     throw refusal();
@@ -251,5 +256,17 @@ class ActiveDirectoryConnectorTest {
 
         assertNowhere("Dropped-Pass-3", closed.create(user("ad.dropped"), "Dropped-Pass-3", AccountControl.NORMAL));
         assertNowhere("Dropped-Pass-3", closed.update("cn=ad.dropped", Map.of(), "Dropped-Pass-3"));
+    }
+
+    @Test
+    @DisplayName("A reset sent with a secret-named attribute never passes that attribute's value on")
+    void testResetWithSecretAttributeHidesItsValue() throws Exception {
+        add("ad.secret");
+
+        OperationResult<Void> result = connector.update("cn=ad.secret", Map.of("secretAnswer", "Answer-Value-42"), "Good-Pass-5");
+
+        assertThat(result.isSuccess()).isFalse();
+        assertNowhere("Answer-Value-42", result);
+        assertNowhere("Good-Pass-5", result);
     }
 }

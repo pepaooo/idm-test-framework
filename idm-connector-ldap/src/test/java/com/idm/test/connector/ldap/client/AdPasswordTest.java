@@ -38,4 +38,13 @@ class AdPasswordTest {
         assertThat(AdPassword.refusalReason("[LDAP: error code 32 - No Such Object]", "abc")).isEmpty();
         assertThat(AdPassword.scrub("x Sekr3t-Value-99 y", "Sekr3t-Value-99")).isEqualTo("x **** y");
     }
+
+    @Test
+    @DisplayName("A password containing ] is masked whole, not cut where AD's message ends")
+    void testRefusalReasonWithBracketInPassword() {
+        String password = "Ab]cd-Secret-9";
+        String message = "[LDAP: error code 19 - 0000052D: password '" + password + "' refused]";
+        assertThat(AdPassword.refusalReason(message, password).orElseThrow())
+                .doesNotContain("Ab").doesNotContain("cd-Secret-9").contains("****");
+    }
 }

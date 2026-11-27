@@ -395,7 +395,14 @@ public class EdirectoryConnector {
             if (adPassword != null) {
                 // With a password in the request, no refusal is explained from the entry, and no
                 // directory text is passed on without the password taken out.
+                // With a secret-named attribute in the same request, only AD's policy reason is
+                // passed on: the directory's other texts may quote that attribute's value.
                 Throwable failure = passwordFailure(e, adPassword, LdapProblem.Kind.UPDATE_FAILED);
+                if (touchesSecret(attributes) && failure instanceof PasswordRequestException carried
+                        && carried.problem().kind() != LdapProblem.Kind.PASSWORD_REFUSED) {
+                    failure = new PasswordRequestException(LdapProblem.of(LdapProblem.Kind.UPDATE_REFUSED_REQUEST),
+                            carried.errorType());
+                }
                 String message = updateProblem(attributes, failure).english();
                 log.error("Failed to update LDAP user '{}': {}", dn, message);
                 return OperationResult.<Void>builder()

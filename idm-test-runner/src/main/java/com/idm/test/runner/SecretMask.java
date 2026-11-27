@@ -4,6 +4,7 @@ import com.idm.test.engine.result.CleanupResult;
 import com.idm.test.engine.result.ResultText;
 import com.idm.test.engine.result.RunInfo;
 import com.idm.test.engine.result.ScenarioResult;
+import com.idm.test.engine.result.SecretValues;
 import com.idm.test.engine.result.Secrets;
 import com.idm.test.engine.result.StepResult;
 import com.idm.test.engine.spi.Message;
@@ -42,6 +43,8 @@ public final class SecretMask {
     private static final Set<String> NOT_SECRET = Set.of("PWD", "OLDPWD");
 
     private final List<String> values;
+    /** Values the run adds as it goes (ITF-33), masked at each call; null for a fixed mask. */
+    private final SecretValues live;
 
     /** A mask for exactly these values (the workbench's, for text about a file being edited). */
     public static SecretMask ofValues(Collection<String> values) {
@@ -49,6 +52,11 @@ public final class SecretMask {
     }
 
     SecretMask(Collection<String> values) {
+        this(values, null);
+    }
+
+    private SecretMask(Collection<String> values, SecretValues live) {
+        this.live = live;
         // Longest first, so a value that contains another is replaced whole.
         this.values = values.stream()
                 .filter(value -> value != null && value.length() >= MIN_LENGTH)
@@ -85,6 +93,24 @@ public final class SecretMask {
         return new SecretMask(values);
     }
 
+    /**
+     * This mask, also hiding every value in {@code live} as it stands at each call: the passwords a
+     * run generates or is given under a secret-looking key, which the engine adds as it meets them
+     * (ITF-33), so run.log, events and reports mask them though they were unknown when the run began.
+     */
+    public SecretMask with(SecretValues live) {
+        return new SecretMask(values, live);
+    }
+
+    /** The live values this mask consults, or null for a fixed one. */
+    public SecretValues live() {
+        return live;
+    }
+
+    private boolean masksNothing() {
+        return values.isEmpty() && live == null;
+    }
+
     public String apply(String text) {
         if (text == null) {
             return null;
@@ -93,7 +119,7 @@ public final class SecretMask {
         for (String value : values) {
             masked = masked.replace(value, MASK);
         }
-        return masked;
+        return live == null ? masked : live.mask(masked);
     }
 
     /** The stack trace of {@code e}, masked. */
@@ -114,7 +140,7 @@ public final class SecretMask {
      * waiting-history message, each check's name, expected and found text, and the entries a stop skipped. Names and step types stay as they are.
      */
     public ScenarioResult result(ScenarioResult result) {
-        if (values.isEmpty() || result == null) {
+        if (masksNothing() || result == null) {
             return result;
         }
         return text().result(result);
@@ -122,7 +148,7 @@ public final class SecretMask {
 
     /** {@code run} with its endpoint URLs masked. */
     public RunInfo runInfo(RunInfo run) {
-        if (values.isEmpty() || run == null) {
+        if (masksNothing() || run == null) {
             return run;
         }
         return text().runInfo(run);

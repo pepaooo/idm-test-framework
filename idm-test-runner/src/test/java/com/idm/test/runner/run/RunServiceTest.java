@@ -480,4 +480,43 @@ class RunServiceTest {
             System.setProperty("user.home", realHome);
         }
     }
+
+    @Test
+    @DisplayName("A generated password under a key that looks harmless is masked in events, results and the report (ITF-33)")
+    void testRunOutputsMaskGeneratedPassword() throws Exception {
+        Path ws = workspace();
+        LabFixture.scenario(ws, "masked.yaml", """
+                name: Masked
+                fixtures:
+                  user:
+                    generate: random-user
+                steps:
+                  - ldap.create:
+                      dn: "cn=${user.userId},ou=users"
+                      description: "sends ${user.password} to IdM"
+                      attributes:
+                        cn: "${user.userId}"
+                        sn: "X"
+                        title: "${user.password}"
+                  - ldap.verify:
+                      dn: "cn=${user.userId},ou=users"
+                      expect:
+                        title: "${user.password}"
+                cleanup:
+                  - ldap.delete: { dn: "cn=${user.userId},ou=users" }
+                """);
+        Recorder recorder = new Recorder();
+        RunService service = new RunService(CLOCK, false);
+
+        RunOutcome outcome = service.run(request(ws), recorder, () -> false);
+
+        String password = service.lastSecretValues().values().stream()
+                .filter(value -> value.length() == 16).findFirst().orElseThrow();
+        assertThat(outcome.passed()).isEqualTo(1);
+        String events = String.join("\n", recorder.texts.stream().map(String::valueOf).toList());
+        assertThat(events).contains("****").doesNotContain(password);
+        assertThat(Files.readString(outcome.folder().resolve("results.json"))).doesNotContain(password);
+        assertThat(Files.readString(outcome.folder().resolve("report.html"))).doesNotContain(password);
+        assertThat(Files.readString(outcome.folder().resolve("run.log"))).doesNotContain(password);
+    }
 }

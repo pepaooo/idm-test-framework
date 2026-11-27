@@ -417,6 +417,24 @@ describe('Lab panel', () => {
     expect(puts(server)).toHaveLength(1);
   });
 
+  it('a directory tab offers its type as a choice: LDAP or Active Directory (ITF-33)', async () => {
+    let saved: unknown;
+    const { server } = start({
+      systems: [directory('ready')],
+      onSave: (_p, body) => ((saved = body), { body: { systems: [directory('untested')] } }),
+    });
+    const panel = await openPanel();
+    const form = await selectTab(panel, /eDirectory/);
+    const type = within(form).getByLabelText(/^Type/);
+    expect(type.tagName).toBe('SELECT');
+    expect(within(type).getAllByRole('option').map((o) => (o as HTMLOptionElement).value)).toEqual(['', 'active-directory']);
+    expect(within(type).getAllByRole('option').map((o) => o.textContent)).toEqual(['LDAP', 'Active Directory']);
+    await userEvent.selectOptions(type, 'active-directory');
+    await userEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(saved).toEqual({ systemId: 'ldap', values: { type: 'active-directory' }, secrets: {} }));
+    expect(puts(server)).toHaveLength(1);
+  });
+
   it('+ add can add a folder, its id folder:<name>, with the path required', async () => {
     let saved: unknown;
     start({

@@ -59,6 +59,12 @@ export const OAUTH_KEYS = new Set(['oauth-client-name', 'client-id', 'client-sec
  */
 export const FOLDER_ACCESS = ['read', 'write', 'read-write'] as const;
 
+/**
+ * A directory's type, as the runner reads it (DirectoryType, ITF-33): the choices of its select. The
+ * empty value leaves it plain LDAP.
+ */
+export const DIRECTORY_TYPES = ['active-directory'] as const;
+
 /** Names the server accepts in a system id (LabSettings.NAME). */
 export const SYSTEM_NAME = /^[A-Za-z0-9_-]+$/;
 

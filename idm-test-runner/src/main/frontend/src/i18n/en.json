@@ -216,6 +216,8 @@
   "ui.lab.where.after": " — the same files idmtest run reads.",
   "ui.lab.override.before": "A value from application.yml that you change here is saved as an override in ",
   "ui.lab.override.after": "; application.yml itself is not changed.",
+  "ui.lab.directoryType.ldap": "LDAP",
+  "ui.lab.directoryType.active-directory": "Active Directory",
   "ui.lab.access.default": "read (not set)",
   "ui.lab.access.read": "read",
   "ui.lab.access.write": "write",

@@ -228,7 +228,7 @@ class LabControllerTest {
         Response saved = put(server, "lab", "ldap", Map.of("url", "ldap://lab.test:389"), Map.of());
 
         assertThat(saved.status()).as(saved.body()).isEqualTo(200);
-        assertThat(JSON.readTree(saved.body()).get("templates").get("ldap")).hasSize(5);
+        assertThat(JSON.readTree(saved.body()).get("templates").get("ldap")).hasSize(6);
     }
 
     @Test
@@ -1421,5 +1421,34 @@ class LabControllerTest {
             assertThat(response.status()).isEqualTo(400);
             assertThat(JSON.readTree(response.body()).get("key").asString()).isEqualTo("ui.workspace.none");
         }
+    }
+
+    @Test
+    @DisplayName("A directory's form offers its type, saves active-directory, and refuses an unknown one (ITF-33)")
+    void testDirectoryFormOffersType() throws IOException {
+        Path ws = openWorkspace(server);
+
+        JsonNode template = lab(server, "lab").get("templates").get("ldap");
+        List<String> keys = new java.util.ArrayList<>();
+        template.forEach(field -> keys.add(field.get("key").asString()));
+        assertThat(keys).contains("type");
+
+        Response saved = put(server, "lab", "directory:ad", Map.of("url", "ldaps://dc01.corp.example:636",
+                "type", "active-directory"), Map.of());
+        assertThat(saved.status()).as(saved.body()).isEqualTo(200);
+        assertThat(Files.readString(ws.resolve("config/application-lab.yml"))).contains("type: active-directory");
+
+        Response cleared = put(server, "lab", "directory:ad", Map.of("url", "ldaps://dc01.corp.example:636",
+                "type", ""), Map.of());
+        assertThat(cleared.status()).as(cleared.body()).isEqualTo(200);
+        // Cleared like any field (an empty value), which the runner reads as plain LDAP.
+        assertThat(Files.readString(ws.resolve("config/application-lab.yml"))).doesNotContain("active-directory");
+
+        List<String> before = snapshot(ws);
+        Response refused = put(server, "lab", "directory:ad", Map.of("url", "ldaps://dc01.corp.example:636",
+                "type", "openldap"), Map.of());
+        assertThat(refused.status()).as(refused.body()).isEqualTo(400);
+        assertThat(refused.body()).contains("'openldap' is not a valid type");
+        assertThat(snapshot(ws)).isEqualTo(before);
     }
 }

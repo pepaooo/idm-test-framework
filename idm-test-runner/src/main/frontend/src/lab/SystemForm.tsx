@@ -3,7 +3,7 @@ import { api, ApiProblem, withQuery } from '../api/client';
 import { Badge } from '../components/Badge';
 import { t } from '../i18n';
 import { DeleteConnectionDialog } from './DeleteConnectionDialog';
-import { FOLDER_ACCESS, newSystemId, OAUTH_KEYS, SYSTEM_NAME, templateFields } from './fieldTemplates';
+import { DIRECTORY_TYPES, FOLDER_ACCESS, newSystemId, OAUTH_KEYS, SYSTEM_NAME, templateFields } from './fieldTemplates';
 import { HostApproval } from './HostApproval';
 import type { LabField, LabKind, LabSystem, LabView, TestResult } from './types';
 
@@ -316,6 +316,32 @@ export function SystemForm({ system, existingIds, templates, profile, readOnly, 
                       setValue(field.key, event.target.checked ? 'true' : original(field) === '' ? '' : 'false')
                     }
                   />
+                  {noteLine}
+                </div>
+              </div>
+            );
+          }
+          if ((system?.kind ?? kind) === 'ldap' && field.key === 'type') {
+            const value = current(field).trim();
+            return (
+              <div key={`${kind}:${field.key}`} className="lab-row">
+                {label}
+                <div className="lab-cell">
+                  <select
+                    id={id}
+                    value={value}
+                    disabled={!editable(field)}
+                    aria-describedby={describedBy}
+                    onChange={(event) => setValue(field.key, event.target.value)}
+                  >
+                    <option value="">{t('ui.lab.directoryType.ldap')}</option>
+                    {DIRECTORY_TYPES.map((type) => (
+                      <option key={type} value={type}>
+                        {t(`ui.lab.directoryType.${type}`)}
+                      </option>
+                    ))}
+                    {value !== '' && !(DIRECTORY_TYPES as readonly string[]).includes(value) && <option value={value}>{value}</option>}
+                  </select>
                   {noteLine}
                 </div>
               </div>

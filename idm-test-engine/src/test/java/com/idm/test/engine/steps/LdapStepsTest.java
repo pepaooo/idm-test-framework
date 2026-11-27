@@ -1306,4 +1306,11 @@ class LdapStepsTest {
         assertThat(update.literalProblem(Map.of("find", Map.of("uid", "a"), "enabled", false))).isEmpty();
         assertThat(verify.literalProblem(Map.of("dn", "a", "login", Map.of("password", "${p}")))).isEmpty();
     }
+
+    @Test
+    @DisplayName("A validation message never shows a secret-named find: value")
+    void testLiteralProblemMasksSecretFind() {
+        assertThat(new LdapUpdateStep(directories).literalProblem(Map.of("find", Map.of("secretAnswer", "Sekr3t-Find-88"))))
+                .hasValueSatisfying(m -> assertThat(String.valueOf(m.args())).doesNotContain("Sekr3t-Find-88").contains("secretAnswer=***"));
+    }
 }

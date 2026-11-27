@@ -593,6 +593,11 @@ a timeout and capped output, and **only once its definition is approved on the m
 (`idmtest commands approve`, or the workbench's lab panel): a definition that is new or changed since
 its approval is refused before any step runs (ADR 0008).
 
+A definition may name a **host**: the command then runs on that server over SSH, with the host key
+pinned in the settings, and its approval also covers the host (ADR 0009). Scenarios do not change:
+they name the command and pass its parameters either way. The step's evidence names the host
+(`on host 'idm-server'`), never its address.
+
 Each parameter fills one argument of the definition that is exactly `{name}`, after its value matched
 the pattern the definition declares for it, in full; it is always exactly one argument. On Windows a
 value with a double quote is refused, because Windows would not pass it as written.

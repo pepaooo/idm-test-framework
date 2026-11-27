@@ -1275,4 +1275,14 @@ class LdapStepsTest {
             remove(server, dn);
         }
     }
+
+    @Test
+    @DisplayName("find: on a secret-named attribute never shows its value")
+    void testFindOnSecretAttributeMasksValue() {
+        StepOutcome outcome = new LdapVerifyStep(directories).execute(Map.of(
+                "find", Map.of("secretAnswer", "Sekr3t-Find-77"), "expect", Map.of("sn", "X")), false);
+        assertThat(outcome.success()).isFalse();
+        assertThat(outcome.message()).doesNotContain("Sekr3t-Find-77").contains("secretAnswer=***");
+        assertThat(((LdapEvidence) outcome.evidence()).find()).isEqualTo("secretAnswer=***");
+    }
 }

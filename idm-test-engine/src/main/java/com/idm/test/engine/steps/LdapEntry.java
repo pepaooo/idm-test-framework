@@ -5,6 +5,7 @@ import com.idm.test.connector.ldap.client.FindResult;
 import com.idm.test.core.model.ErrorType;
 import com.idm.test.core.model.OperationResult;
 import com.idm.test.engine.spi.Message;
+import com.idm.test.engine.result.Secrets;
 import com.idm.test.engine.spi.LdapEvidence;
 import com.idm.test.engine.spi.StepOutcome;
 
@@ -60,7 +61,8 @@ final class LdapEntry {
                 return Request.refused(Message.of("step.ldap.find.badValue", step, name));
             }
             equalities.put(name, value);
-            text.add(name + "=" + value);
+            // The search is shown in messages and evidence; a secret-named attribute's value never is.
+            text.add(name + "=" + (Secrets.isSecret(name) ? Secrets.MASK : value));
         }
         return new Request(step, target, LdapTarget.requested(params), null, equalities, text.toString(), null);
     }

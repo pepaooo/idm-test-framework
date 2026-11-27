@@ -1723,4 +1723,31 @@ class ScenarioEngineTest {
         assertThat(result.success()).isTrue();
         assertThat(events).containsExactly("run:a:step", "run:a:cleanup");
     }
+
+    @Test
+    @DisplayName("A step's memory lasts across its wait: attempts, and each step occurrence starts afresh (ITF-33)")
+    void testStepMemorySurvivesWaitAttempts() {
+        List<Integer> seen = new java.util.ArrayList<>();
+        StepType counting = new StepType() {
+            public String name() { return "count"; }
+            public boolean retryable() { return true; }
+            public StepOutcome execute(Map<String, Object> params, boolean captureRequested) {
+                throw new AssertionError("the engine calls the context overload");
+            }
+            public StepOutcome execute(Map<String, Object> params, boolean captureRequested,
+                                       com.idm.test.engine.spi.StepContext context) {
+                int n = context.memory().increment("n");
+                seen.add(n);
+                return n < 3 ? StepOutcome.failure("not yet") : StepOutcome.success("third time");
+            }
+        };
+        ScenarioEngine engine = engineWith(counting);
+
+        ScenarioResult result = engine.run(scenario(
+                new StepSpec("count", Map.of("wait", Map.of("timeout", "5s", "poll", "1s"))),
+                new StepSpec("count", Map.of("wait", Map.of("timeout", "5s", "poll", "1s")))), "t.yaml");
+
+        assertThat(result.success()).as(result.failureSummary()).isTrue();
+        assertThat(seen).containsExactly(1, 2, 3, 1, 2, 3);
+    }
 }

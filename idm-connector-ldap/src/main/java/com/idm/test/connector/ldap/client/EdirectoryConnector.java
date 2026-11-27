@@ -784,6 +784,57 @@ public class EdirectoryConnector {
         }
     }
 
+    /** How long a login check waits to connect and for an answer. */
+    static final int LOGIN_TIMEOUT_MILLIS = 10_000;
+
+    /**
+     * Tries to log in as the entry at {@code dn} with {@code password} (ITF-33): a separate,
+     * unpooled connection to the directory's URL, a simple bind as the entry's full DN, then closed.
+     * The result is always a success carrying the {@link LoginOutcome}; for
+     * {@link LoginOutcome#OTHER} its message is the directory's text with the password taken out.
+     * Every refused attempt may count toward the directory's lockout policy: callers limit them.
+     */
+    public OperationResult<LoginOutcome> login(String dn, String password) {
+        String fullDn = LoginCheck.fullDn(dn, settings.baseDn());
+        java.util.Hashtable<String, Object> env = new java.util.Hashtable<>();
+        env.put(javax.naming.Context.INITIAL_CONTEXT_FACTORY, "com.sun.jndi.ldap.LdapCtxFactory");
+        env.put(javax.naming.Context.PROVIDER_URL, settings.url());
+        env.put(javax.naming.Context.SECURITY_AUTHENTICATION, "simple");
+        env.put(javax.naming.Context.SECURITY_PRINCIPAL, fullDn);
+        env.put(javax.naming.Context.SECURITY_CREDENTIALS, password);
+        env.put(javax.naming.Context.REFERRAL, "ignore");
+        env.put("com.sun.jndi.ldap.connect.timeout", String.valueOf(LOGIN_TIMEOUT_MILLIS));
+        env.put("com.sun.jndi.ldap.read.timeout", String.valueOf(LOGIN_TIMEOUT_MILLIS));
+        env.put("com.sun.jndi.ldap.connect.pool", "false");
+        DirContext context = null;
+        try {
+            context = new javax.naming.directory.InitialDirContext(env);
+            log.info("Login check for {}: accepted", dn);
+            return loginResult(LoginOutcome.ACCEPTED, "accepted");
+        } catch (NamingException e) {
+            LoginOutcome outcome = LoginCheck.classify(settings.type(), e);
+            String detail = AdPassword.scrub(String.valueOf(e.getMessage()), password);
+            log.info("Login check for {}: {} ({})", dn, outcome, detail);
+            return loginResult(outcome, detail);
+        } catch (RuntimeException e) {
+            String detail = AdPassword.scrub(String.valueOf(e.getMessage()), password);
+            log.info("Login check for {}: {} ({})", dn, LoginOutcome.OTHER, detail);
+            return loginResult(LoginOutcome.OTHER, detail);
+        } finally {
+            if (context != null) {
+                try {
+                    context.close();
+                } catch (NamingException ignored) {
+                    // the check is over; a failed close changes nothing it found
+                }
+            }
+        }
+    }
+
+    private static OperationResult<LoginOutcome> loginResult(LoginOutcome outcome, String detail) {
+        return OperationResult.<LoginOutcome>builder().success(true).data(outcome).message(detail).build();
+    }
+
     /**
      * Enables or disables the AD account at {@code dn} by changing only the "disabled" flag of its
      * {@code userAccountControl} (ITF-33): the value is read, then replaced. A missing value, more

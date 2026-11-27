@@ -177,9 +177,11 @@ public final class ScenarioEngine {
     }
 
     @SuppressWarnings("unchecked")
-    private StepResult runStep(StepSpec step, int index, Map<String, Object> scope, StepContext context,
+    private StepResult runStep(StepSpec step, int index, Map<String, Object> scope, StepContext scenarioContext,
                                RunListener listener,
                                BooleanSupplier stopRequested, AtomicBoolean stopped) {
+        // One memory per step occurrence, shared by every attempt of its wait.
+        StepContext context = scenarioContext.forStep();
 
         long started = System.currentTimeMillis();
 
@@ -548,7 +550,8 @@ public final class ScenarioEngine {
 
     @SuppressWarnings("unchecked")
     private CleanupResult runCleanupEntry(
-            StepSpec entry, int index, Map<String, Object> scope, StepContext context, long started) {
+            StepSpec entry, int index, Map<String, Object> scope, StepContext scenarioContext, long started) {
+        StepContext context = scenarioContext.forStep();
 
         Set<String> unbound = new TreeSet<>(Interpolator.references(withoutDescription(entry.params())));
         unbound.removeAll(scope.keySet());

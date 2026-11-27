@@ -9,6 +9,7 @@ import com.idm.test.connector.ldap.client.DirectoryType;
 import com.idm.test.connector.ldap.client.EdirectoryConnector;
 import com.idm.test.connector.ldap.client.LdapDirectories;
 import com.idm.test.engine.i18n.Messages;
+import com.idm.test.engine.spi.StepContext;
 import com.idm.test.engine.spi.StepOutcome;
 import com.idm.test.utils.ldap.EmbeddedLdapServer;
 import com.unboundid.ldap.listener.interceptor.InMemoryInterceptedAddRequest;
@@ -59,6 +60,9 @@ class LdapAdStepsTest {
     private static LdapDirectories adOverLdap;
     private static LdapDirectories plain;
     private static LdapDirectories closed;
+    /** A plain-LDAP directory whose binds answer as AD would for the DNs BindAnswers names. */
+    private static LdapDirectories logins;
+    private static final BindAnswers BINDS = new BindAnswers();
 
     private ListAppender<ILoggingEvent> logs;
 
@@ -90,6 +94,32 @@ class LdapAdStepsTest {
         }
     }
 
+    /**
+     * Answers simple binds as AD does for entries named {@code cn=ad-<code>…} (data 533, 775, …),
+     * and counts the binds for each DN, so a test can say how many login attempts a step made.
+     */
+    static final class BindAnswers extends InMemoryOperationInterceptor {
+        final java.util.concurrent.ConcurrentMap<String, java.util.concurrent.atomic.AtomicInteger> binds =
+                new java.util.concurrent.ConcurrentHashMap<>();
+
+        int binds(String cn) {
+            java.util.concurrent.atomic.AtomicInteger count = binds.get(("cn=" + cn + "," + BASE_DN).toLowerCase(Locale.ROOT));
+            return count == null ? 0 : count.get();
+        }
+
+        @Override
+        public void processSimpleBindRequest(com.unboundid.ldap.listener.interceptor.InMemoryInterceptedSimpleBindRequest request)
+                throws LDAPException {
+            String dn = request.getRequest().getBindDN().toLowerCase(Locale.ROOT);
+            binds.computeIfAbsent(dn, k -> new java.util.concurrent.atomic.AtomicInteger()).incrementAndGet();
+            java.util.regex.Matcher code = java.util.regex.Pattern.compile("^cn=ad-([0-9a-f]{3})").matcher(dn);
+            if (code.find()) {
+                throw new LDAPException(ResultCode.INVALID_CREDENTIALS, "80090308: LdapErr: DSID-0C0903A9, comment: "
+                        + "AcceptSecurityContext error, data " + code.group(1) + ", v1db1");
+            }
+        }
+    }
+
     @BeforeAll
     static void start() throws Exception {
         Schema schema = Schema.mergeSchemas(Schema.getDefaultStandardSchema(), new Schema(new Entry(
@@ -97,11 +127,12 @@ class LdapAdStepsTest {
                 "attributeTypes: ( 1.2.840.113556.1.4.90 NAME 'unicodePwd' SYNTAX 1.3.6.1.4.1.1466.115.121.1.40 )",
                 "attributeTypes: ( 1.2.840.113556.1.4.8 NAME 'userAccountControl' SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 )",
                 "attributeTypes: ( 1.2.840.113556.1.4.221 NAME 'sAMAccountName' SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 )")));
-        server = EmbeddedLdapServer.start(BASE_DN, BIND_DN, BIND_PASSWORD, 0, null, schema, new PolicyRefusal());
+        server = EmbeddedLdapServer.start(BASE_DN, BIND_DN, BIND_PASSWORD, 0, null, schema, new PolicyRefusal(), BINDS);
         ad = only(connector(server.getUrl(), new DirectorySettings(DirectoryType.ACTIVE_DIRECTORY, "ldaps://dc.example:636", BASE_DN)));
         adOverLdap = only(connector(server.getUrl(), new DirectorySettings(DirectoryType.ACTIVE_DIRECTORY, "ldap://dc.example:389", BASE_DN)));
         plain = only(connector(server.getUrl(), new DirectorySettings(DirectoryType.LDAP, server.getUrl(), BASE_DN)));
         closed = only(connector("ldap://localhost:1", new DirectorySettings(DirectoryType.ACTIVE_DIRECTORY, "ldaps://dc.example:636", BASE_DN)));
+        logins = only(connector(server.getUrl(), new DirectorySettings(DirectoryType.LDAP, server.getUrl(), BASE_DN)));
     }
 
     private static EdirectoryConnector connector(String url, DirectorySettings settings) {
@@ -300,5 +331,193 @@ class LdapAdStepsTest {
         }
         assertThat(outcomes.get(0).message()).contains("refused the password").contains("check_password_restrictions");
         assertThat(logs.list).allSatisfy(event -> assertThat(event.getFormattedMessage()).doesNotContain(REFUSED_PASSWORD));
+    }
+
+    // ----- ldap.verify: enabled: and login: -----
+
+    private static StepOutcome verify(LdapDirectories directories, StepContext context, Object... more) {
+        return new LdapVerifyStep(directories).execute(params(more), false, context);
+    }
+
+    private static StepContext attempts() {
+        return new StepContext(java.time.Instant.now());
+    }
+
+    private static Map<String, Object> login(String password, Object... more) {
+        Map<String, Object> login = new HashMap<>(params(more));
+        login.put("password", password);
+        return login;
+    }
+
+    @Test
+    @DisplayName("enabled: checks the disabled flag and shows it as a check")
+    void testEnabledCheckPassesAndShowsCheck() throws Exception {
+        add("v1", "userAccountControl: 66048");
+
+        StepOutcome outcome = verify(ad, attempts(), "dn", "cn=v1", "enabled", true);
+
+        assertThat(outcome.success()).as(outcome.message()).isTrue();
+        assertThat(outcome.checks()).anySatisfy(check -> {
+            assertThat(check.name()).isEqualTo("enabled");
+            assertThat(check.matched()).isTrue();
+        });
+    }
+
+    @Test
+    @DisplayName("enabled: that doesn't match is a failure wait: retries")
+    void testEnabledMismatchIsRetryable() throws Exception {
+        add("v2", "userAccountControl: 512");
+
+        StepOutcome outcome = verify(ad, attempts(), "dn", "cn=v2", "enabled", false);
+
+        assertThat(outcome.success()).isFalse();
+        assertThat(outcome.isFinal()).isFalse();
+        assertThat(outcome.message()).contains("disabled").contains("enabled");
+    }
+
+    @Test
+    @DisplayName("enabled: on a directory without type: active-directory is refused before any I/O")
+    void testEnabledOnPlainDirectoryRefused() {
+        assertFinal(noRequests(() -> verify(plain, attempts(), "dn", "cn=v1", "enabled", true)), "type: active-directory");
+        assertFinal(noRequests(() -> verify(ad, attempts(), "dn", "cn=v1", "enabled", "yes")), "'enabled'");
+        assertFinal(noRequests(() -> verify(ad, attempts(), "dn", "cn=v1", "enabled", true,
+                "expect", Map.of("userAccountControl", "512"))), "userAccountControl");
+    }
+
+    @Test
+    @DisplayName("login: alone is an assertion: the right password passes")
+    void testLoginAloneIsAnAssertion() throws Exception {
+        add("v3", "userPassword: Right-Pass-3");
+
+        StepOutcome outcome = verify(logins, attempts(), "dn", "cn=v3", "login", login("Right-Pass-3"));
+
+        assertThat(outcome.success()).as(outcome.message()).isTrue();
+        assertThat(outcome.checks()).anySatisfy(check -> assertThat(check.name()).isEqualTo("login"));
+    }
+
+    @Test
+    @DisplayName("No login is tried until every other check of the step passes")
+    void testLoginOnlyAfterOtherChecksPass() throws Exception {
+        add("v4", "userPassword: Right-Pass-4");
+
+        StepOutcome outcome = verify(logins, attempts(), "dn", "cn=v4", "expect", Map.of("sn", "Not-Yet"),
+                "login", login("Right-Pass-4"));
+
+        assertThat(outcome.success()).isFalse();
+        assertThat(BINDS.binds("v4")).isZero();
+    }
+
+    @Test
+    @DisplayName("At most three wrong-password refusals across a step's retries; the third is final")
+    void testWrongPasswordLimitIsThreeAcrossRetries() throws Exception {
+        add("v5", "userPassword: Right-Pass-5");
+        StepContext context = attempts();
+
+        StepOutcome first = verify(logins, context, "dn", "cn=v5", "login", login("Wrong-Pass-5"));
+        StepOutcome second = verify(logins, context, "dn", "cn=v5", "login", login("Wrong-Pass-5"));
+        StepOutcome third = verify(logins, context, "dn", "cn=v5", "login", login("Wrong-Pass-5"));
+
+        assertThat(first.isFinal()).isFalse();
+        assertThat(second.isFinal()).isFalse();
+        assertThat(third.isFinal()).isTrue();
+        assertThat(third.message()).contains("3");
+        assertThat(BINDS.binds("v5")).isEqualTo(3);
+        assertThat(first.message() + second.message() + third.message()).doesNotContain("Wrong-Pass-5");
+    }
+
+    @Test
+    @DisplayName("A disabled account doesn't count toward the limit, so wait: keeps polling")
+    void testDisabledDoesNotCount() throws Exception {
+        add("ad-533-v6", "userPassword: Right-Pass-6");
+        StepContext context = attempts();
+
+        for (int i = 0; i < 5; i++) {
+            StepOutcome outcome = verify(logins, context, "dn", "cn=ad-533-v6", "login", login("Right-Pass-6"));
+            assertThat(outcome.success()).isFalse();
+            assertThat(outcome.isFinal()).as("attempt " + (i + 1)).isFalse();
+            assertThat(outcome.message()).contains("disabled");
+        }
+    }
+
+    @Test
+    @DisplayName("accepted: false passes when the password is refused")
+    void testAcceptedFalsePassesOnWrongPassword() throws Exception {
+        add("v7", "userPassword: New-Pass-7");
+
+        StepOutcome outcome = verify(logins, attempts(), "dn", "cn=v7", "login", login("Old-Pass-7", "accepted", false));
+
+        assertThat(outcome.success()).as(outcome.message()).isTrue();
+    }
+
+    @Test
+    @DisplayName("accepted: false fails, and wait: retries, while the password still logs in")
+    void testAcceptedFalseFailsWhenAccepted() throws Exception {
+        add("v8", "userPassword: Old-Pass-8");
+
+        StepOutcome outcome = verify(logins, attempts(), "dn", "cn=v8", "login", login("Old-Pass-8", "accepted", false));
+
+        assertThat(outcome.success()).isFalse();
+        assertThat(outcome.isFinal()).isFalse();
+    }
+
+    @Test
+    @DisplayName("Must change at next logon counts as accepted, and the message says so")
+    void testMustChangeCountsAsAccepted() throws Exception {
+        add("ad-773-v9", "userPassword: Right-Pass-9");
+
+        StepOutcome outcome = verify(logins, attempts(), "dn", "cn=ad-773-v9", "login", login("Right-Pass-9"));
+
+        assertThat(outcome.success()).as(outcome.message()).isTrue();
+        assertThat(outcome.message()).contains("must change");
+    }
+
+    @Test
+    @DisplayName("A locked-out account fails at once")
+    void testLockedIsFinal() throws Exception {
+        add("ad-775-v10", "userPassword: Right-Pass-10");
+
+        StepOutcome outcome = verify(logins, attempts(), "dn", "cn=ad-775-v10", "login", login("Right-Pass-10"));
+
+        assertThat(outcome.success()).isFalse();
+        assertThat(outcome.isFinal()).isTrue();
+        assertThat(outcome.message()).contains("locked out");
+    }
+
+    @Test
+    @DisplayName("login: on AD over ldap:// is refused before any I/O; malformed login: too")
+    void testLoginOverLdapOnAdRefused() {
+        assertFinal(noRequests(() -> verify(adOverLdap, attempts(), "dn", "cn=v1", "login", login("Right-Pass-1"))), "ldaps://");
+        assertFinal(noRequests(() -> verify(logins, attempts(), "dn", "cn=v1", "login", "Right-Pass-1")), "'login'");
+        assertFinal(noRequests(() -> verify(logins, attempts(), "dn", "cn=v1", "login", Map.of("accepted", true))), "'password'");
+        assertFinal(noRequests(() -> verify(logins, attempts(), "dn", "cn=v1", "login", login("Right-Pass-1", "accepted", "no"))),
+                "'login.accepted'");
+    }
+
+    @Test
+    @DisplayName("A login check's evidence and checks hold no password")
+    void testLoginEvidenceHasNoPassword() throws Exception {
+        add("v11", "userPassword: Right-Pass-11");
+
+        StepOutcome right = verify(logins, attempts(), "dn", "cn=v11", "login", login("Right-Pass-11"));
+        StepOutcome wrong = verify(logins, attempts(), "dn", "cn=v11", "login", login("Wrong-Pass-11"));
+
+        for (StepOutcome outcome : List.of(right, wrong)) {
+            assertThat(String.valueOf(outcome.evidence())).doesNotContain("Right-Pass-11").doesNotContain("Wrong-Pass-11");
+            assertThat(String.valueOf(outcome.checks())).doesNotContain("Right-Pass-11").doesNotContain("Wrong-Pass-11");
+            assertThat(outcome.message()).doesNotContain("Right-Pass-11").doesNotContain("Wrong-Pass-11");
+        }
+    }
+
+    @Test
+    @DisplayName("unicodePwd can't be verified, like userPassword")
+    void testUnicodePwdNotVerifiable() {
+        assertFinal(noRequests(() -> verify(ad, attempts(), "dn", "cn=v1", "expect", Map.of("unicodePwd", "x"))), "cannot");
+    }
+
+    @Test
+    @DisplayName("ldap.verify with nothing to check is refused; exists: stands alone")
+    void testNothingToCheck() {
+        assertFinal(noRequests(() -> verify(ad, attempts(), "dn", "cn=v1")), "checks nothing");
+        assertFinal(noRequests(() -> verify(ad, attempts(), "dn", "cn=v1", "exists", true, "enabled", true)), "'exists'");
     }
 }

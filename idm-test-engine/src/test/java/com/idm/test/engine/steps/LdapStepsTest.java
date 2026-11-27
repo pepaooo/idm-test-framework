@@ -243,7 +243,8 @@ class LdapStepsTest {
         LdapCreateStep create = new LdapCreateStep(directories);
 
         assertThat(create.requiredParams()).containsExactly("dn");
-        assertThat(create.acceptedParams()).containsExactlyInAnyOrder("dn", "attributes", "directory");
+        // ITF-33 adds the Active Directory parameters password and enabled.
+        assertThat(create.acceptedParams()).containsExactlyInAnyOrder("dn", "attributes", "directory", "password", "enabled");
     }
 
     @Test
@@ -928,7 +929,7 @@ class LdapStepsTest {
         LdapUpdateStep update = new LdapUpdateStep(directories);
 
         assertThat(spanish(noRequests(server, () -> update.execute(Map.of("dn", "cn=x,ou=users", "attributes", Map.of()), false))))
-                .isEqualTo("ldap.update para cn=x,ou=users no tiene atributos que cambiar");
+                .isEqualTo("ldap.update para cn=x,ou=users no tiene nada que cambiar: indica attributes, password o enabled");
     }
 
     @Test

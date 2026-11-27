@@ -9,6 +9,8 @@ import com.idm.test.engine.spi.Message;
 import com.idm.test.engine.spi.StepOutcome;
 import com.idm.test.engine.spi.StepType;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -34,13 +36,14 @@ public final class LdapUpdateStep implements StepType {
     public Set<String> requiredParams() {
         // 'attributes' is required, not optional: an update with nothing to change is always
         // an authoring mistake, and silently succeeding would hide it.
-        // ITF-33: 'dn' or 'find', exactly one, is checked in execute() before any I/O (LdapEntry).
-        return Set.of("attributes");
+        // ITF-33: 'dn' or 'find', exactly one, and something to change ('attributes', 'password'
+        // or 'enabled') are checked in execute() before any I/O.
+        return Set.of();
     }
 
     @Override
     public Set<String> acceptedParams() {
-        return Set.of("dn", "find", "attributes", "directory");
+        return Set.of("dn", "find", "attributes", "directory", AdAccountParams.PASSWORD, AdAccountParams.ENABLED);
     }
 
     @Override
@@ -58,10 +61,18 @@ public final class LdapUpdateStep implements StepType {
             return request.failure();
         }
         Object where = request.where();
-        Map<String, Object> attributes = (Map<String, Object>) params.get("attributes");
+        Map<String, Object> given = (Map<String, Object>) params.get("attributes");
+        Map<String, Object> attributes = given == null ? Map.of() : given;
 
-        if (attributes == null || attributes.isEmpty()) {
-            return StepOutcome.finalFailure(Message.of("step.ldap.update.noAttributes", where));
+        AdAccountParams account = AdAccountParams.read("ldap.update", params, attributes,
+                connector.settings(), where, false);
+        if (account.isFailure()) {
+            return account.failure();
+        }
+        // An update with nothing to change is always an authoring mistake; silently succeeding
+        // would hide it.
+        if (attributes.isEmpty() && account.password() == null && account.enabled() == null) {
+            return StepOutcome.finalFailure(Message.of("step.ldap.update.nothingToChange", where));
         }
 
         Message listProblem = LdapLists.problem("ldap.update", where, attributes, true);
@@ -75,16 +86,34 @@ public final class LdapUpdateStep implements StepType {
         }
         String dn = entry.dn();
         where = entry.where();
-        LdapEvidence evidence = entry.evidence(LdapEvidence.written(LdapTarget.requested(params), dn, "update", attributes));
-        OperationResult<Void> result = connector.update(dn, attributes);
-        if (!result.isSuccess()) {
-            return StepOutcome.failure(Message.of("step.ldap.update.failed", where,
-                    LdapProblems.failure(result, e -> EdirectoryConnector.updateProblem(attributes, e))),
-                    result.getErrorType().orElse(ErrorType.UNKNOWN_ERROR))
-                    .withEvidence(evidence);
+        LdapEvidence evidence = entry.evidence(LdapEvidence.written(LdapTarget.requested(params), dn, "update",
+                LdapCreateStep.withAccount(attributes, account, null)));
+
+        List<Object> changed = new ArrayList<>(attributes.keySet());
+        if (!attributes.isEmpty() || account.password() != null) {
+            OperationResult<Void> result = connector.update(dn, attributes, account.password());
+            if (!result.isSuccess()) {
+                return StepOutcome.failure(Message.of("step.ldap.update.failed", where,
+                        LdapProblems.failure(result, e -> EdirectoryConnector.updateProblem(attributes, e))),
+                        result.getErrorType().orElse(ErrorType.UNKNOWN_ERROR))
+                        .withEvidence(evidence);
+            }
+            if (account.password() != null) {
+                changed.add(AdAccountParams.PASSWORD);
+            }
+        }
+        if (account.enabled() != null) {
+            OperationResult<Void> state = connector.setEnabled(dn, account.enabled());
+            if (!state.isSuccess()) {
+                return StepOutcome.failure(Message.of("step.ldap.update.failed", where,
+                        LdapProblems.failure(state, e -> EdirectoryConnector.accountStateProblem(dn, e))),
+                        state.getErrorType().orElse(ErrorType.UNKNOWN_ERROR))
+                        .withEvidence(evidence);
+            }
+            changed.add(AdAccountParams.ENABLED);
         }
 
-        return StepOutcome.success(Message.of("step.ldap.update.updated", where, attributes.keySet()), dn)
+        return StepOutcome.success(Message.of("step.ldap.update.updated", where, changed), dn)
                 .withEvidence(evidence);
     }
 }

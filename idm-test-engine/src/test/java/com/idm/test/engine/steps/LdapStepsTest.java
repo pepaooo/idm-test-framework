@@ -2,8 +2,6 @@ package com.idm.test.engine.steps;
 
 import com.idm.test.connector.ldap.client.EdirectoryConnector;
 import com.idm.test.connector.ldap.client.LdapDirectories;
-import com.idm.test.connector.ldap.model.LdapUser;
-import com.idm.test.core.model.OperationResult;
 import com.idm.test.engine.spi.Check;
 import com.idm.test.engine.spi.FailureKind;
 import com.idm.test.engine.spi.LdapEvidence;
@@ -11,6 +9,11 @@ import com.idm.test.engine.i18n.Messages;
 import com.idm.test.engine.spi.StepOutcome;
 import com.idm.test.engine.spi.StepType;
 import com.idm.test.utils.ldap.EmbeddedLdapServer;
+import com.unboundid.ldap.sdk.Entry;
+import com.unboundid.ldap.sdk.LDAPException;
+import com.unboundid.ldap.sdk.ResultCode;
+import com.unboundid.ldap.sdk.schema.Schema;
+import com.unboundid.ldif.LDIFException;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -23,21 +26,17 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.spy;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 /**
  * Drives the LDAP step types against an embedded directory.
  * <p>
  * Builds the LdapTemplate directly rather than through Spring, because this module has no
- * Spring context by design.
+ * Spring context by design. Nothing here mocks the connector (ITF-66): a step that must not touch
+ * the directory is checked with the server's request count, a directory that fails is one on a
+ * closed port, and a second embedded server stands in for a second directory.
  */
 @DisplayName("LDAP step types")
 class LdapStepsTest {
@@ -46,24 +45,87 @@ class LdapStepsTest {
     private static final String BIND_DN = "cn=admin,dc=test,dc=com";
     private static final String BIND_PASSWORD = "test";
 
+    /** A secret-looking attribute the standard schema lacks, for the masking tests. */
+    private static final String SECRET_ATTRIBUTE =
+            "( 1.3.6.1.4.1.32473.1.1 NAME 'secretAnswer' SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 )";
+    /** Nothing listens here: a directory that always fails to connect. */
+    private static final String CLOSED_PORT = "ldap://localhost:1";
+
     private static EmbeddedLdapServer server;
+    /** A second directory, for the tests that choose between two. */
+    private static EmbeddedLdapServer other;
     private static EdirectoryConnector connector;
     private static LdapDirectories directories;
 
     @BeforeAll
     static void startDirectory() throws Exception {
+        Schema schema = Schema.mergeSchemas(Schema.getDefaultStandardSchema(), new Schema(new Entry(
+                "dn: cn=schema", "objectClass: top", "objectClass: ldapSubentry", "objectClass: subschema",
+                "attributeTypes: " + SECRET_ATTRIBUTE)));
         server = EmbeddedLdapServer.start(
+                BASE_DN, BIND_DN, BIND_PASSWORD, 0, "scenarios/engine-test.ldif", schema);
+        other = EmbeddedLdapServer.start(
                 BASE_DN, BIND_DN, BIND_PASSWORD, 0, "scenarios/engine-test.ldif");
 
+        connector = connectorAt(server.getUrl(), BIND_PASSWORD);
+        directories = only(connector);
+    }
+
+    private static EdirectoryConnector connectorAt(String url, String password) {
         LdapContextSource contextSource = new LdapContextSource();
-        contextSource.setUrl(server.getUrl());
+        contextSource.setUrl(url);
         contextSource.setBase(BASE_DN);
         contextSource.setUserDn(BIND_DN);
-        contextSource.setPassword(BIND_PASSWORD);
+        contextSource.setPassword(password);
         contextSource.afterPropertiesSet();
+        return new EdirectoryConnector(new LdapTemplate(contextSource));
+    }
 
-        connector = new EdirectoryConnector(new LdapTemplate(contextSource));
-        directories = only(connector);
+    /** Directories "a" (the class's server) and "b" (the second one), with the given default. */
+    private static LdapDirectories two(String defaultName) {
+        return LdapDirectories.ofConnectors(
+                Map.of("a", connector, "b", connectorAt(other.getUrl(), BIND_PASSWORD)), defaultName);
+    }
+
+    /** Runs {@code step} and asserts {@code directory} received nothing, not even a bind. */
+    private static <T> T noRequests(EmbeddedLdapServer directory, Supplier<T> step) {
+        long before = directory.requests();
+        T result = step.get();
+        assertThat(directory.requests() - before).as("requests the directory received").isZero();
+        return result;
+    }
+
+    /** Adds a person entry at {@code dn} (relative to the base) with the given extra LDIF lines. */
+    private static String addPerson(EmbeddedLdapServer directory, String dn, String... lines) {
+        List<String> ldif = new java.util.ArrayList<>(List.of("dn: " + dn + "," + BASE_DN, "objectClass: top",
+                "objectClass: person", "objectClass: organizationalPerson", "objectClass: inetOrgPerson",
+                "cn: " + dn.substring(3, dn.indexOf(',')), "sn: X"));
+        ldif.addAll(List.of(lines));
+        try {
+            directory.getServer().add(ldif.toArray(String[]::new));
+        } catch (LDAPException | LDIFException e) {
+            throw new IllegalStateException(e);
+        }
+        return dn;
+    }
+
+    /** Removes the entry at {@code dn} if it is there. */
+    private static void remove(EmbeddedLdapServer directory, String dn) {
+        try {
+            directory.getServer().delete(dn + "," + BASE_DN);
+        } catch (LDAPException e) {
+            if (e.getResultCode() != ResultCode.NO_SUCH_OBJECT) {
+                throw new IllegalStateException(e);
+            }
+        }
+    }
+
+    private static boolean present(EmbeddedLdapServer directory, String dn) {
+        try {
+            return directory.getServer().getEntry(dn + "," + BASE_DN) != null;
+        } catch (LDAPException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static LdapDirectories only(EdirectoryConnector connector) {
@@ -74,6 +136,9 @@ class LdapStepsTest {
     static void stopDirectory() {
         if (server != null) {
             server.close();
+        }
+        if (other != null) {
+            other.close();
         }
     }
 
@@ -136,19 +201,16 @@ class LdapStepsTest {
     @Test
     @DisplayName("ldap.verify should refuse to verify userPassword, without quoting a value or reading the directory")
     void testVerifyRejectsUserPassword() {
-        EdirectoryConnector mockConnector = mock(EdirectoryConnector.class);
-
         for (Object expectation : List.of("S3cretValue!", Map.of("count", 0), Map.of("equals", "S3cretValue!"))) {
-            StepOutcome outcome = new LdapVerifyStep(only(mockConnector)).execute(Map.of(
+            StepOutcome outcome = noRequests(server, () -> new LdapVerifyStep(directories).execute(Map.of(
                     "dn", "cn=a,ou=users",
-                    "expect", Map.of("USERPASSWORD", expectation)), false);
+                    "expect", Map.of("USERPASSWORD", expectation)), false));
 
             assertThat(outcome.isFinal()).isTrue();
             assertThat(outcome.success()).isFalse();
             assertThat(outcome.message()).contains("'userPassword' cannot be verified")
                     .doesNotContain("S3cretValue!");
         }
-        verify(mockConnector, never()).readAttributes(any());
     }
 
     @Test
@@ -218,33 +280,36 @@ class LdapStepsTest {
     @Test
     @DisplayName("ldap.verify reads the entry once per attempt and compares that read")
     void testVerifyReadsOnce() {
-        EdirectoryConnector mockConnector = mock(EdirectoryConnector.class);
-        when(mockConnector.readAttributes(any()))
-                .thenReturn(OperationResult.success(Map.of("givenName", "Ada")));
+        String dn = addPerson(server, "cn=itf66.readsonce,ou=users", "givenName: Ada");
+        try {
+            long searches = server.searches();
+            long requests = server.requests();
 
-        StepOutcome outcome = new LdapVerifyStep(only(mockConnector)).execute(Map.of(
-                "dn", "cn=x,ou=users", "expect", Map.of("givenName", "Ada")), false);
+            StepOutcome outcome = new LdapVerifyStep(directories).execute(Map.of(
+                    "dn", dn, "expect", Map.of("givenName", "Ada")), false);
 
-        assertThat(outcome.success()).as(outcome.message()).isTrue();
-        assertThat(outcome.value()).isNull();
-        verify(mockConnector, times(1)).readAttributes(any());
-        verify(mockConnector, never()).verifyAttributes(any(), any());
+            assertThat(outcome.success()).as(outcome.message()).isTrue();
+            assertThat(outcome.value()).isNull();
+            long searched = server.searches() - searches;
+            assertThat(searched).as("searches: the entry is read once").isEqualTo(1);
+            // the rest is the connection's bind: no compare, modify or second read
+            assertThat(server.requests() - requests - searched).as("other requests").isEqualTo(1);
+        } finally {
+            remove(server, dn);
+        }
     }
 
     @Test
     @DisplayName("ldap.verify fails with the read's message, and no capture or evidence, when the read fails")
     void testVerifyFailsWhenReadFails() {
-        EdirectoryConnector mockConnector = mock(EdirectoryConnector.class);
-        when(mockConnector.readAttributes(any()))
-                .thenReturn(OperationResult.<Map<String, Object>>failure("connection dropped"));
-
-        StepOutcome outcome = new LdapVerifyStep(only(mockConnector)).execute(Map.of(
+        StepOutcome outcome = new LdapVerifyStep(directoryAt(CLOSED_PORT, BIND_PASSWORD)).execute(Map.of(
                 "dn", "cn=x,ou=users", "expect", Map.of("givenName", "Ada")), true);
 
         assertThat(outcome.success()).isFalse();
         assertThat(outcome.value()).isNull();
         assertThat(outcome.evidence()).isNull();
-        assertThat(outcome.message()).contains("cn=x,ou=users").contains("connection dropped");
+        String read = connectorAt(CLOSED_PORT, BIND_PASSWORD).readAttributes("cn=x,ou=users").getMessage();
+        assertThat(outcome.message()).isEqualTo("ldap.verify failed for cn=x,ou=users: " + read);
     }
 
     @Test
@@ -565,44 +630,42 @@ class LdapStepsTest {
     @Test
     @DisplayName("directory: selects that directory's connector, and messages name it when several are configured")
     void testDirectorySelectsConnector() {
-        EdirectoryConnector a = mock(EdirectoryConnector.class);
-        EdirectoryConnector b = mock(EdirectoryConnector.class);
-        when(b.create(any())).thenReturn(OperationResult.success(new LdapUser()));
-        LdapDirectories two = LdapDirectories.ofConnectors(Map.of("a", a, "b", b), "a");
+        String dn = "cn=itf66.select,ou=users";
+        try {
+            StepOutcome outcome = noRequests(server, () -> new LdapCreateStep(two("a")).execute(Map.of(
+                    "directory", "b", "dn", dn, "attributes", Map.of("cn", "itf66.select", "sn", "X")), false));
 
-        StepOutcome outcome = new LdapCreateStep(two).execute(Map.of(
-                "directory", "b", "dn", "cn=x,ou=users", "attributes", Map.of("cn", "x", "sn", "X")), false);
-
-        assertThat(outcome.success()).as(outcome.message()).isTrue();
-        assertThat(outcome.message()).isEqualTo("created cn=x,ou=users in directory 'b'");
-        verify(b).create(any());
-        verify(a, never()).create(any());
+            assertThat(outcome.success()).as(outcome.message()).isTrue();
+            assertThat(outcome.message()).isEqualTo("created " + dn + " in directory 'b'");
+            assertThat(present(other, dn)).isTrue();
+            assertThat(present(server, dn)).isFalse();
+        } finally {
+            remove(other, dn);
+        }
     }
 
     @Test
     @DisplayName("Without directory:, the default directory is used")
     void testDefaultDirectoryUsed() {
-        EdirectoryConnector a = mock(EdirectoryConnector.class);
-        EdirectoryConnector b = mock(EdirectoryConnector.class);
-        when(b.exists(any())).thenReturn(OperationResult.success(true));
-        when(b.delete(any())).thenReturn(OperationResult.success(null));
-        LdapDirectories two = LdapDirectories.ofConnectors(Map.of("a", a, "b", b), "b");
+        String dn = addPerson(other, "cn=itf66.default,ou=users");
+        try {
+            StepOutcome outcome = noRequests(server, () -> new LdapDeleteStep(two("b")).execute(Map.of("dn", dn), false));
 
-        StepOutcome outcome = new LdapDeleteStep(two).execute(Map.of("dn", "cn=x,ou=users"), false);
-
-        assertThat(outcome.success()).as(outcome.message()).isTrue();
-        assertThat(outcome.message()).isEqualTo("deleted cn=x,ou=users in directory 'b'");
-        verify(a, never()).exists(any());
+            assertThat(outcome.success()).as(outcome.message()).isTrue();
+            assertThat(outcome.message()).isEqualTo("deleted " + dn + " in directory 'b'");
+            assertThat(present(other, dn)).isFalse();
+        } finally {
+            remove(other, dn);
+        }
     }
 
     @Test
     @DisplayName("An unknown directory is a final failure, listing the configured ones")
     void testUnknownDirectoryIsFinal() {
-        LdapDirectories two = LdapDirectories.ofConnectors(
-                Map.of("ad", mock(EdirectoryConnector.class), "default", mock(EdirectoryConnector.class)), null);
+        LdapDirectories two = LdapDirectories.ofConnectors(Map.of("ad", connector, "default", connector), null);
 
-        StepOutcome outcome = new LdapVerifyStep(two).execute(Map.of(
-                "directory", "adx", "dn", "cn=x,ou=users", "exists", true), false);
+        StepOutcome outcome = noRequests(server, () -> new LdapVerifyStep(two).execute(Map.of(
+                "directory", "adx", "dn", "cn=x,ou=users", "exists", true), false));
 
         assertThat(outcome.success()).isFalse();
         assertThat(outcome.isFinal()).isTrue();
@@ -612,11 +675,10 @@ class LdapStepsTest {
     @Test
     @DisplayName("No directory: and no default is a final failure")
     void testNoDefaultIsFinal() {
-        LdapDirectories two = LdapDirectories.ofConnectors(
-                Map.of("ad", mock(EdirectoryConnector.class), "edir", mock(EdirectoryConnector.class)), null);
+        LdapDirectories two = LdapDirectories.ofConnectors(Map.of("ad", connector, "edir", connector), null);
 
-        StepOutcome outcome = new LdapUpdateStep(two).execute(Map.of(
-                "dn", "cn=x,ou=users", "attributes", Map.of("title", "T")), false);
+        StepOutcome outcome = noRequests(server, () -> new LdapUpdateStep(two).execute(Map.of(
+                "dn", "cn=x,ou=users", "attributes", Map.of("title", "T")), false));
 
         assertThat(outcome.success()).isFalse();
         assertThat(outcome.isFinal()).isTrue();
@@ -691,36 +753,29 @@ class LdapStepsTest {
     @Test
     @DisplayName("ldap.create rejects an empty list, and both write steps reject null, map or list items, without calling the directory")
     void testWriteStepsRejectMalformedLists() {
-        EdirectoryConnector mockConnector = mock(EdirectoryConnector.class);
-        LdapDirectories mocked = only(mockConnector);
-
-        StepOutcome empty = new LdapCreateStep(mocked).execute(Map.of("dn", "cn=x,ou=users",
-                "attributes", Map.of("cn", "x", "sn", "X", "ou", List.of())), false);
+        StepOutcome empty = noRequests(server, () -> new LdapCreateStep(directories).execute(Map.of("dn", "cn=x,ou=users",
+                "attributes", Map.of("cn", "x", "sn", "X", "ou", List.of())), false));
         assertThat(empty.success()).isFalse();
         assertThat(empty.message()).isEqualTo(
                 "ldap.create for cn=x,ou=users: attribute 'ou' has an empty list; there is nothing to write");
 
-        StepOutcome nested = new LdapCreateStep(mocked).execute(Map.of("dn", "cn=x,ou=users",
-                "attributes", Map.of("cn", "x", "sn", "X", "ou", List.of("A", List.of("B")))), false);
+        StepOutcome nested = noRequests(server, () -> new LdapCreateStep(directories).execute(Map.of("dn", "cn=x,ou=users",
+                "attributes", Map.of("cn", "x", "sn", "X", "ou", List.of("A", List.of("B")))), false));
         assertThat(nested.success()).isFalse();
         assertThat(nested.message()).isEqualTo("ldap.create for cn=x,ou=users: attribute 'ou' "
                 + "has a null, map or list value inside its list; give plain values");
 
-        StepOutcome updateNested = new LdapUpdateStep(mocked).execute(Map.of("dn", "cn=x,ou=users",
-                "attributes", Map.of("ou", List.of(Map.of("a", "b")))), false);
+        StepOutcome updateNested = noRequests(server, () -> new LdapUpdateStep(directories).execute(Map.of("dn", "cn=x,ou=users",
+                "attributes", Map.of("ou", List.of(Map.of("a", "b")))), false));
         assertThat(updateNested.success()).isFalse();
         assertThat(updateNested.message()).isEqualTo("ldap.update for cn=x,ou=users: attribute 'ou' "
                 + "has a null, map or list value inside its list; give plain values");
-
-        verify(mockConnector, never()).create(any());
-        verify(mockConnector, never()).update(any(), any());
     }
 
     @Test
     @DisplayName("A malformed matcher in ldap.verify is a final failure before the directory is called")
     void testVerifyRejectsMalformedMatchers() {
-        EdirectoryConnector mockConnector = mock(EdirectoryConnector.class);
-        LdapVerifyStep verify = new LdapVerifyStep(only(mockConnector));
+        LdapVerifyStep verify = new LdapVerifyStep(directories);
 
         Map<Object, String> cases = new java.util.LinkedHashMap<>();
         cases.put(List.of(), "is an empty list, which a misspelled attribute name would also satisfy; "
@@ -735,15 +790,13 @@ class LdapStepsTest {
                 "lists [cn=a,o=x] in both 'contains' and 'excludes'");
 
         cases.forEach((expected, problem) -> {
-            StepOutcome outcome = verify.execute(Map.of("dn", "cn=x,ou=users",
-                    "expect", Map.of("groupMembership", expected)), false);
+            StepOutcome outcome = noRequests(server, () -> verify.execute(Map.of("dn", "cn=x,ou=users",
+                    "expect", Map.of("groupMembership", expected)), false));
             assertThat(outcome.success()).as(problem).isFalse();
             assertThat(outcome.isFinal()).as(problem).isTrue();
             assertThat(outcome.message()).isEqualTo(
                     "ldap.verify for cn=x,ou=users: attribute 'groupMembership' " + problem);
         });
-
-        verify(mockConnector, never()).readAttributes(any());
     }
 
     @Test
@@ -774,33 +827,27 @@ class LdapStepsTest {
     @Test
     @DisplayName("Malformed add/remove fails before the directory is called; ldap.create refuses add/remove")
     void testAddRemoveRejectedBeforeIo() {
-        EdirectoryConnector mockConnector = mock(EdirectoryConnector.class);
-        LdapDirectories mocked = only(mockConnector);
-
-        StepOutcome empty = new LdapUpdateStep(mocked).execute(Map.of("dn", "cn=x,ou=users",
-                "attributes", Map.of("seeAlso", Map.of("add", List.of()))), false);
+        StepOutcome empty = noRequests(server, () -> new LdapUpdateStep(directories).execute(Map.of("dn", "cn=x,ou=users",
+                "attributes", Map.of("seeAlso", Map.of("add", List.of()))), false));
         assertThat(empty.message()).isEqualTo("ldap.update for cn=x,ou=users: attribute 'seeAlso' has an empty 'add'");
 
-        StepOutcome unknown = new LdapUpdateStep(mocked).execute(Map.of("dn", "cn=x,ou=users",
-                "attributes", Map.of("seeAlso", Map.of("append", "a"))), false);
+        StepOutcome unknown = noRequests(server, () -> new LdapUpdateStep(directories).execute(Map.of("dn", "cn=x,ou=users",
+                "attributes", Map.of("seeAlso", Map.of("append", "a"))), false));
         assertThat(unknown.message())
                 .isEqualTo("ldap.update for cn=x,ou=users: attribute 'seeAlso' has unknown keys [append]; use add and/or remove");
 
-        StepOutcome create = new LdapCreateStep(mocked).execute(Map.of("dn", "cn=x,ou=users",
-                "attributes", Map.of("cn", "x", "sn", "X", "seeAlso", Map.of("add", "a"))), false);
+        StepOutcome create = noRequests(server, () -> new LdapCreateStep(directories).execute(Map.of("dn", "cn=x,ou=users",
+                "attributes", Map.of("cn", "x", "sn", "X", "seeAlso", Map.of("add", "a"))), false));
         assertThat(create.message())
                 .isEqualTo("ldap.create for cn=x,ou=users: attribute 'seeAlso' uses add/remove, which only apply to ldap.update");
-
-        verify(mockConnector, never()).update(any(), any());
-        verify(mockConnector, never()).create(any());
     }
 
     @Test
     @DisplayName("ldap.update's overlap message never quotes a secret value")
     void testSecretOverlapNotQuoted() {
-        StepOutcome outcome = new LdapUpdateStep(only(mock(EdirectoryConnector.class))).execute(Map.of(
+        StepOutcome outcome = noRequests(server, () -> new LdapUpdateStep(directories).execute(Map.of(
                 "dn", "cn=x,ou=users",
-                "attributes", Map.of("userPassword", Map.of("add", "S3cret!", "remove", "S3cret!"))), false);
+                "attributes", Map.of("userPassword", Map.of("add", "S3cret!", "remove", "S3cret!"))), false));
 
         assertThat(outcome.success()).isFalse();
         assertThat(outcome.message()).doesNotContain("S3cret!")
@@ -810,27 +857,21 @@ class LdapStepsTest {
     @Test
     @DisplayName("ldap.verify renders its failure in Spanish with the external text unchanged")
     void testVerifyFailureRendersInSpanish() {
-        EdirectoryConnector mockConnector = mock(EdirectoryConnector.class);
-        when(mockConnector.readAttributes(any()))
-                .thenReturn(OperationResult.<Map<String, Object>>failure("connection dropped"));
-
-        StepOutcome outcome = new LdapVerifyStep(only(mockConnector)).execute(Map.of(
+        StepOutcome outcome = new LdapVerifyStep(directoryAt(CLOSED_PORT, BIND_PASSWORD)).execute(Map.of(
                 "dn", "cn=x,ou=users", "expect", Map.of("givenName", "Ada")), false);
 
+        String english = "ldap.verify failed for cn=x,ou=users: Failed to read entry: ";
+        assertThat(outcome.message()).startsWith(english);
         assertThat(Messages.render(outcome.detail(), Locale.of("es")))
-                .isEqualTo("ldap.verify falló para cn=x,ou=users: connection dropped");
+                .isEqualTo("ldap.verify falló para cn=x,ou=users: No se pudo leer la entrada: "
+                        + outcome.message().substring(english.length()));
         assertThat(Messages.render(outcome.detail(), Locale.ENGLISH)).isEqualTo(outcome.message());
     }
 
     @Test
     @DisplayName("ldap steps name the directory in Spanish when more than one is configured")
     void testDirectorySuffixRendersInSpanish() {
-        EdirectoryConnector mockConnector = mock(EdirectoryConnector.class);
-        when(mockConnector.exists(any())).thenReturn(OperationResult.success(false));
-        LdapDirectories two = LdapDirectories.ofConnectors(
-                Map.of("a", mockConnector, "b", mock(EdirectoryConnector.class)), "a");
-
-        StepOutcome outcome = new LdapDeleteStep(two).execute(Map.of("dn", "cn=x"), false);
+        StepOutcome outcome = noRequests(other, () -> new LdapDeleteStep(two("a")).execute(Map.of("dn", "cn=x"), false));
 
         assertThat(Messages.render(outcome.detail(), Locale.of("es")))
                 .isEqualTo("ldap.delete no encontró ninguna entrada en cn=x en el directorio 'a' para eliminar");
@@ -845,24 +886,25 @@ class LdapStepsTest {
     @Test
     @DisplayName("ldap.verify renders a value mismatch in Spanish, from the matcher's structured problem")
     void testVerifyMismatchRendersInSpanish() {
-        EdirectoryConnector mockConnector = mock(EdirectoryConnector.class);
-        when(mockConnector.readAttributes(any()))
-                .thenReturn(OperationResult.success(Map.of("givenName", "Ada")));
+        String dn = addPerson(server, "cn=itf66.mismatch,ou=users", "givenName: Ada");
+        try {
+            StepOutcome outcome = new LdapVerifyStep(directories).execute(Map.of(
+                    "dn", dn, "expect", Map.of("givenName", "Grace")), false);
 
-        StepOutcome outcome = new LdapVerifyStep(only(mockConnector)).execute(Map.of(
-                "dn", "cn=x,ou=users", "expect", Map.of("givenName", "Grace")), false);
-
-        assertThat(spanish(outcome))
-                .isEqualTo("ldap.verify falló para cn=x,ou=users: Atributo 'givenName': esperado=Grace, real=Ada");
-        assertThat(outcome.message())
-                .isEqualTo("ldap.verify failed for cn=x,ou=users: Attribute 'givenName': expected=Grace, actual=Ada");
+            assertThat(spanish(outcome))
+                    .isEqualTo("ldap.verify falló para " + dn + ": Atributo 'givenName': esperado=Grace, real=Ada");
+            assertThat(outcome.message())
+                    .isEqualTo("ldap.verify failed for " + dn + ": Attribute 'givenName': expected=Grace, actual=Ada");
+        } finally {
+            remove(server, dn);
+        }
     }
 
     @Test
     @DisplayName("ldap.verify renders a malformed matcher in Spanish")
     void testVerifyShapeRendersInSpanish() {
-        StepOutcome outcome = new LdapVerifyStep(only(mock(EdirectoryConnector.class))).execute(Map.of(
-                "dn", "cn=x,ou=users", "expect", Map.of("title", Map.of())), false);
+        StepOutcome outcome = noRequests(server, () -> new LdapVerifyStep(directories).execute(Map.of(
+                "dn", "cn=x,ou=users", "expect", Map.of("title", Map.of())), false));
 
         assertThat(spanish(outcome)).isEqualTo("ldap.verify para cn=x,ou=users: el atributo 'title' es un mapa vacío; "
                 + "use equals, contains, excludes, count, matches o ignoreCase");
@@ -871,31 +913,31 @@ class LdapStepsTest {
     @Test
     @DisplayName("ldap.create renders a directory failure in Spanish")
     void testCreateFailureRendersInSpanish() {
-        EdirectoryConnector mockConnector = mock(EdirectoryConnector.class);
-        when(mockConnector.create(any())).thenReturn(OperationResult.<LdapUser>failure("boom"));
-
-        StepOutcome outcome = new LdapCreateStep(only(mockConnector)).execute(Map.of(
+        StepOutcome outcome = new LdapCreateStep(directoryAt(CLOSED_PORT, BIND_PASSWORD)).execute(Map.of(
                 "dn", "cn=x,ou=users", "attributes", Map.of("sn", "X")), false);
 
-        assertThat(spanish(outcome)).isEqualTo("ldap.create falló para cn=x,ou=users: boom");
+        String english = "ldap.create failed for cn=x,ou=users: Failed to create user: ";
+        assertThat(outcome.message()).startsWith(english);
+        assertThat(spanish(outcome)).isEqualTo("ldap.create falló para cn=x,ou=users: No se pudo crear el usuario: "
+                + outcome.message().substring(english.length()));
     }
 
     @Test
     @DisplayName("ldap.update renders its failures in Spanish")
     void testUpdateRendersInSpanish() {
-        LdapUpdateStep update = new LdapUpdateStep(only(mock(EdirectoryConnector.class)));
+        LdapUpdateStep update = new LdapUpdateStep(directories);
 
-        assertThat(spanish(update.execute(Map.of("dn", "cn=x,ou=users", "attributes", Map.of()), false)))
+        assertThat(spanish(noRequests(server, () -> update.execute(Map.of("dn", "cn=x,ou=users", "attributes", Map.of()), false))))
                 .isEqualTo("ldap.update para cn=x,ou=users no tiene atributos que cambiar");
     }
 
     @Test
     @DisplayName("LDAP list checks render in Spanish, including a malformed add/remove change")
     void testListProblemsRenderInSpanish() {
-        StepOutcome empty = new LdapCreateStep(only(mock(EdirectoryConnector.class))).execute(Map.of(
-                "dn", "cn=x,ou=users", "attributes", Map.of("ou", List.of())), false);
-        StepOutcome change = new LdapUpdateStep(only(mock(EdirectoryConnector.class))).execute(Map.of(
-                "dn", "cn=x,ou=users", "attributes", Map.of("seeAlso", Map.of())), false);
+        StepOutcome empty = noRequests(server, () -> new LdapCreateStep(directories).execute(Map.of(
+                "dn", "cn=x,ou=users", "attributes", Map.of("ou", List.of())), false));
+        StepOutcome change = noRequests(server, () -> new LdapUpdateStep(directories).execute(Map.of(
+                "dn", "cn=x,ou=users", "attributes", Map.of("seeAlso", Map.of())), false));
 
         assertThat(spanish(empty)).isEqualTo(
                 "ldap.create para cn=x,ou=users: el atributo 'ou' tiene una lista vacía; no hay nada que escribir");
@@ -937,27 +979,24 @@ class LdapStepsTest {
         String b = "cn=b,ou=groups,dc=test,dc=com";
         new LdapCreateStep(directories).execute(Map.of("dn", dn,
                 "attributes", Map.of("cn", "ada.once", "sn", "Lovelace", "seeAlso", List.of(b))), false);
-        EdirectoryConnector counted = spy(connector);
+        long searches = server.searches();
 
-        StepOutcome refused = new LdapUpdateStep(only(counted)).execute(Map.of("dn", dn,
+        StepOutcome refused = new LdapUpdateStep(directories).execute(Map.of("dn", dn,
                 "attributes", Map.of("seeAlso", Map.of("add", b))), false);
+        long searched = server.searches() - searches;
 
         assertThat(refused.message())
                 .isEqualTo("ldap.update failed for " + dn + ": cannot add [" + b + "] to seeAlso: the entry already has it");
         assertThat(spanish(refused))
                 .isEqualTo("ldap.update falló para " + dn + ": no se puede agregar [" + b + "] a seeAlso: la entrada ya lo tiene");
-        verify(counted, times(1)).readAttributes(dn);
+        assertThat(searched).as("searches: the entry is read once").isEqualTo(1);
+        assertThat(connector.readAttributes(dn).getData().orElseThrow().get("seeAlso")).as("nothing was modified")
+                .isEqualTo(b);
         connector.delete(dn);
     }
 
     private static LdapDirectories directoryAt(String url, String password) {
-        LdapContextSource contextSource = new LdapContextSource();
-        contextSource.setUrl(url);
-        contextSource.setBase(BASE_DN);
-        contextSource.setUserDn(BIND_DN);
-        contextSource.setPassword(password);
-        contextSource.afterPropertiesSet();
-        return only(new EdirectoryConnector(new LdapTemplate(contextSource)));
+        return only(connectorAt(url, password));
     }
 
     @Test
@@ -1040,60 +1079,65 @@ class LdapStepsTest {
     @Test
     @DisplayName("ldap.verify reports expected and found per attribute, null when the attribute is absent")
     void testVerifyChecks() {
-        EdirectoryConnector mockConnector = mock(EdirectoryConnector.class);
-        when(mockConnector.readAttributes(any())).thenReturn(OperationResult.success(Map.of("sn", "X")));
-        Map<String, Object> expect = new LinkedHashMap<>();
-        expect.put("sn", "X");
-        expect.put("groupMembership", Map.of("contains", "cn=Finance,ou=groups"));
+        String dn = addPerson(server, "cn=itf66.checks,ou=users");
+        try {
+            Map<String, Object> expect = new LinkedHashMap<>();
+            expect.put("sn", "X");
+            expect.put("seeAlso", Map.of("contains", "cn=Finance,ou=groups"));
 
-        StepOutcome outcome = new LdapVerifyStep(only(mockConnector)).execute(Map.of(
-                "dn", "cn=x,ou=users", "expect", expect), false);
+            StepOutcome outcome = new LdapVerifyStep(directories).execute(Map.of("dn", dn, "expect", expect), false);
 
-        assertThat(outcome.success()).isFalse();
-        assertThat(outcome.message()).contains("groupMembership");
-        assertThat(outcome.checks()).containsExactly(
-                new Check("sn", "X", "X", true),
-                new Check("groupMembership", "contains cn=Finance,ou=groups", null, false));
+            assertThat(outcome.success()).isFalse();
+            assertThat(outcome.message()).contains("seeAlso");
+            assertThat(outcome.checks()).containsExactly(
+                    new Check("sn", "X", "X", true),
+                    new Check("seeAlso", "contains cn=Finance,ou=groups", null, false));
+        } finally {
+            remove(server, dn);
+        }
     }
 
     @Test
     @DisplayName("ldap.verify checks render lists and matchers, and cover every attribute when the step passes")
     void testVerifyChecksRenderValues() {
-        EdirectoryConnector mockConnector = mock(EdirectoryConnector.class);
-        when(mockConnector.readAttributes(any())).thenReturn(OperationResult.success(
-                Map.of("mail", List.of("a@x.test", "b@x.test"), "sn", "X")));
-        Map<String, Object> matcher = new LinkedHashMap<>();
-        matcher.put("contains", List.of("a@x.test", "b@x.test"));
-        matcher.put("count", 2);
-        Map<String, Object> expect = new LinkedHashMap<>();
-        expect.put("mail", matcher);
-        expect.put("sn", List.of("X"));
+        String dn = addPerson(server, "cn=itf66.render,ou=users", "mail: a@x.test", "mail: b@x.test");
+        try {
+            Map<String, Object> matcher = new LinkedHashMap<>();
+            matcher.put("contains", List.of("a@x.test", "b@x.test"));
+            matcher.put("count", 2);
+            Map<String, Object> expect = new LinkedHashMap<>();
+            expect.put("mail", matcher);
+            expect.put("sn", List.of("X"));
 
-        StepOutcome outcome = new LdapVerifyStep(only(mockConnector)).execute(Map.of(
-                "dn", "cn=x,ou=users", "expect", expect), false);
+            StepOutcome outcome = new LdapVerifyStep(directories).execute(Map.of("dn", dn, "expect", expect), false);
 
-        assertThat(outcome.success()).as(outcome.message()).isTrue();
-        assertThat(outcome.checks()).containsExactly(
-                new Check("mail", "contains [a@x.test, b@x.test]; count 2", "[a@x.test, b@x.test]", true),
-                new Check("sn", "[X]", "X", true));
+            assertThat(outcome.success()).as(outcome.message()).isTrue();
+            assertThat(outcome.checks()).containsExactly(
+                    new Check("mail", "contains [a@x.test, b@x.test]; count 2", "[a@x.test, b@x.test]", true),
+                    new Check("sn", "[X]", "X", true));
+        } finally {
+            remove(server, dn);
+        }
     }
 
     @Test
     @DisplayName("ldap.verify checks never carry a secret attribute's values")
     void testVerifyChecksMaskSecrets() {
-        EdirectoryConnector mockConnector = mock(EdirectoryConnector.class);
-        when(mockConnector.readAttributes(any())).thenReturn(OperationResult.success(
-                Map.of("secretAnswer", "Actual-Value-1")));
+        String dn = addPerson(server, "cn=itf66.secret,ou=users",
+                "objectClass: extensibleObject", "secretAnswer: Actual-Value-1");
+        try {
+            StepOutcome outcome = new LdapVerifyStep(directories).execute(Map.of(
+                    "dn", dn, "expect", Map.of("secretAnswer", "Expected-Value-1")), false);
 
-        StepOutcome outcome = new LdapVerifyStep(only(mockConnector)).execute(Map.of(
-                "dn", "cn=x,ou=users", "expect", Map.of("secretAnswer", "Expected-Value-1")), false);
+            assertThat(outcome.success()).isFalse();
+            assertThat(outcome.checks()).containsExactly(new Check("secretAnswer", "••••", "••••", false));
 
-        assertThat(outcome.success()).isFalse();
-        assertThat(outcome.checks()).containsExactly(new Check("secretAnswer", "••••", "••••", false));
-
-        StepOutcome password = new LdapVerifyStep(only(mockConnector)).execute(Map.of(
-                "dn", "cn=x,ou=users", "expect", Map.of("userPassword", "S3cretValue!")), false);
-        assertThat(password.isFinal()).isTrue();
-        assertThat(password.checks()).isEmpty();
+            StepOutcome password = new LdapVerifyStep(directories).execute(Map.of(
+                    "dn", dn, "expect", Map.of("userPassword", "S3cretValue!")), false);
+            assertThat(password.isFinal()).isTrue();
+            assertThat(password.checks()).isEmpty();
+        } finally {
+            remove(server, dn);
+        }
     }
 }

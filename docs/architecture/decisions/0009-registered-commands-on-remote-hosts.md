@@ -56,3 +56,5 @@ the password in the process list, and passes values through a remote shell unche
   rule.
 - Each command run is one SSH handshake; `exec.verify` polling pays it per attempt.
 - The login shell of the remote user must be POSIX-compatible (sh, bash, dash, ksh, zsh).
+- Ed25519 keys need a provider MINA can use: BouncyCastle (`org.bouncycastle:bcprov-jdk18on`, about
+  7 MB in the runner), chosen over `net.i2p.crypto:eddsa` because it is actively maintained.

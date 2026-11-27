@@ -59,6 +59,15 @@ export function CommandPanel({ system, profile, readOnly, hidden, panelId, onSav
   const rows: [string, string][] = command && approval !== 'not-registered'
     ? [
         ...(command.host ? [[t('ui.lab.command.host'), command.host] as [string, string]] : []),
+        ...(command.hostSettings
+          ? ([
+              [t('ui.lab.host.address'), `${command.hostSettings.address ?? ''}:${command.hostSettings.port ?? 22}`],
+              [t('ui.lab.host.user'), command.hostSettings.user ?? ''],
+              [t('ui.lab.host.key'), command.hostSettings.keyType && command.hostSettings.fingerprint
+                ? `${command.hostSettings.keyType} ${command.hostSettings.fingerprint}` : '—'],
+              [t('ui.lab.host.credential'), command.hostSettings.credential ?? '—'],
+            ] as [string, string][])
+          : []),
         [t('ui.lab.command.executable'), command.executable ?? ''],
         [t('ui.lab.command.args'), (command.args ?? []).map(shownArg).join(' ') || '—'],
         ...Object.entries(command.params ?? {}).map(([param, pattern]): [string, string] => [

@@ -89,6 +89,7 @@ public final class EmbeddedSshServer implements AutoCloseable {
     private final KeyPair clientKey;
     private final Path dir;
     private final AtomicInteger connections = new AtomicInteger();
+    private final AtomicInteger open = new AtomicInteger();
     private final AtomicInteger commands = new AtomicInteger();
     private final Mode mode;
 
@@ -97,10 +98,18 @@ public final class EmbeddedSshServer implements AutoCloseable {
     }
 
     public EmbeddedSshServer(Mode mode) throws Exception {
+        this(mode, KeyPairProvider.SSH_ED25519);
+    }
+
+    /**
+     * @param clientKeyType the type of {@link #clientKey()}: {@code ssh-ed25519}, {@code ssh-rsa} or
+     *                      {@code ecdsa-sha2-nistp256}; the host key is always Ed25519
+     */
+    public EmbeddedSshServer(Mode mode, String clientKeyType) throws Exception {
         this.mode = mode;
         this.dir = Files.createTempDirectory("idmtest-ssh");
         this.hostKey = KeyUtils.generateKeyPair(KeyPairProvider.SSH_ED25519, 256);
-        this.clientKey = KeyUtils.generateKeyPair(KeyPairProvider.SSH_ED25519, 256);
+        this.clientKey = KeyUtils.generateKeyPair(clientKeyType, KeyPairProvider.SSH_RSA.equals(clientKeyType) ? 3072 : 256);
         Path bin = Files.createDirectories(dir.resolve("bin"));
         if (mode == Mode.NO_TIMEOUT_LIMIT) {
             script(bin.resolve("timeout"), NO_LIMIT_TIMEOUT);
@@ -119,6 +128,12 @@ public final class EmbeddedSshServer implements AutoCloseable {
             @Override
             public void sessionCreated(Session session) {
                 connections.incrementAndGet();
+                open.incrementAndGet();
+            }
+
+            @Override
+            public void sessionClosed(Session session) {
+                open.decrementAndGet();
             }
         });
         server.setCommandFactory((channel, command) -> {
@@ -157,6 +172,11 @@ public final class EmbeddedSshServer implements AutoCloseable {
 
     public KeyPair clientKey() {
         return clientKey;
+    }
+
+    /** SSH sessions open now. */
+    public int openSessions() {
+        return open.get();
     }
 
     /** SSH connections accepted so far. */

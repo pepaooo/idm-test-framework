@@ -153,6 +153,51 @@ class RemoteRunnerTest {
         assertThat(encrypted.stdout()).isEqualTo("encrypted\n");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"ssh-rsa", "ecdsa-sha2-nistp256"})
+    void testKeyLoginWithAnotherTypeThanTheHostKey(String clientKeyType) throws Exception {
+        try (TestSshServer other = new TestSshServer(clientKeyType)) {
+            CommandResult result = ran(runner.run("cmd", other.keyHost(other.clientKeyFile(null), null),
+                    definition(Duration.ofSeconds(10), null), List.of("/bin/echo", clientKeyType), () -> false));
+            assertThat(result.stdout()).isEqualTo(clientKeyType + "\n");
+        }
+    }
+
+    @Test
+    void testFailedQuotingCheckClosesItsSession() throws Exception {
+        try (TestSshServer bare = new TestSshServer(TestSshServer.Mode.NO_TIMEOUT)) {
+            for (int i = 0; i < 3; i++) {
+                problem(runner.run("cmd", bare.host(), definition(Duration.ofSeconds(5), null), List.of("/bin/echo"),
+                        () -> false));
+            }
+            long until = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+            while (bare.openSessions() > 0 && System.nanoTime() < until) {
+                Thread.sleep(50);
+            }
+            assertThat(bare.openSessions()).isZero();
+        }
+    }
+
+    @Test
+    void testDroppedConnectionIsNotATimeout() throws Exception {
+        TestSshServer dropping = new TestSshServer();
+        Thread.ofPlatform().daemon().start(() -> {
+            try {
+                Thread.sleep(1500);
+                dropping.close();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        long started = System.nanoTime();
+        OperationResult<CommandResult> result = runner.run("cmd", dropping.host(),
+                definition(Duration.ofSeconds(60), null), List.of("/bin/sleep", "5"), () -> false);
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(10));
+        CommandProblem problem = problem(result);
+        assertThat(problem.kind()).isEqualTo(CommandProblem.Kind.CONNECT_FAILED);
+        assertThat(problem.english()).contains("may keep running");
+    }
+
     @Test
     void testOutputCap() {
         CommandResult result = ran(run(server.host(), Duration.ofSeconds(20), 1024L, () -> false,

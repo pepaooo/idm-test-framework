@@ -13,6 +13,7 @@ import org.apache.sshd.client.auth.pubkey.UserAuthPublicKeyFactory;
 import org.apache.sshd.client.channel.ChannelExec;
 import org.apache.sshd.client.channel.ClientChannelEvent;
 import org.apache.sshd.client.session.ClientSession;
+import org.apache.sshd.common.BaseBuilder;
 import org.apache.sshd.common.NamedFactory;
 import org.apache.sshd.common.NamedResource;
 import org.apache.sshd.common.signature.Signature;
@@ -68,6 +69,15 @@ public final class RemoteRunner implements AutoCloseable {
     /** Every character the quoting must keep, a newline and a quote among them. */
     static final String SAMPLE = " '\"$`\\!;|&*?~#\n\t-n ${HOME} $(id) `id` 'a'\\''b' %s";
 
+    /** Signature algorithms for the user's key: MINA's defaults that are supported, without SHA-1 ssh-rsa. */
+    private static final List<NamedFactory<Signature>> USER_KEY_SIGNATURES = BaseBuilder.DEFAULT_SIGNATURE_PREFERENCE
+            .stream()
+            .filter(BuiltinSignatures::isSupported)
+            .filter(signature -> signature != BuiltinSignatures.rsa && signature != BuiltinSignatures.rsa_cert
+                    && signature != BuiltinSignatures.dsa && signature != BuiltinSignatures.dsa_cert)
+            .map(signature -> (NamedFactory<Signature>) signature)
+            .toList();
+
     /** Test connection steps, in order. */
     public record Probe(boolean ok, CommandProblem problem, List<String> steps) {
     }
@@ -101,15 +111,11 @@ public final class RemoteRunner implements AutoCloseable {
                                               List<String> argv, BooleanSupplier stop) {
         long started = System.nanoTime();
         Charset charset = definition.encoding() == null ? StandardCharsets.UTF_8 : Charset.forName(definition.encoding());
-        ClientSession session;
-        try {
-            session = open(host, new ArrayList<>());
+        try (ClientSession session = open(host, new ArrayList<>())) {
             check(session, host);
+            return execute(session, command, host, definition, argv, stop, started, charset);
         } catch (Refused refused) {
             return failure(refused.problem);
-        }
-        try (ClientSession owned = session) {
-            return execute(owned, command, host, definition, argv, stop, started, charset);
         } catch (IOException e) {
             return failure(CommandProblem.of(Kind.CONNECT_FAILED, host.name(), "the connection dropped"));
         }
@@ -181,6 +187,15 @@ public final class RemoteRunner implements AutoCloseable {
             }
             long millis = Duration.ofNanos(System.nanoTime() - started).toMillis();
             Integer status = channel.getExitStatus();
+            if (status == null && !stopped && !ended) {
+                // the channel closed without an exit status: the link dropped, or the command was signalled
+                String signal = channel.getExitSignal();
+                return failure(CommandProblem.of(Kind.CONNECT_FAILED, host.name(),
+                        signal != null && signal.matches("[A-Za-z0-9]{1,16}")
+                                ? "the command was ended by signal " + signal + " on the host"
+                                : "the connection closed before the command finished; it may keep running on the "
+                                + "host until its timeout of " + timeoutSeconds + " s"));
+            }
             boolean timedOut = stopped || ended || status == null
                     || ((status == 124 || status == 137) && millis >= definition.timeout().toMillis());
             int exitCode = timedOut ? -1 : status;
@@ -348,7 +363,9 @@ public final class RemoteRunner implements AutoCloseable {
                 signatures.add(Objects.requireNonNull(BuiltinSignatures.fromFactoryName(name), name));
             }
             created.setSignatureFactories(signatures);
-            created.setUserAuthFactories(List.of(UserAuthPublicKeyFactory.INSTANCE, UserAuthPasswordFactory.INSTANCE));
+            // the restricted list above is for the host key; a user's own key may be of any secure type
+            created.setUserAuthFactories(List.of(new UserAuthPublicKeyFactory(USER_KEY_SIGNATURES),
+                    UserAuthPasswordFactory.INSTANCE));
             created.setKeyIdentityProvider(session -> List.of());
             created.setServerKeyVerifier((session, address, key) -> {
                 presented.put(session, key);

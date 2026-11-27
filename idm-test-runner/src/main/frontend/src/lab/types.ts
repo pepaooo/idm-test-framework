@@ -36,6 +36,8 @@ export interface CommandInfo {
   hash: string | null;
   /** The host it runs on over SSH (ADR 0009), or null when it runs on this machine. */
   host?: string | null;
+  /** That host's settings as its approval covers them: approving the command approves the host too. */
+  hostSettings?: HostInfo | null;
 }
 
 /**

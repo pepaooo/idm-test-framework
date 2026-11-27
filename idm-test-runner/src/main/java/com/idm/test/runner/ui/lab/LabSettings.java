@@ -300,7 +300,7 @@ public final class LabSettings {
      */
     public record CommandView(String executable, List<String> args, Map<String, String> params, List<String> env,
                               String workingDir, Long timeoutSeconds, Long maxOutputBytes, List<Integer> exitCodes,
-                              String encoding, String approval, String hash, String host) {
+                              String encoding, String approval, String hash, String host, HostView hostSettings) {
     }
 
     /**
@@ -584,7 +584,8 @@ public final class LabSettings {
                 if (loaded.error() != null) {
                     continue;
                 }
-                view = new CommandView(null, null, null, null, null, null, null, null, null, "not-registered", null, null);
+                view = new CommandView(null, null, null, null, null, null, null, null, null, "not-registered", null, null,
+                        null);
             } else {
                 CommandDefinition written = command.asWritten();
                 Map<String, String> params = new LinkedHashMap<>();
@@ -594,7 +595,9 @@ public final class LabSettings {
                         List.copyOf(new TreeSet<>(written.env().keySet())), mask.apply(written.workingDir()),
                         written.timeout().toSeconds(), written.maxOutput(), written.exitCodes(), written.encoding(),
                         commands.approval(snapshot.workspace().root(), snapshot.profile(), name, command).json(),
-                        command.hash(), written.host());
+                        command.hash(), written.host(),
+                        // approving a remote command approves its host: show what that covers (ADR 0009)
+                        command.host() == null ? null : hostView(snapshot, command.host().name(), mask));
             }
             String status = "approved".equals(view.approval()) ? "ready" : "missing";
             views.add(new SystemView(id, "command", Messages.render(Message.of("runner.ui.lab.name.command", name), locale),

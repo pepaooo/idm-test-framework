@@ -785,6 +785,13 @@ class LabControllerTest {
             assertThat(host.get("fingerprint").asString()).startsWith("SHA256:");
             assertThat(host.get("credential").asString()).isEqualTo("password ${IDM_SSH_PASSWORD}");
             assertThat(system(lab, "command:state").get("command").get("host").asString()).isEqualTo("idm-server");
+            // approving the command approves the host, so its entry shows what the host approval covers
+            JsonNode settings = system(lab, "command:state").get("command").get("hostSettings");
+            assertThat(settings.get("address").asString()).isEqualTo("127.0.0.1");
+            assertThat(settings.get("port").asInt()).isEqualTo(ssh.port());
+            assertThat(settings.get("fingerprint").asString())
+                    .isEqualTo(com.idm.test.connector.exec.remote.HostKey.parse(ssh.hostKeyLine()).fingerprint());
+            assertThat(settings.get("credential").asString()).isEqualTo("password ${IDM_SSH_PASSWORD}");
 
             String hash = system(lab, "command:state").get("command").get("hash").asString();
             Response approved = approve(server, "state", hash);

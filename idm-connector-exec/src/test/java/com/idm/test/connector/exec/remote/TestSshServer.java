@@ -30,6 +30,12 @@ final class TestSshServer implements AutoCloseable {
         server = new EmbeddedSshServer(EmbeddedSshServer.Mode.valueOf(mode.name()));
     }
 
+    TestSshServer(String clientKeyType) throws Exception {
+        server = new EmbeddedSshServer(EmbeddedSshServer.Mode.NORMAL, clientKeyType);
+    }
+
+    int openSessions() { return server.openSessions(); }
+
     int port() { return server.port(); }
     String hostKeyLine() { return server.hostKeyLine(); }
     KeyPair clientKey() { return server.clientKey(); }

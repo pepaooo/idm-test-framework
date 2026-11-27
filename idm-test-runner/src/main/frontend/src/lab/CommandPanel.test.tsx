@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { Workbench } from '../workbench/Workbench';
 import { setLanguage } from '../i18n';
 import { WORKSPACE, workbenchServer } from '../test/workbenchServer';
-import { directory, javaCommand, labRoutes, type LabRoutesOptions, type LabViewInput } from '../test/labServer';
+import { directory, idmHost, javaCommand, labRoutes, type LabRoutesOptions, type LabViewInput } from '../test/labServer';
 import { commandsByScenario, commandsFor, deriveLabState, missingFor } from './labState';
 
 vi.mock('../workbench/monaco/CodeEditor', async () => ({ default: (await import('../test/fakeCodeEditor')).FakeCodeEditor }));
@@ -135,12 +135,17 @@ describe('Registered commands in the lab', () => {
 
   it('a remote command shows its host', async () => {
     const remote = javaCommand('not-approved');
-    start({ lab: { systems: [directory('ready'), { ...remote, command: { ...remote.command!, host: 'idm-server' } }] } });
+    start({ lab: { systems: [directory('ready'), { ...remote, command: { ...remote.command!, host: 'idm-server',
+      hostSettings: idmHost('not-approved').host! } }] } });
     const panel = await openPanel();
     await userEvent.click(within(panel).getByRole('tab', { name: /java-version/ }));
     const definition = within(panel).getByRole('tabpanel');
     expect(definition).toHaveTextContent('Runs on hostidm-server');
     expect(definition).toHaveTextContent('it runs on host idm-server');
     expect(definition).not.toHaveTextContent('it runs on this computer');
+    // approving it approves the host: what that covers is on screen
+    expect(definition).toHaveTextContent('idm.lab.example.org:22');
+    expect(definition).toHaveTextContent('ssh-ed25519 SHA256:qEJXrtUDM2Tp1vROnkyqBu+6e/X+wQbrJv/AipOJygU');
+    expect(definition).toHaveTextContent('password ${IDM_SSH_PASSWORD}');
   });
 });

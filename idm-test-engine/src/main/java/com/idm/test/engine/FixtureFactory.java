@@ -71,6 +71,8 @@ public final class FixtureFactory {
         user.put("jobTitle", generator.generateJobTitle());
         user.put("phoneNumber", generator.generatePhoneNumber());
         user.put("employeeId", generator.generateEmployeeId());
+        // Masked by value wherever it appears (ITF-33): the engine adds it to the run's SecretValues.
+        user.put("password", generator.generatePassword());
         return user;
     }
 }

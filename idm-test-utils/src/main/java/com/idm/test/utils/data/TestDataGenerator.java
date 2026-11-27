@@ -224,32 +224,6 @@ public class TestDataGenerator {
         return startDate.format(DateTimeFormatter.ISO_LOCAL_DATE);
     }
 
-    /**
-     * Generates a random password meeting complexity requirements.
-     *
-     * @return random password
-     */
-    public String generatePassword() {
-        // Password with uppercase, lowercase, digit, and special char
-        String upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-        String lower = "abcdefghijklmnopqrstuvwxyz";
-        String digits = "0123456789";
-        String special = "!@#$%^&*";
-
-        StringBuilder password = new StringBuilder();
-        password.append(upper.charAt(RANDOM.nextInt(upper.length())));
-        password.append(lower.charAt(RANDOM.nextInt(lower.length())));
-        password.append(digits.charAt(RANDOM.nextInt(digits.length())));
-        password.append(special.charAt(RANDOM.nextInt(special.length())));
-
-        String allChars = upper + lower + digits + special;
-        for (int i = 0; i < 8; i++) {
-            password.append(allChars.charAt(RANDOM.nextInt(allChars.length())));
-        }
-
-        // Shuffle the password
-        return shuffleString(password.toString());
-    }
 
     /**
      * Generates a unique GUID/UUID.
@@ -320,20 +294,32 @@ public class TestDataGenerator {
         return list.get(RANDOM.nextInt(list.size()));
     }
 
+
+    private static final String UPPER = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+    private static final String LOWER = "abcdefghijkmnopqrstuvwxyz";
+    private static final String DIGITS = "23456789";
+    /** Symbols AD's complexity policy counts as special characters. */
+    private static final String SYMBOLS = "!#$%&*@^";
+    private static final int PASSWORD_LENGTH = 16;
+
     /**
-     * Shuffles the characters in a string.
-     *
-     * @param input the string to shuffle
-     * @return shuffled string
+     * A random password of 16 characters with at least one upper-case letter, lower-case letter,
+     * digit and symbol, so it meets Active Directory's default complexity policy (ITF-33). From
+     * {@link SecureRandom}; new on every call.
      */
-    private String shuffleString(String input) {
-        char[] chars = input.toCharArray();
-        for (int i = chars.length - 1; i > 0; i--) {
-            int j = RANDOM.nextInt(i + 1);
-            char temp = chars[i];
-            chars[i] = chars[j];
-            chars[j] = temp;
+    public String generatePassword() {
+        String all = UPPER + LOWER + DIGITS + SYMBOLS;
+        List<Character> chars = new java.util.ArrayList<>(PASSWORD_LENGTH);
+        chars.add(UPPER.charAt(RANDOM.nextInt(UPPER.length())));
+        chars.add(LOWER.charAt(RANDOM.nextInt(LOWER.length())));
+        chars.add(DIGITS.charAt(RANDOM.nextInt(DIGITS.length())));
+        chars.add(SYMBOLS.charAt(RANDOM.nextInt(SYMBOLS.length())));
+        while (chars.size() < PASSWORD_LENGTH) {
+            chars.add(all.charAt(RANDOM.nextInt(all.length())));
         }
-        return new String(chars);
+        java.util.Collections.shuffle(chars, RANDOM);
+        StringBuilder password = new StringBuilder(PASSWORD_LENGTH);
+        chars.forEach(password::append);
+        return password.toString();
     }
 }

@@ -166,7 +166,9 @@ class ValidationControllerTest {
     @Test
     @DisplayName("Errors and warnings together, sorted by line")
     void testErrorAndWarning() throws Exception {
-        String yaml = "name: x\nsteps:\n  - ldap.create:\n      dn: cn=a,o=lab\n      password: " + FAKE + "\n";
+        // passwd is unknown to ldap.create (an error) and looks secret (a warning); password: is a
+        // parameter since ITF-33.
+        String yaml = "name: x\nsteps:\n  - ldap.create:\n      dn: cn=a,o=lab\n      passwd: " + FAKE + "\n";
 
         Response response = validate("scenarios/x.yaml", yaml);
         List<JsonNode> problems = problems(response);

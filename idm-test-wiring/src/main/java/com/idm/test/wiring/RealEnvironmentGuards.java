@@ -10,6 +10,8 @@ import com.idm.test.connector.file.client.DelimitedFileConnector;
 import com.idm.test.connector.file.client.FileProblem;
 import com.idm.test.core.model.OperationResult;
 import com.idm.test.engine.steps.FileProblems;
+import com.idm.test.connector.ldap.client.DirectorySettings;
+import com.idm.test.connector.ldap.client.DirectoryType;
 import com.idm.test.connector.ldap.client.LdapDirectories;
 import com.idm.test.connector.ldap.config.LdapProperties;
 import com.idm.test.connector.rest.config.RestProperties;
@@ -168,6 +170,7 @@ public final class RealEnvironmentGuards {
     public static void requireEndpoints(Environment environment, ScenarioNeeds needs, Locale locale) {
         if (needs.ldap()) {
             requireDirectories(environment, needs.directories(), locale);
+            requireDirectoryTypes(environment, needs, locale);
         }
         if (needs.roles()) {
             requireNamed(environment, "idm.test.soap.url", "IDM_TEST_SOAP_URL", SOAP_URL_PLACEHOLDER, locale);
@@ -222,6 +225,45 @@ public final class RealEnvironmentGuards {
                 }
             } else {
                 requireNamedDirectory(name, named.get(name), locale);
+            }
+        }
+    }
+
+    /**
+     * Guard 2 for Active Directory (ITF-33), without connecting. Every directory the scenarios use
+     * has a type the run knows; one a step sends {@code password:} or {@code enabled:} to is
+     * {@code type: active-directory}; and an AD directory a step sends a password to or checks a
+     * login on has an {@code ldaps://} URL, since AD takes passwords only encrypted and a password
+     * must never cross the network in clear.
+     */
+    static void requireDirectoryTypes(Environment environment, ScenarioNeeds needs, Locale locale) {
+        Binder binder = Binder.get(environment);
+        Map<String, LdapProperties> named = binder
+                .bind("idm.test.directories", Bindable.mapOf(String.class, LdapProperties.class))
+                .orElse(Map.of());
+        LdapProperties legacy = binder.bind("idm.test.ldap", Bindable.of(LdapProperties.class)).orElse(new LdapProperties());
+        Set<String> names = directoryCandidates(named.keySet(), environment.getProperty("idm.test.ldap.url"));
+        Optional<String> defaultName =
+                LdapDirectories.resolveDefault(environment.getProperty("idm.test.default-directory"), names);
+        for (String requested : needs.directories()) {
+            String name = ScenarioNeeds.DEFAULT_DIRECTORY.equals(requested) ? defaultName.orElse(null) : requested;
+            LdapProperties directory = name == null ? null
+                    : named.containsKey(name) ? named.get(name) : LdapDirectories.DEFAULT.equals(name) ? legacy : null;
+            if (directory == null) {
+                continue; // requireDirectories already refused it
+            }
+            DirectoryType type;
+            try {
+                type = DirectoryType.parse(name, directory.getType());
+            } catch (IllegalStateException e) {
+                throw refusal(locale, Message.of("runner.guard.directoryType", name, directory.getType()));
+            }
+            if (needs.adOnlyDirectories().contains(requested) && type != DirectoryType.ACTIVE_DIRECTORY) {
+                throw refusal(locale, Message.of("runner.guard.notActiveDirectory", name, "password: / enabled:"));
+            }
+            boolean ldaps = new DirectorySettings(type, directory.getUrl(), directory.getBaseDn()).ldaps();
+            if (needs.passwordDirectories().contains(requested) && type == DirectoryType.ACTIVE_DIRECTORY && !ldaps) {
+                throw refusal(locale, Message.of("runner.guard.adNeedsLdaps", name));
             }
         }
     }

@@ -270,4 +270,36 @@ class ScenarioNeedsTest {
                       command: ${dynamic}
                 """)))).containsExactly(ScenarioNeeds.EXEC);
     }
+
+    @Test
+    @DisplayName("password: and login: mark a directory as receiving passwords; password: and enabled: as AD-only (ITF-33)")
+    void testAccountParameters() {
+        ScenarioNeeds needs = needs("""
+                name: ad
+                steps:
+                  - ldap.create:
+                      directory: ad
+                      dn: cn=x
+                      password: abcd-1234
+                  - ldap.verify:
+                      directory: edir
+                      dn: cn=x
+                      login: { password: abcd-1234 }
+                  - ldap.update:
+                      dn: cn=x
+                      enabled: false
+                  - ldap.update:
+                      directory: "${dir}"
+                      dn: cn=x
+                      enabled: true
+                  - ldap.verify:
+                      directory: plain
+                      dn: cn=x
+                      expect: { sn: X }
+                """);
+
+        assertThat(needs.passwordDirectories()).containsExactly("ad", "edir");
+        assertThat(needs.adOnlyDirectories()).containsExactly(ScenarioNeeds.DEFAULT_DIRECTORY, "ad");
+        assertThat(needs.directories()).contains("plain");
+    }
 }

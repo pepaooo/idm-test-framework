@@ -145,8 +145,17 @@ public final class CommandsCommand {
                 String.valueOf(written.privateKeyPassphrase())), locale));
     }
 
+    /** A profile's commands and hosts, as a run binds them. */
+    public record Bound(Map<String, RegisteredCommand> commands, Map<String, RegisteredHost> hosts) {
+    }
+
     /** The profile's commands as a run binds them: the same settings, secrets and Spring configuration. */
     public static Map<String, RegisteredCommand> load(Workspace workspace, String profile) {
+        return loadAll(workspace, profile).commands();
+    }
+
+    /** The profile's commands and declared hosts as a run binds them. */
+    public static Bound loadAll(Workspace workspace, String profile) {
         Map<String, String> secrets = SecretsEnv.read(workspace.secretsFile());
         List<String> args = new ArrayList<>(List.of(RunnerSettings.commandLineArgs(profile, null)));
         args.add("--spring.main.lazy-initialization=true");
@@ -168,7 +177,11 @@ public final class CommandsCommand {
             for (String name : connector.commandNames()) {
                 commands.put(name, connector.command(name).orElseThrow());
             }
-            return commands;
+            Map<String, RegisteredHost> hosts = new LinkedHashMap<>();
+            for (String name : connector.hostNames()) {
+                hosts.put(name, connector.host(name).orElseThrow());
+            }
+            return new Bound(commands, hosts);
         }
     }
 

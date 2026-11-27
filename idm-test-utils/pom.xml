@@ -46,6 +46,16 @@
             <artifactId>unboundid-ldapsdk</artifactId>
         </dependency>
 
+        <!-- Apache MINA SSHD - powers the embedded test SSH server (registered commands on a host) -->
+        <dependency>
+            <groupId>org.apache.sshd</groupId>
+            <artifactId>sshd-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>net.i2p.crypto</groupId>
+            <artifactId>eddsa</artifactId>
+        </dependency>
+
         <!-- Testing -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

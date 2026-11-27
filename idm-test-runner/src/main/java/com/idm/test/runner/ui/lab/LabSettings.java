@@ -14,6 +14,9 @@ import com.idm.test.runner.SecretsEnv;
 import com.idm.test.runner.UsageException;
 import com.idm.test.runner.Workspace;
 import com.idm.test.runner.commands.WorkspaceCommands;
+import com.idm.test.connector.exec.client.HostDefinition;
+import com.idm.test.connector.exec.client.RegisteredHost;
+import com.idm.test.connector.exec.remote.HostKey;
 import com.idm.test.runner.ui.WorkspaceFiles;
 import com.idm.test.runner.ui.api.ApiError;
 import com.idm.test.wiring.DirectoryScenarioSource;
@@ -98,7 +101,7 @@ public final class LabSettings {
     // --- systems and fields ---------------------------------------------------------------------
 
     public enum Kind {
-        LDAP, DATABASE, REST, SOAP, FOLDER;
+        LDAP, DATABASE, REST, SOAP, FOLDER, HOST;
 
         public String json() {
             return name().toLowerCase(Locale.ROOT);
@@ -152,6 +155,17 @@ public final class LabSettings {
             new FieldSpec("temp-suffix", "runner.ui.lab.field.tempSuffix", false, false),
             new FieldSpec("clock-skew", "runner.ui.lab.field.clockSkew", false, false));
 
+    /** A host registered commands run on over SSH ({@code idm.test.hosts.<name>}, ADR 0009). */
+    private static final List<FieldSpec> HOST_FIELDS = List.of(
+            new FieldSpec("label", "runner.ui.lab.field.label", false, false),
+            new FieldSpec("address", "runner.ui.lab.field.address", false, false),
+            new FieldSpec("port", "runner.ui.lab.field.port", false, false),
+            new FieldSpec("user", "runner.ui.lab.field.user", false, false),
+            new FieldSpec("host-key", "runner.ui.lab.field.hostKey", false, false),
+            new FieldSpec("password", "runner.ui.lab.field.password", true, false),
+            new FieldSpec("private-key-file", "runner.ui.lab.field.privateKeyFile", false, false),
+            new FieldSpec("private-key-passphrase", "runner.ui.lab.field.privateKeyPassphrase", true, false));
+
     /**
      * A lab system by id: {@code ldap} (the {@code idm.test.ldap} block), {@code directory:<name>},
      * {@code database:<name>}, {@code rest:<name>}, {@code folder:<name>} or {@code soap}. Names are letters, digits, {@code -}
@@ -180,6 +194,7 @@ public final class LabSettings {
                 case "database" -> new SystemRef(id, Kind.DATABASE, name);
                 case "rest" -> new SystemRef(id, Kind.REST, name);
                 case "folder" -> new SystemRef(id, Kind.FOLDER, name);
+                case "host" -> new SystemRef(id, Kind.HOST, name);
                 default -> throw new IllegalArgumentException("not a system id: " + id);
             };
         }
@@ -192,6 +207,7 @@ public final class LabSettings {
                 case REST -> "idm.test.rest." + name;
                 case SOAP -> "idm.test.soap";
                 case FOLDER -> "idm.test.files." + name;
+                case HOST -> "idm.test.hosts." + name;
             };
         }
 
@@ -202,6 +218,7 @@ public final class LabSettings {
                 case REST -> REST_FIELDS;
                 case SOAP -> SOAP_FIELDS;
                 case FOLDER -> FOLDER_FIELDS;
+                case HOST -> HOST_FIELDS;
             };
         }
 
@@ -232,6 +249,7 @@ public final class LabSettings {
                 case REST -> Message.of("runner.ui.lab.name.rest", name);
                 case SOAP -> Message.of("runner.ui.lab.name.soap");
                 case FOLDER -> Message.of("runner.ui.lab.name.folder", name);
+                case HOST -> Message.of("runner.ui.lab.name.host", name);
             };
         }
 
@@ -242,6 +260,7 @@ public final class LabSettings {
                 case REST -> 3;
                 case SOAP -> 4;
                 case FOLDER -> 5;
+                case HOST -> 6;
             };
         }
     }
@@ -256,7 +275,20 @@ public final class LabSettings {
     }
 
     public record SystemView(String id, String kind, String name, List<String> usedByScenarios, List<Field> fields,
-                             String status, ConnectionTester.Result lastTest, Deletion deletion, CommandView command) {
+                             String status, ConnectionTester.Result lastTest, Deletion deletion, CommandView command,
+                             HostView host) {
+    }
+
+    /**
+     * A host ({@code host:<name>}, ADR 0009) as approval shows it: the settings as written, the key by type
+     * and fingerprint, the credential by its reference; {@code approval} is this machine's approval of it
+     * ({@code approved}, {@code changed}, {@code not-approved}), {@code hash} what Approve approves, and
+     * {@code commandsNeedingApproval} how many of the {@code commands} that use it are not approved as they
+     * are now. Null fields when the settings do not bind.
+     */
+    public record HostView(String approval, String hash, String address, Integer port, String user, String keyType,
+                           String fingerprint, String credential, List<String> commands, int commandsNeedingApproval,
+                           String problem) {
     }
 
     /**
@@ -268,7 +300,7 @@ public final class LabSettings {
      */
     public record CommandView(String executable, List<String> args, Map<String, String> params, List<String> env,
                               String workingDir, Long timeoutSeconds, Long maxOutputBytes, List<Integer> exitCodes,
-                              String encoding, String approval, String hash) {
+                              String encoding, String approval, String hash, String host) {
     }
 
     /**
@@ -412,6 +444,118 @@ public final class LabSettings {
 
     /** The id prefix of a registered command's system. */
     public static final String COMMAND_PREFIX = "command:";
+    /** The id prefix of a host's system. */
+    public static final String HOST_PREFIX = "host:";
+
+    // --- hosts (ADR 0009) ------------------------------------------------------------------------
+
+    /** The commands whose settings name {@code host}, sorted. */
+    private static Set<String> hostUsers(Snapshot snapshot, String host) {
+        Set<String> users = new TreeSet<>();
+        Map<String, String> all = new LinkedHashMap<>(snapshot.sharedFlat());
+        all.putAll(snapshot.profileFlat());
+        all.forEach((key, value) -> {
+            String[] parts = ProfileYamlEditor.uniform(key).split("\\.");
+            if (parts.length == 5 && parts[0].equals("idm") && parts[1].equals("test") && parts[2].equals("commands")
+                    && parts[4].equals("host") && host.equals(value)) {
+                users.add(key.split("\\.")[3]);
+            }
+        });
+        return users;
+    }
+
+    /** The host as approval shows it, or null when the settings do not bind. */
+    private HostView hostView(Snapshot snapshot, String name, SecretMask mask) {
+        WorkspaceCommands.Loaded loaded = commands.load(snapshot.workspace().root(), snapshot.profile());
+        RegisteredHost host = loaded.hosts().get(name);
+        if (host == null) {
+            return null;
+        }
+        HostDefinition written = host.asWritten();
+        String keyType = null;
+        String fingerprint = null;
+        try {
+            HostKey key = HostKey.parse(written.hostKey());
+            keyType = key.type();
+            fingerprint = key.fingerprint();
+        } catch (RuntimeException e) {
+            // shown through the problem
+        }
+        String credential = written.password() != null ? "password " + written.password()
+                : written.privateKeyFile() == null ? null : "private key " + written.privateKeyFile()
+                + (written.privateKeyPassphrase() == null ? "" : " (passphrase " + written.privateKeyPassphrase() + ")");
+        List<String> users = new ArrayList<>();
+        int needing = 0;
+        Path root = snapshot.workspace().root();
+        for (Map.Entry<String, RegisteredCommand> entry : new TreeMap<>(loaded.commands()).entrySet()) {
+            if (entry.getValue().host() != null && entry.getValue().host().name().equals(name)) {
+                users.add(entry.getKey());
+                if (commands.approval(root, snapshot.profile(), entry.getKey(), entry.getValue())
+                        != WorkspaceCommands.Approval.APPROVED) {
+                    needing++;
+                }
+            }
+        }
+        String problem = host.problem().map(p -> mask.apply(p.english())).orElse(null);
+        return new HostView(commands.hostApproval(root, snapshot.profile(), host).json(), host.hash(),
+                mask.apply(written.address()), written.port(), mask.apply(written.user()), keyType, fingerprint,
+                mask.apply(credential), List.copyOf(users), needing, problem);
+    }
+
+    /**
+     * Approves on this machine host {@code name} as the panel showed it ({@code hash}): refused (409) when
+     * its settings changed since, so what is approved is always what the person saw.
+     */
+    public void approveHost(Path root, String profile, String name, String hash) {
+        WorkspaceCommands.Loaded loaded = commands.load(root, profile);
+        RegisteredHost host = name == null ? null : loaded.hosts().get(name);
+        if (host == null) {
+            throw ApiError.badRequest("runner.ui.lab.host.unknown", String.valueOf(name), profile);
+        }
+        if (hash == null || !hash.equals(host.hash())) {
+            throw new ApiError(HttpStatus.CONFLICT, Message.of("runner.ui.lab.host.changed", name));
+        }
+        commands.approveHost(root, profile, name, hash);
+    }
+
+    /**
+     * Test connection of a host: only as saved, and only once this machine approved it as it is now, so a
+     * pushed change cannot collect the person's password with one click (ADR 0009).
+     */
+    private ConnectionTester.Result testHost(Path root, String profile, SystemRef ref, Map<String, String> values,
+                                             Map<String, String> secrets, Locale locale, ConnectionTester tester) {
+        if ((values != null && !values.isEmpty()) || (secrets != null && !secrets.isEmpty())) {
+            throw ApiError.badRequest("runner.ui.lab.host.saveFirst", ref.name());
+        }
+        Snapshot snapshot = snapshot(root, profile);
+        WorkspaceCommands.Loaded loaded = commands.load(root, profile);
+        RegisteredHost host = loaded.hosts().get(ref.name());
+        SecretMask mask = mask(snapshot, List.of());
+        if (host == null) {
+            return new ConnectionTester.Result(false, Messages.render(Message.of("runner.ui.lab.host.unbound",
+                    ref.name()), locale), 0);
+        }
+        if (commands.hostApproval(root, profile, host) != WorkspaceCommands.Approval.APPROVED) {
+            return new ConnectionTester.Result(false, Messages.render(Message.of("runner.ui.lab.host.notApproved",
+                    ref.name()), locale), 0);
+        }
+        List<String> secretValues = new ArrayList<>();
+        if (host.resolved().password() != null) {
+            secretValues.add(host.resolved().password());
+        }
+        if (host.resolved().privateKeyPassphrase() != null) {
+            secretValues.add(host.resolved().privateKeyPassphrase());
+        }
+        ConnectionTester.Result result = tester.testHost(host, locale, mask(snapshot, secretValues));
+        if (results.size() >= MAX_RESULTS) {
+            results.clear();
+        }
+        Map<String, Resolved> resolved = resolveAll(snapshot, ref);
+        Map<String, String> effective = new LinkedHashMap<>();
+        resolved.forEach((key, r) -> effective.put(key, r.value()));
+        results.put(fingerprint(root, ref, effective), result);
+        return result;
+    }
 
     /**
      * The registered commands, after the other systems, by name: those the settings define and those a
@@ -426,7 +570,7 @@ public final class LabSettings {
                 || environment.keySet().stream().anyMatch(key -> key.startsWith("IDM_TEST_COMMANDS_"));
         WorkspaceCommands.Loaded loaded = defined
                 ? commands.load(snapshot.workspace().root(), snapshot.profile())
-                : new WorkspaceCommands.Loaded(Map.of(), null);
+                : new WorkspaceCommands.Loaded(Map.of(), Map.of(), null);
         Set<String> names = new TreeSet<>(loaded.commands().keySet());
         users.keySet().stream().filter(id -> id.startsWith(COMMAND_PREFIX))
                 .map(id -> id.substring(COMMAND_PREFIX.length())).forEach(names::add);
@@ -440,7 +584,7 @@ public final class LabSettings {
                 if (loaded.error() != null) {
                     continue;
                 }
-                view = new CommandView(null, null, null, null, null, null, null, null, null, "not-registered", null);
+                view = new CommandView(null, null, null, null, null, null, null, null, null, "not-registered", null, null);
             } else {
                 CommandDefinition written = command.asWritten();
                 Map<String, String> params = new LinkedHashMap<>();
@@ -450,11 +594,11 @@ public final class LabSettings {
                         List.copyOf(new TreeSet<>(written.env().keySet())), mask.apply(written.workingDir()),
                         written.timeout().toSeconds(), written.maxOutput(), written.exitCodes(), written.encoding(),
                         commands.approval(snapshot.workspace().root(), snapshot.profile(), name, command).json(),
-                        command.hash());
+                        command.hash(), written.host());
             }
             String status = "approved".equals(view.approval()) ? "ready" : "missing";
             views.add(new SystemView(id, "command", Messages.render(Message.of("runner.ui.lab.name.command", name), locale),
-                    usedBy, List.of(), status, null, new Deletion(false, "command", List.of()), view));
+                    usedBy, List.of(), status, null, new Deletion(false, "command", List.of()), view, null));
         }
         return views;
     }
@@ -500,8 +644,12 @@ public final class LabSettings {
         ConnectionTester.Result last = results.get(fingerprint(snapshot.workspace().root(), ref, effective));
         String status = missing ? "missing" : last != null && last.ok() ? "ready" : "untested";
         String display = blank(effective.get("label")) ? Messages.render(ref.displayName(), locale) : mask.apply(effective.get("label"));
+        HostView host = ref.kind() == Kind.HOST ? hostView(snapshot, ref.name(), mask) : null;
+        if (host != null && !"approved".equals(host.approval()) && !"missing".equals(status)) {
+            status = "untested";
+        }
         return new SystemView(ref.id(), ref.kind().json(), display, usedBy, fields,
-                status, last, deletion(snapshot, ref, defaultChoice, usage), null);
+                status, last, deletion(snapshot, ref, defaultChoice, usage), null, host);
     }
 
     private Deletion deletion(Snapshot snapshot, SystemRef ref, DefaultChoice defaultChoice, Usage usage) {
@@ -531,7 +679,8 @@ public final class LabSettings {
         if (configuredDefault) {
             return new Deletion(false, "default-directory", List.of());
         }
-        Set<String> referenced = usage.users().getOrDefault(ref.id(), Set.of());
+        Set<String> referenced = ref.kind() == Kind.HOST ? hostUsers(snapshot, ref.name())
+                : usage.users().getOrDefault(ref.id(), Set.of());
         if (!referenced.isEmpty()) return new Deletion(false, "referenced", List.copyOf(referenced));
         // never proof that it is unused: a scenario that does not load, or a step whose connection only the run knows
         String kind = switch (ref.kind()) {
@@ -539,7 +688,7 @@ public final class LabSettings {
             case DATABASE -> ScenarioNeeds.DB;
             case REST -> ScenarioNeeds.REST;
             case FOLDER -> ScenarioNeeds.FILE;
-            case SOAP -> null;
+            case SOAP, HOST -> null;
         };
         Set<String> uncertain = new TreeSet<>(usage.unreadable());
         usage.unresolved().forEach((scenario, kinds) -> {
@@ -615,6 +764,7 @@ public final class LabSettings {
                 }
             }
             case FOLDER -> required.add("path");
+            case HOST -> required.addAll(List.of("address", "user", "host-key"));
             case SOAP -> {
                 if (soapUse[0] || !soapUse[1]) {
                     required.add("url");
@@ -790,6 +940,11 @@ public final class LabSettings {
                 case "files" -> {
                     if (parts.length >= 5) {
                         ids.add("folder:" + parts[3]);
+                    }
+                }
+                case "hosts" -> {
+                    if (parts.length >= 5) {
+                        ids.add(HOST_PREFIX + parts[3]);
                     }
                 }
                 default -> {
@@ -1208,6 +1363,9 @@ public final class LabSettings {
     public ConnectionTester.Result test(Path root, String profile, String systemId, Map<String, String> values,
                                         Map<String, String> secrets, Locale locale, ConnectionTester tester) {
         SystemRef ref = system(systemId);
+        if (ref.kind() == Kind.HOST) {
+            return testHost(root, profile, ref, values, secrets, locale, tester);
+        }
         Snapshot snapshot = snapshot(root, profile);
         Map<String, String> plain = values == null ? Map.of() : values;
         Map<String, String> secret = secrets == null ? Map.of() : secrets;

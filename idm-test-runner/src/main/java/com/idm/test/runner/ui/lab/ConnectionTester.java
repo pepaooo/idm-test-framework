@@ -1,5 +1,8 @@
 package com.idm.test.runner.ui.lab;
 
+import com.idm.test.connector.exec.client.RegisteredHost;
+import com.idm.test.connector.exec.remote.RemoteRunner;
+import com.idm.test.engine.steps.CommandProblems;
 import com.idm.test.connector.database.config.DatabaseProperties;
 import com.idm.test.connector.file.client.DelimitedFileConnector;
 import com.idm.test.connector.file.client.FileProblem;
@@ -49,7 +52,9 @@ import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -95,6 +100,8 @@ public final class ConnectionTester implements AutoCloseable {
     private final int parallel;
     private final int abandonedLimit;
     private final ThreadPoolExecutor executor;
+    /** For hosts: lives as long as the workbench, so each test runs the quoting check again. */
+    private final RemoteRunner remote = new RemoteRunner();
     /** Tests running and waited for. */
     private final AtomicInteger running = new AtomicInteger();
     /** Tests no longer waited for whose thread has not come back yet. */
@@ -228,6 +235,34 @@ public final class ConnectionTester implements AutoCloseable {
     @Override
     public void close() {
         executor.shutdownNow();
+        remote.close();
+    }
+
+    /**
+     * Tests a host (ADR 0009) as approved: connect, check the pinned key, log in, run the quoting check, and
+     * no command. Reports each step that passed, then the problem; a key mismatch gives both fingerprints.
+     * The caller has checked the host's approval on this machine.
+     */
+    public Result testHost(RegisteredHost host, Locale locale, SecretMask mask) {
+        long start = System.nanoTime();
+        if (host.problem().isPresent()) {
+            return new Result(false, mask.apply(Messages.render(CommandProblems.of(host.problem().get()), locale)),
+                    millis(start));
+        }
+        RemoteRunner.Probe probe = remote.test(host);
+        List<String> parts = new ArrayList<>();
+        for (String step : probe.steps()) {
+            parts.add(Messages.render(Message.of(switch (step) {
+                case "connected" -> "runner.ui.lab.host.step.connected";
+                case "hostKey" -> "runner.ui.lab.host.step.hostKey";
+                case "authenticated" -> "runner.ui.lab.host.step.authenticated";
+                default -> "runner.ui.lab.host.step.shell";
+            }), locale));
+        }
+        if (!probe.ok()) {
+            parts.add(Messages.render(CommandProblems.of(probe.problem()), locale));
+        }
+        return new Result(probe.ok(), mask.apply(String.join(" · ", parts)), millis(start));
     }
 
     private Result result(Outcome outcome, Locale locale, SecretMask mask, long start) {
@@ -269,8 +304,8 @@ public final class ConnectionTester implements AutoCloseable {
                 SoapProperties soap = binder.bind("idm.test.soap", SoapProperties.class).orElseGet(SoapProperties::new);
                 RealEnvironmentGuards.requireCredentials(Set.of(), true, new RestProperties(), soap, environment, locale);
             }
-            case FOLDER -> {
-                // the probe checks the folder itself; nothing here to compare with application.yml
+            case FOLDER, HOST -> {
+                // the probe checks the folder itself; a host is tested through testHost
             }
         }
     }
@@ -289,6 +324,7 @@ public final class ConnectionTester implements AutoCloseable {
                     : http(properties.get(prefix + "base-url"), properties.get(prefix + "username"),
                     properties.get(prefix + "password"), false);
             case FOLDER -> folder(system.name(), properties);
+            case HOST -> Outcome.failed("runner.ui.lab.host.saveFirst", system.name());
             case SOAP -> {
                 String url = properties.get(prefix + "url");
                 if (blank(url)) {
@@ -603,7 +639,7 @@ public final class ConnectionTester implements AutoCloseable {
             case REST -> where(properties.get(prefix + "base-url"));
             case SOAP -> where(firstNonBlank(properties.get(prefix + "url"), properties.get(prefix + "resource-url")));
             // the folder's settings name: a path is not shown
-            case FOLDER -> system.name();
+            case FOLDER, HOST -> system.name();
         };
     }
 

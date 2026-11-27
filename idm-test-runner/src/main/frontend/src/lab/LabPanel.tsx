@@ -255,6 +255,7 @@ export function LabPanel({ view, error, profile, readOnly, selected, onSelect, o
               key={system.id}
               system={system}
               existingIds={systems.map((s) => s.id)}
+              templates={view.templates}
               profile={profile}
               readOnly={readOnly}
               hidden={current !== system.id}
@@ -272,6 +273,7 @@ export function LabPanel({ view, error, profile, readOnly, selected, onSelect, o
               key={`add-${addKey}`}
               system={null}
               existingIds={systems.map((s) => s.id)}
+              templates={view.templates}
               profile={profile}
               readOnly={readOnly}
               hidden={!adding}

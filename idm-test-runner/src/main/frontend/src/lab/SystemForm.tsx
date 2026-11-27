@@ -4,13 +4,15 @@ import { Badge } from '../components/Badge';
 import { t } from '../i18n';
 import { DeleteConnectionDialog } from './DeleteConnectionDialog';
 import { FOLDER_ACCESS, newSystemId, OAUTH_KEYS, SYSTEM_NAME, templateFields } from './fieldTemplates';
-import type { LabField, LabSystem, LabView, TestResult } from './types';
+import type { LabField, LabKind, LabSystem, LabView, TestResult } from './types';
 
 interface Props {
   /** The system shown; null for "+ add" (a new one, its kind and name chosen here). */
   system: LabSystem | null;
   /** The ids already in the panel (a new system cannot take one). */
   existingIds: readonly string[];
+  /** The form of a new system of each kind, as the server sent it (LabView.templates). */
+  templates: LabView['templates'];
   profile: string;
   readOnly: boolean;
   hidden: boolean;
@@ -26,8 +28,6 @@ interface Props {
 }
 
 const DOTS = '••••••••';
-/** The kinds the lab panel edits: a registered command is read-only (CommandPanel). */
-type Kind = Exclude<LabSystem['kind'], 'command'>;
 
 /** A secret the server has: it shows as dots and can only be replaced ("Change"). */
 function hasSavedSecret(field: LabField) {
@@ -40,9 +40,9 @@ function hasSavedSecret(field: LabField) {
  * when Save or Test connection sends it and is emptied as soon as that finishes, whatever the answer
  * — so a typed secret never outlives the request that needs it, and is never in the DOM's markup.
  */
-export function SystemForm({ system, existingIds, profile, readOnly, hidden, label: panelLabel, panelId, onSaved, onDeleted, onTested, onDirty }: Props) {
+export function SystemForm({ system, existingIds, templates, profile, readOnly, hidden, label: panelLabel, panelId, onSaved, onDeleted, onTested, onDirty }: Props) {
   const uid = useId();
-  const [kind, setKind] = useState<Kind>(() => (existingIds.includes('ldap') ? 'database' : 'ldap'));
+  const [kind, setKind] = useState<LabKind>(() => (existingIds.includes('ldap') ? 'database' : 'ldap'));
   const [name, setName] = useState('');
   const [edits, setEdits] = useState<Record<string, string>>({});
   /** Saved secrets being replaced (their empty input is shown). */
@@ -82,7 +82,7 @@ export function SystemForm({ system, existingIds, profile, readOnly, hidden, lab
   const focusNext = useRef<string | null>(null);
 
   const adding = system === null;
-  const fields = system ? system.fields : templateFields(kind, (key) => edits[key] ?? '');
+  const fields = system ? system.fields : templateFields(templates[kind], kind, (key) => edits[key] ?? '');
   const original = (field: LabField) => (field.secret ? '' : (field.value ?? ''));
   const current = (field: LabField) => edits[field.key] ?? original(field);
   // busy: nothing typed while a save or test is out (it would be emptied when that finishes)
@@ -228,7 +228,7 @@ export function SystemForm({ system, existingIds, profile, readOnly, hidden, lab
           <label htmlFor={`${uid}-kind`}>{t('ui.lab.add.kind')}</label>
           <select id={`${uid}-kind`} value={kind} disabled={readOnly} onChange={(event) => {
               // a new kind is a new form: nothing typed for the old one carries over
-              setKind(event.target.value as Kind);
+              setKind(event.target.value as LabKind);
               setEdits({});
               setChanging(new Set());
               setTyped(new Set());

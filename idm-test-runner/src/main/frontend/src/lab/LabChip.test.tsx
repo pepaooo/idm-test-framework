@@ -6,8 +6,8 @@ import { useWorkbench } from '../workbench/context';
 import { setLanguage } from '../i18n';
 import { emitServerEvent } from '../test/browserFakes';
 import { WORKSPACE, workbenchServer } from '../test/workbenchServer';
-import { defaultDirectoryNeeded, directory, hrDatabase, labRoutes, namedDirectory, rest } from '../test/labServer';
-import type { LabState, LabView } from './types';
+import { defaultDirectoryNeeded, directory, hrDatabase, labRoutes, namedDirectory, rest, type LabViewInput } from '../test/labServer';
+import type { LabState } from './types';
 
 vi.mock('../workbench/monaco/CodeEditor', async () => ({ default: (await import('../test/fakeCodeEditor')).FakeCodeEditor }));
 vi.mock('../workbench/monaco/DiffView', async () => ({ default: (await import('../test/fakeCodeEditor')).FakeDiffView }));
@@ -18,7 +18,7 @@ function LabProbe() {
   return <output data-testid="lab-state">{JSON.stringify(state)}</output>;
 }
 
-function start(views: Record<string, LabView | (() => LabView)>) {
+function start(views: Record<string, LabViewInput | (() => LabViewInput)>) {
   const server = workbenchServer({ files: { 'scenarios/a.yaml': 'name: A\n' }, routes: labRoutes({ views }) });
   render(<Workbench workspace={WORKSPACE} lockWait={10} runPanel={<LabProbe />} />);
   return server;

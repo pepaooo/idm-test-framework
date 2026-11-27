@@ -4,9 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { Workbench } from '../workbench/Workbench';
 import { setLanguage } from '../i18n';
 import { WORKSPACE, workbenchServer } from '../test/workbenchServer';
-import { directory, javaCommand, labRoutes, type LabRoutesOptions } from '../test/labServer';
+import { directory, javaCommand, labRoutes, type LabRoutesOptions, type LabViewInput } from '../test/labServer';
 import { commandsByScenario, commandsFor, deriveLabState, missingFor } from './labState';
-import type { LabView } from './types';
 
 vi.mock('../workbench/monaco/CodeEditor', async () => ({ default: (await import('../test/fakeCodeEditor')).FakeCodeEditor }));
 vi.mock('../workbench/monaco/DiffView', async () => ({ default: (await import('../test/fakeCodeEditor')).FakeDiffView }));
@@ -36,7 +35,7 @@ afterEach(() => {
 
 describe('Registered commands in the lab', () => {
   it('a command not approved here blocks the run that uses it, and only that run', () => {
-    const view: LabView = { systems: [directory('ready'), javaCommand('not-approved')] };
+    const view: LabViewInput = { systems: [directory('ready'), javaCommand('not-approved')] };
     expect(deriveLabState(view, null)).toMatchObject({
       state: 'missing',
       missingSystemId: 'command:java-version',
@@ -54,7 +53,7 @@ describe('Registered commands in the lab', () => {
   });
 
   it('names the commands a run starts, and the scenarios that run them', () => {
-    const view: LabView = { systems: [directory('ready'), javaCommand('approved', ['java.yaml', 'b.yaml'])] };
+    const view: LabViewInput = { systems: [directory('ready'), javaCommand('approved', ['java.yaml', 'b.yaml'])] };
     expect(commandsFor(view, null)).toEqual(['java-version']);
     expect(commandsFor(view, ['java.yaml'])).toEqual(['java-version']);
     expect(commandsFor(view, ['plain.yaml'])).toEqual([]);

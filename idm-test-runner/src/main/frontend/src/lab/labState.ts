@@ -1,11 +1,14 @@
 import { t } from '../i18n';
 import type { LabField, LabState, LabSystem, LabView } from './types';
 
+/** What readiness reads from the lab view: its systems and the default-directory choice, not the templates. */
+type LabReadiness = Pick<LabView, 'systems' | 'defaultDirectory'>;
+
 /** The lab panel's tab for the default directory (no system has this id: system ids hold a kind). */
 export const DEFAULT_DIRECTORY_TAB = 'default-directory';
 
 /** The systems the chip counts: those a scenario uses (all of them when no scenario uses any). */
-export function countedSystems(view: LabView): LabSystem[] {
+export function countedSystems(view: LabReadiness): LabSystem[] {
   const used = view.systems.filter((system) => system.usedByScenarios.length > 0);
   return used.length > 0 ? used : view.systems;
 }
@@ -28,7 +31,7 @@ function inSentence(label: string): string {
  * is `untested`: nothing is known to be missing, so Run is not blocked and the run itself reports
  * what is wrong.
  */
-export function deriveLabState(view: LabView | null, error: string | null, hasProfile = true): LabState {
+export function deriveLabState(view: LabReadiness | null, error: string | null, hasProfile = true): LabState {
   if (!hasProfile) {
     return { state: 'untested', message: t('ui.lab.chip.noProfile') };
   }
@@ -61,7 +64,7 @@ function defaultDirectoryState(): LabState {
  * refuses every run up front, as `idmtest run` does; a missing one only the runs with a scenario
  * that has steps without `directory:`.
  */
-function defaultDirectoryBlocks(view: LabView, scenarios: readonly string[] | null): boolean {
+function defaultDirectoryBlocks(view: LabReadiness, scenarios: readonly string[] | null): boolean {
   const block = view.defaultDirectory;
   if (!block) {
     return false;
@@ -76,7 +79,7 @@ function defaultDirectoryBlocks(view: LabView, scenarios: readonly string[] | nu
  * null. A system no selected scenario uses does not block. When no
  * scenario is known to use any system, every system counts, as for the chip.
  */
-export function missingFor(view: LabView | null, scenarios: readonly string[] | null): LabState | null {
+export function missingFor(view: LabReadiness | null, scenarios: readonly string[] | null): LabState | null {
   if (!view) {
     return null;
   }
@@ -97,7 +100,7 @@ export function missingFor(view: LabView | null, scenarios: readonly string[] | 
  * The registered commands a run of `scenarios` (null: all) starts on this machine, by name, sorted:
  * those whose command system a selected scenario uses.
  */
-export function commandsFor(view: LabView | null, scenarios: readonly string[] | null): string[] {
+export function commandsFor(view: LabReadiness | null, scenarios: readonly string[] | null): string[] {
   return (view?.systems ?? [])
     .filter((system) => system.kind === 'command' && system.usedByScenarios.length > 0)
     .filter((system) => scenarios === null || system.usedByScenarios.some((name) => scenarios.includes(name)))
@@ -106,7 +109,7 @@ export function commandsFor(view: LabView | null, scenarios: readonly string[] |
 }
 
 /** The commands each scenario runs (names as under scenarios/), for the tree's marker. */
-export function commandsByScenario(view: LabView | null): Map<string, string[]> {
+export function commandsByScenario(view: LabReadiness | null): Map<string, string[]> {
   const byScenario = new Map<string, string[]>();
   for (const system of view?.systems ?? []) {
     if (system.kind !== 'command') continue;
@@ -117,7 +120,7 @@ export function commandsByScenario(view: LabView | null): Map<string, string[]> 
   return byScenario;
 }
 
-function fromView(view: LabView): LabState {
+function fromView(view: LabReadiness): LabState {
   if (view.defaultDirectory) {
     return defaultDirectoryState();
   }

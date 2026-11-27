@@ -2,7 +2,7 @@ import { emitNamedEvent, eventStreams } from './browserFakes';
 import type { Answer } from './fakeServer';
 import { labRoutes, directory } from './labServer';
 import { treeOf, WORKSPACE, workbenchServer } from './workbenchServer';
-import type { LabView } from '../lab/types';
+import type { LabViewInput } from './labServer';
 import type { HistoryEntry, ScenarioResult, StepResult } from '../run/types';
 import type { TreeNode } from '../workbench/types';
 
@@ -23,7 +23,7 @@ export interface RunServerOptions {
   files?: Record<string, string>;
   results?: Record<string, TreeNode['lastResult']>;
   history?: HistoryEntry[];
-  lab?: LabView;
+  lab?: LabViewInput;
   routes?: Record<string, Answer | ((request: { url: string; body: unknown }) => Answer | Promise<Answer>)>;
 }
 

@@ -1,5 +1,5 @@
 import type { Answer } from './fakeServer';
-import type { CommandInfo, DefaultDirectory, LabField, LabSystem, LabView, TestResult } from '../lab/types';
+import type { CommandInfo, DefaultDirectory, LabField, LabKind, LabSystem, LabView, TestResult } from '../lab/types';
 
 /** Lab fixtures and the `/api/lab` routes of a fake server (secret values never in a view, as on the server). */
 
@@ -132,9 +132,78 @@ export function javaCommand(approval: CommandInfo['approval'] = 'not-approved', 
   };
 }
 
+/** A template field as the server sends it (LabSettings.templates): no value, not set. */
+function templateField(key: string, label: string, secret: boolean, required: boolean): LabField {
+  return { key, label, value: null, secret, required, state: 'not set' };
+}
+
+/**
+ * The "+ add" templates as `GET /api/lab` sends them, with the server's English labels. Test data
+ * only: the real lists live in LabSettings (its FieldSpec lists), which serves them.
+ */
+export const TEMPLATES: Record<LabKind, LabField[]> = {
+  ldap: [
+    templateField('label', 'Label', false, false),
+    templateField('url', 'URL', false, true),
+    templateField('base-dn', 'Base DN', false, false),
+    templateField('user-dn', 'Bind DN', false, false),
+    templateField('password', 'Password', true, false),
+  ],
+  database: [
+    templateField('label', 'Label', false, false),
+    templateField('jdbc-url', 'JDBC URL', false, true),
+    templateField('username', 'Username', false, false),
+    templateField('password', 'Password', true, false),
+    templateField('driver-class-name', 'Driver class', false, false),
+  ],
+  rest: [
+    templateField('label', 'Label', false, false),
+    templateField('base-url', 'Base URL', false, true),
+    templateField('username', 'Username', false, false),
+    templateField('password', 'Password', true, false),
+    templateField('use-oauth', 'Use OAuth', false, false),
+    templateField('oauth-client-name', 'OAuth client', false, false),
+    templateField('client-id', 'Client ID', false, false),
+    templateField('client-secret', 'Client secret', true, false),
+    templateField('token-uri', 'Token URL', false, false),
+    templateField('scope', 'Scope', false, false),
+  ],
+  soap: [
+    templateField('label', 'Label', false, false),
+    templateField('url', 'Role service URL', false, true),
+    templateField('resource-url', 'Resource service URL', false, false),
+    templateField('username', 'Username', false, false),
+    templateField('password', 'Password', true, false),
+  ],
+  folder: [
+    templateField('label', 'Label', false, false),
+    templateField('path', 'Path', false, true),
+    templateField('access', 'Access (read, write or read-write)', false, false),
+    templateField('delimiter', 'Delimiter', false, false),
+    templateField('quote', 'Quote character', false, false),
+    templateField('encoding', 'Encoding', false, false),
+    templateField('line-ending', 'Line ending (CRLF or LF)', false, false),
+    templateField('header', 'Header row (true or false)', false, false),
+    templateField('temp-suffix', 'Temporary suffix', false, false),
+    templateField('clock-skew', 'Clock skew', false, false),
+  ],
+};
+
+/** A lab view as a test writes it: the templates are filled in (TEMPLATES) unless it gives its own. */
+export type LabViewInput = Omit<LabView, 'templates'> & Partial<Pick<LabView, 'templates'>>;
+
+/** Every lab view the server answers carries the templates; a test that gives none gets TEMPLATES. */
+function withTemplates(answer: Answer): Answer {
+  const body = answer.body as { systems?: unknown; templates?: unknown } | undefined;
+  if (body && typeof body === 'object' && Array.isArray(body.systems) && body.templates === undefined) {
+    return { ...answer, body: { ...body, templates: TEMPLATES } };
+  }
+  return answer;
+}
+
 export interface LabRoutesOptions {
   /** The view per profile (a function: computed per request). */
-  views: Record<string, LabView | (() => LabView)>;
+  views: Record<string, LabViewInput | (() => LabViewInput)>;
   /** What a save answers: the new view, or an error; default the profile's view as it is. */
   onSave?: (profile: string, body: unknown) => Answer;
   onTest?: (body: unknown) => TestResult | Answer;
@@ -158,19 +227,19 @@ export function labRoutes({ views, onSave, onTest, onSaveDefault, onDelete, onAp
     return { body: typeof found === 'function' ? found() : found };
   };
   return {
-    'GET /api/lab': (request: { url: string }) => view(profileOf(request.url)),
+    'GET /api/lab': (request: { url: string }) => withTemplates(view(profileOf(request.url))),
     'PUT /api/lab': (request: { url: string; body: unknown }) =>
-      onSave ? onSave(profileOf(request.url), request.body) : view(profileOf(request.url)),
+      withTemplates(onSave ? onSave(profileOf(request.url), request.body) : view(profileOf(request.url))),
     'PUT /api/lab/default-directory': (request: { url: string; body: unknown }) =>
-      onSaveDefault ? onSaveDefault(profileOf(request.url), request.body) : view(profileOf(request.url)),
+      withTemplates(onSaveDefault ? onSaveDefault(profileOf(request.url), request.body) : view(profileOf(request.url))),
     'POST /api/lab/test': (request: { body: unknown }) => {
       const answer = onTest ? onTest(request.body) : { ok: true, message: 'Connected · bind OK', millis: 112 };
       return 'ok' in answer ? { body: answer } : answer;
     },
     'POST /api/lab/commands/approve': (request: { url: string; body: unknown }) =>
-      onApprove ? onApprove(profileOf(request.url), request.body) : view(profileOf(request.url)),
+      withTemplates(onApprove ? onApprove(profileOf(request.url), request.body) : view(profileOf(request.url))),
     'DELETE /api/lab': (request: { url: string }) =>
-      onDelete ? onDelete(profileOf(request.url), new URL(request.url, 'http://127.0.0.1').searchParams.get('systemId') ?? '')
-        : view(profileOf(request.url)),
+      withTemplates(onDelete ? onDelete(profileOf(request.url), new URL(request.url, 'http://127.0.0.1').searchParams.get('systemId') ?? '')
+        : view(profileOf(request.url))),
   };
 }

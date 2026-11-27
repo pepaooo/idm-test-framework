@@ -172,6 +172,10 @@ public final class CommandConnector {
             argv.add(value);
         }
 
+        if (remote) {
+            // ITF-75 interim: never start a remote definition locally; the SSH runner arrives in Task 4
+            return CommandProblem.of(Kind.START_FAILED, name, "commands on a host are not available yet").toResult();
+        }
         Path workingDir;
         try {
             workingDir = definition.workingDir() == null ? defaultWorkingDir : Path.of(definition.workingDir());

@@ -19,8 +19,35 @@ public final class DefinitionHash {
     private DefinitionHash() {
     }
 
+    /** {@code idmtest-command-v1}, for a command that runs here; unchanged by ADR 0009. */
     public static String of(CommandDefinition definition) {
+        if (definition.host() != null) {
+            throw new IllegalArgumentException("a remote definition is hashed with its host");
+        }
         StringBuilder text = new StringBuilder("idmtest-command-v1\n");
+        fields(text, definition);
+        return sha256(text);
+    }
+
+    /**
+     * {@code idmtest-command-v2}, for a command on a host (ADR 0009): every v1 field, then the host's name and
+     * its settings as written ({@link #host}), so a changed host needs a new approval.
+     *
+     * @param host the host as written, or {@code null} when it is not declared
+     */
+    public static String of(CommandDefinition definition, String hostName, HostDefinition host) {
+        StringBuilder text = new StringBuilder("idmtest-command-v2\n");
+        fields(text, definition);
+        if (host == null) {
+            field(text, "host", hostName);
+            field(text, "undeclared", "-");
+        } else {
+            host(text, hostName, host);
+        }
+        return sha256(text);
+    }
+
+    private static void fields(StringBuilder text, CommandDefinition definition) {
         field(text, "executable", definition.executable());
         list(text, "args", definition.args());
         map(text, "params", definition.params());
@@ -30,7 +57,6 @@ public final class DefinitionHash {
         field(text, "max-output", Long.toString(definition.maxOutput()));
         list(text, "exit-codes", definition.exitCodes().stream().map(String::valueOf).toList());
         field(text, "encoding", definition.encoding());
-        return sha256(text);
     }
 
     /** The host fields as written, in a fixed order; credentials by their reference, never a value. */

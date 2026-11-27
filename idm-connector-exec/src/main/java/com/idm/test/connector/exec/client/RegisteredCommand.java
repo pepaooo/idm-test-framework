@@ -19,7 +19,7 @@ public record RegisteredCommand(CommandDefinition definition, CommandDefinition 
 
     /** A command that runs on {@code host} ({@code null} when its host is not declared). */
     public static RegisteredCommand of(CommandDefinition resolved, CommandDefinition asWritten, RegisteredHost host) {
-        // the v2 hash over the host comes with ITF-75 Task 3
-        return new RegisteredCommand(resolved, asWritten, DefinitionHash.of(asWritten), host);
+        return new RegisteredCommand(resolved, asWritten,
+                DefinitionHash.of(asWritten, asWritten.host(), host == null ? null : host.asWritten()), host);
     }
 }

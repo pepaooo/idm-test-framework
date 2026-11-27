@@ -1,0 +1,74 @@
+# The Active Directory check (ITF-33): run it by hand against your own AD to prove that the ldap.*
+# steps work there. It creates one throwaway user under the base DN of the directory named "ad",
+# and its cleanup deletes that user even when a step fails. See docs/guides/active-directory.md.
+#
+# Before you run it:
+#   - the directory "ad" has type: active-directory and an ldaps:// url;
+#   - its base-dn is a test OU, and its user-dn may create, delete and reset passwords there;
+#   - your domain locks accounts out after more than 3 wrong passwords (the check makes 1).
+# Set upnSuffix below to your domain's UPN suffix.
+name: Active Directory check
+description: >-
+  Creates a user with a generated password, checks it is enabled and logs in, disables and enables
+  it, resets its password, checks the new password logs in, and checks a password never set is
+  refused.
+fixtures:
+  user:
+    generate: random-user
+  reset:
+    generate: random-user
+  never:
+    generate: random-user
+  ad:
+    values:
+      upnSuffix: corp.example
+steps:
+  - ldap.create:
+      directory: ad
+      description: Create a throwaway user with a generated password; with a password it is enabled
+      dn: "CN=idmtest-${user.employeeId}"
+      password: "${user.password}"
+      attributes:
+        objectClass: [top, person, organizationalPerson, user]
+        sAMAccountName: "idmtest-${user.employeeId}"
+        userPrincipalName: "idmtest-${user.employeeId}@${ad.upnSuffix}"
+        givenName: "${user.firstName}"
+        sn: "${user.lastName}"
+  - ldap.verify:
+      directory: ad
+      description: Find it by sAMAccountName; it is enabled and its password logs in
+      find: { sAMAccountName: "idmtest-${user.employeeId}" }
+      enabled: true
+      login: { password: "${user.password}" }
+  - ldap.update:
+      directory: ad
+      description: Disable it, as IdM does for a leaver
+      find: { sAMAccountName: "idmtest-${user.employeeId}" }
+      enabled: false
+  - ldap.verify:
+      directory: ad
+      find: { sAMAccountName: "idmtest-${user.employeeId}" }
+      enabled: false
+  - ldap.update:
+      directory: ad
+      description: Enable it again and reset its password
+      find: { sAMAccountName: "idmtest-${user.employeeId}" }
+      enabled: true
+      password: "${reset.password}"
+  - ldap.verify:
+      directory: ad
+      description: The new password logs in
+      find: { sAMAccountName: "idmtest-${user.employeeId}" }
+      login: { password: "${reset.password}" }
+  # Not "the old password is refused": after an administrator reset, AD and Samba can keep
+  # accepting the old password for up to an hour (the old password allowed period), so that check
+  # would fail on a healthy domain. A password that was never set must always be refused.
+  - ldap.verify:
+      directory: ad
+      description: A password never set is refused (one wrong-password attempt)
+      find: { sAMAccountName: "idmtest-${user.employeeId}" }
+      login: { password: "${never.password}", accepted: false }
+cleanup:
+  - ldap.delete:
+      directory: ad
+      find: { sAMAccountName: "idmtest-${user.employeeId}" }

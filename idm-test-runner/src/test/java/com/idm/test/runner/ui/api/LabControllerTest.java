@@ -156,6 +156,75 @@ class LabControllerTest {
         assertThat(snapshot(ws)).isEqualTo(before);
     }
 
+    /** The keys of a template's fields, in order; {@code where} picks which. */
+    private static List<String> templateKeys(JsonNode template, java.util.function.Predicate<JsonNode> where) {
+        List<String> keys = new ArrayList<>();
+        for (JsonNode field : template) {
+            if (where.test(field)) {
+                keys.add(field.get("key").asString());
+            }
+        }
+        return keys;
+    }
+
+    @Test
+    @DisplayName("GET sends the add form's field templates: every kind but command, as the server lists its fields")
+    void testTemplates() throws IOException {
+        openWorkspace(server);
+
+        JsonNode templates = lab(server, "lab").get("templates");
+
+        assertThat(templates).as("templates").isNotNull();
+        assertThat(templates.properties().stream().map(Map.Entry::getKey).toList())
+                .containsExactly("ldap", "database", "rest", "soap", "folder");
+        JsonNode rest = templates.get("rest");
+        assertThat(templateKeys(rest, f -> true)).containsExactly("label", "base-url", "username", "password", "use-oauth",
+                "oauth-client-name", "client-id", "client-secret", "token-uri", "scope");
+        assertThat(templateKeys(rest, f -> f.get("secret").asBoolean())).containsExactly("password", "client-secret");
+        assertThat(templateKeys(rest, f -> f.get("required").asBoolean())).containsExactly("base-url");
+        assertThat(templateKeys(templates.get("ldap"), f -> f.get("required").asBoolean())).containsExactly("url");
+        assertThat(templateKeys(templates.get("database"), f -> f.get("required").asBoolean())).containsExactly("jdbc-url");
+        assertThat(templateKeys(templates.get("soap"), f -> f.get("required").asBoolean())).containsExactly("url");
+        assertThat(templateKeys(templates.get("folder"), f -> f.get("required").asBoolean())).containsExactly("path");
+        for (JsonNode template : templates) {
+            for (JsonNode field : template) {
+                assertThat(field.get("value").isNull()).as(field.toString()).isTrue();
+                assertThat(field.get("state").asString()).as(field.toString()).isEqualTo("not set");
+            }
+        }
+        assertThat(templates.get("ldap").get(1).get("label").asString()).isEqualTo("URL");
+    }
+
+    @Test
+    @DisplayName("Templates' labels follow the request's language")
+    void testTemplatesInSpanish() throws IOException {
+        openWorkspace(server);
+
+        Response spanish = UiHttp.send(server, "GET", "/api/lab?profile=lab", null, Map.of("Accept-Language", "es"));
+
+        assertThat(spanish.status()).as(spanish.body()).isEqualTo(200);
+        JsonNode folder = JSON.readTree(spanish.body()).get("templates").get("folder");
+        JsonNode access = null;
+        for (JsonNode field : folder) {
+            if (field.get("key").asString().equals("access")) {
+                access = field;
+            }
+        }
+        assertThat(access).isNotNull();
+        assertThat(access.get("label").asString()).isEqualTo("Acceso (read, write o read-write)");
+    }
+
+    @Test
+    @DisplayName("A save answers with the templates too, so + add still has its form")
+    void testTemplatesAfterSave() throws IOException {
+        openWorkspace(server);
+
+        Response saved = put(server, "lab", "ldap", Map.of("url", "ldap://lab.test:389"), Map.of());
+
+        assertThat(saved.status()).as(saved.body()).isEqualTo(200);
+        assertThat(JSON.readTree(saved.body()).get("templates").get("ldap")).hasSize(5);
+    }
+
     @Test
     @DisplayName("A value from application.yml shows as inherited; saving writes an override to the profile file only")
     void testInheritedFromApplicationYml() throws IOException {

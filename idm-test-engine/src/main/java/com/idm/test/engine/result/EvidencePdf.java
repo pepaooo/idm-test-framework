@@ -168,7 +168,10 @@ final class EvidencePdf {
     }
 
     private static void ldap(PdfPages pages, LdapEvidence ldap, Locale locale) {
-        StringBuilder head = new StringBuilder(ldap.dn() + " · " + ldap.operation());
+        StringBuilder head = new StringBuilder((ldap.dn() != null ? ldap.dn() + " · " : "") + ldap.operation());
+        if (ldap.find() != null) {
+            head.append(" · ").append(label("evidence.foundBy", locale, ldap.find()));
+        }
         if (ldap.directory() != null) {
             head.append(" · ").append(label("evidence.directory", locale, ldap.directory()));
         }

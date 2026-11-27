@@ -11,12 +11,24 @@ import java.util.Map;
  * @param directory the {@code directory:} the step named, or null for the default
  * @param operation create, update, delete, read or exists
  * @param present   whether the entry was there, for exists and for a missing entry; else null
+ * @param find      the {@code find:} search that located the entry ({@code sAMAccountName=jdoe}), or
+ *                  null when the step gave a dn; with no match the dn is null
  */
 public record LdapEvidence(String directory, String dn, String operation, Map<String, Object> attributes,
-                           Boolean present) implements Evidence {
+                           Boolean present, String find) implements Evidence {
 
     public LdapEvidence {
         attributes = EvidenceMasking.attributes(attributes);
+    }
+
+    public LdapEvidence(String directory, String dn, String operation, Map<String, Object> attributes,
+                        Boolean present) {
+        this(directory, dn, operation, attributes, present, null);
+    }
+
+    /** This evidence, recording the search that located the entry. */
+    public LdapEvidence withFind(String find) {
+        return new LdapEvidence(directory, dn, operation, attributes, present, find);
     }
 
     public static LdapEvidence written(String directory, String dn, String operation, Map<String, ?> attributes) {

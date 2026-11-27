@@ -184,7 +184,7 @@ public final class SecretMask {
             case SqlEvidence sql -> new SqlEvidence(sql.database(), apply(sql.sql()), list(sql.params()),
                     rows(sql.rows()), sql.totalRows(), sql.updateCount());
             case LdapEvidence ldap -> new LdapEvidence(ldap.directory(), apply(ldap.dn()), ldap.operation(),
-                    map(ldap.attributes()), ldap.present());
+                    map(ldap.attributes()), ldap.present(), apply(ldap.find()));
             case FileEvidence file -> new FileEvidence(file.folder(), apply(file.file()), file.operation(),
                     file.present(), file.size(), file.header().stream().map(this::apply).toList(),
                     file.rows().stream().map(this::fileRow).toList(), file.totalRows(), file.selectedRows());

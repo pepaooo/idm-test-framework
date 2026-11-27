@@ -31,25 +31,34 @@ public final class LdapDeleteStep implements StepType {
 
     @Override
     public Set<String> requiredParams() {
-        return Set.of("dn");
+        // ITF-33: 'dn' or 'find', exactly one, is checked in execute() before any I/O (LdapEntry).
+        return Set.of();
     }
 
     @Override
     public Set<String> acceptedParams() {
-        return Set.of("dn", "directory");
+        return Set.of("dn", "find", "directory");
     }
 
     @Override
     public StepOutcome execute(Map<String, Object> params, boolean captureRequested) {
         // captureRequested is ignored: the dn is already in hand, so there is no extra work
         // to skip when nobody asked to capture it.
-        String dn = String.valueOf(params.get("dn"));
         LdapTarget target = LdapTarget.of("ldap.delete", params, directories);
         if (target.isFailure()) {
             return target.failure();
         }
         EdirectoryConnector connector = target.connector();
-        Object where = target.at(dn);
+        LdapEntry.Request request = LdapEntry.request("ldap.delete", params, target);
+        if (request.isFailure()) {
+            return request.failure();
+        }
+        LdapEntry entry = request.locate(connector);
+        if (entry.isFailure()) {
+            return entry.failure();
+        }
+        String dn = entry.dn();
+        Object where = entry.where();
 
         // Checked explicitly because LdapTemplate.unbind succeeds silently on a DN that was
         // never there, so the connector reports success for a deletion that deleted nothing.
@@ -63,10 +72,10 @@ public final class LdapDeleteStep implements StepType {
         }
         if (!Boolean.TRUE.equals(exists.getData().orElse(false))) {
             return StepOutcome.failure(Message.of("step.ldap.delete.notFound", where))
-                    .withEvidence(LdapEvidence.absent(LdapTarget.requested(params), dn, "delete"));
+                    .withEvidence(entry.evidence(LdapEvidence.absent(LdapTarget.requested(params), dn, "delete")));
         }
 
-        LdapEvidence deleted = LdapEvidence.deleted(LdapTarget.requested(params), dn);
+        LdapEvidence deleted = entry.evidence(LdapEvidence.deleted(LdapTarget.requested(params), dn));
         OperationResult<Void> result = connector.delete(dn);
 
         if (!result.isSuccess()) {

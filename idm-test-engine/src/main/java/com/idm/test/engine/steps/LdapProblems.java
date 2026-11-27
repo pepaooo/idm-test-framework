@@ -90,6 +90,7 @@ final class LdapProblems {
             case UPDATE_REFUSED_CHANGE -> "step.ldap.connector.updateRefusedChange";
             case DELETE_FAILED -> "step.ldap.connector.deleteFailed";
             case EXISTS_FAILED -> "step.ldap.connector.existsFailed";
+            case FIND_FAILED -> "step.ldap.connector.findFailed";
             case REFUSED_ADD_ONE -> "step.ldap.refused.addOne";
             case REFUSED_ADD_OTHER -> "step.ldap.refused.addOther";
             case REFUSED_REMOVE_ONE -> "step.ldap.refused.removeOne";

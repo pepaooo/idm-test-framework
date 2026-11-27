@@ -76,7 +76,8 @@ final class EvidenceHtml {
     }
 
     private static String ldapSummary(LdapEvidence ldap, Locale locale) {
-        String head = ldap.operation() + " " + ldap.dn();
+        String head = ldap.operation() + " " + (ldap.dn() != null ? ldap.dn() : "")
+                + (ldap.find() != null ? (ldap.dn() != null ? " · " : "") + label("evidence.foundBy", locale, ldap.find()) : "");
         if (Boolean.FALSE.equals(ldap.present())) {
             return head + " · " + label("evidence.noEntry", locale);
         }
@@ -277,7 +278,14 @@ final class EvidenceHtml {
     }
 
     private static void appendLdap(StringBuilder html, LdapEvidence ldap, Locale locale) {
-        html.append("<div class=\"dn\">").append(esc(ldap.dn())).append(" · ").append(esc(ldap.operation()));
+        html.append("<div class=\"dn\">");
+        if (ldap.dn() != null) {
+            html.append(esc(ldap.dn())).append(" · ");
+        }
+        html.append(esc(ldap.operation()));
+        if (ldap.find() != null) {
+            html.append(" · ").append(esc(label("evidence.foundBy", locale, ldap.find())));
+        }
         if (ldap.directory() != null) {
             html.append(" · ").append(esc(label("evidence.directory", locale, ldap.directory())));
         }

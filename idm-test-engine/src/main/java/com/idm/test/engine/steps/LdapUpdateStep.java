@@ -34,12 +34,13 @@ public final class LdapUpdateStep implements StepType {
     public Set<String> requiredParams() {
         // 'attributes' is required, not optional: an update with nothing to change is always
         // an authoring mistake, and silently succeeding would hide it.
-        return Set.of("dn", "attributes");
+        // ITF-33: 'dn' or 'find', exactly one, is checked in execute() before any I/O (LdapEntry).
+        return Set.of("attributes");
     }
 
     @Override
     public Set<String> acceptedParams() {
-        return Set.of("dn", "attributes", "directory");
+        return Set.of("dn", "find", "attributes", "directory");
     }
 
     @Override
@@ -47,13 +48,16 @@ public final class LdapUpdateStep implements StepType {
     public StepOutcome execute(Map<String, Object> params, boolean captureRequested) {
         // captureRequested is ignored: the dn is already in hand, so there is no extra work
         // to skip when nobody asked to capture it.
-        String dn = String.valueOf(params.get("dn"));
         LdapTarget target = LdapTarget.of("ldap.update", params, directories);
         if (target.isFailure()) {
             return target.failure();
         }
         EdirectoryConnector connector = target.connector();
-        Object where = target.at(dn);
+        LdapEntry.Request request = LdapEntry.request("ldap.update", params, target);
+        if (request.isFailure()) {
+            return request.failure();
+        }
+        Object where = request.where();
         Map<String, Object> attributes = (Map<String, Object>) params.get("attributes");
 
         if (attributes == null || attributes.isEmpty()) {
@@ -65,7 +69,13 @@ public final class LdapUpdateStep implements StepType {
             return StepOutcome.finalFailure(listProblem);
         }
 
-        LdapEvidence evidence = LdapEvidence.written(LdapTarget.requested(params), dn, "update", attributes);
+        LdapEntry entry = request.locate(connector);
+        if (entry.isFailure()) {
+            return entry.failure();
+        }
+        String dn = entry.dn();
+        where = entry.where();
+        LdapEvidence evidence = entry.evidence(LdapEvidence.written(LdapTarget.requested(params), dn, "update", attributes));
         OperationResult<Void> result = connector.update(dn, attributes);
         if (!result.isSuccess()) {
             return StepOutcome.failure(Message.of("step.ldap.update.failed", where,

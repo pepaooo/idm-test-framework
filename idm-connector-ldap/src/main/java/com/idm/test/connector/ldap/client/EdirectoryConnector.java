@@ -688,6 +688,41 @@ public class EdirectoryConnector {
     }
 
     /**
+     * The entries under the base, whole subtree, that have every one of {@code equalities}
+     * (an AND of equality matches; values are escaped, so {@code *} and {@code (} are literal).
+     * Asks for at most two: a step wants exactly one, and two are enough to say it is ambiguous.
+     */
+    public OperationResult<FindResult> find(Map<String, String> equalities) {
+        log.debug("Finding LDAP entry by {}", equalities.keySet());
+        try {
+            org.springframework.ldap.filter.AndFilter filter = new org.springframework.ldap.filter.AndFilter();
+            equalities.forEach((name, value) -> filter.and(new org.springframework.ldap.filter.EqualsFilter(name, value)));
+            LdapQuery query = query().countLimit(2).attributes("1.1").filter(filter);
+            List<String> dns = ldapTemplate.search(query,
+                    (org.springframework.ldap.core.ContextMapper<String>) ctx ->
+                            ((org.springframework.ldap.core.DirContextAdapter) ctx).getDn().toString());
+            return OperationResult.<FindResult>builder()
+                    .success(true)
+                    .data(new FindResult(dns.size() > 2 ? dns.subList(0, 2) : dns))
+                    .message("Found " + dns.size() + " entr" + (dns.size() == 1 ? "y" : "ies"))
+                    .build();
+        } catch (Exception e) {
+            log.error("LDAP find failed: {}", e.getMessage());
+            return OperationResult.<FindResult>builder()
+                    .success(false)
+                    .message(findProblem(e).english())
+                    .errorType(errorType(e))
+                    .throwable(e)
+                    .build();
+        }
+    }
+
+    /** Why {@link #find} failed with {@code e}, structured. */
+    public static LdapProblem findProblem(Throwable e) {
+        return LdapProblem.of(LdapProblem.Kind.FIND_FAILED, e.getMessage());
+    }
+
+    /**
      * Searches LDAP directory.
      *
      * @param baseDn base DN for search

@@ -48,33 +48,42 @@ public final class LdapVerifyStep implements StepType {
         // Only 'dn' is unconditionally required. 'expect' and 'exists' are each optional on
         // their own but exactly one must be present — a rule requiredParams() cannot express,
         // so execute() enforces it before any I/O. See rejectMalformedAssertion.
-        return Set.of("dn");
+        return Set.of();
     }
 
     @Override
     public Set<String> acceptedParams() {
-        return Set.of("dn", "expect", "exists", "wait", "directory");
+        return Set.of("dn", "find", "expect", "exists", "wait", "directory");
     }
 
     @Override
     @SuppressWarnings("unchecked")
     public StepOutcome execute(Map<String, Object> params, boolean captureRequested) {
-        String dn = String.valueOf(params.get("dn"));
         LdapTarget target = LdapTarget.of("ldap.verify", params, directories);
         if (target.isFailure()) {
             return target.failure();
         }
         EdirectoryConnector connector = target.connector();
-        Object where = target.at(dn);
+        LdapEntry.Request request = LdapEntry.request("ldap.verify", params, target);
+        if (request.isFailure()) {
+            return request.failure();
+        }
 
-        StepOutcome rejection = rejectMalformedAssertion(params, where);
+        StepOutcome rejection = rejectMalformedAssertion(params, request.where());
         if (rejection != null) {
             return rejection;
         }
 
         if (params.containsKey("exists")) {
-            return verifyExistence(LdapTarget.requested(params), connector, dn, where, (Boolean) params.get("exists"));
+            return verifyExistence(LdapTarget.requested(params), connector, request, (Boolean) params.get("exists"));
         }
+
+        LdapEntry located = request.locate(connector);
+        if (located.isFailure()) {
+            return located.failure();
+        }
+        String dn = located.dn();
+        Object where = located.where();
 
         Map<String, Object> expected = (Map<String, Object>) params.get("expect");
         String directory = LdapTarget.requested(params);
@@ -87,12 +96,12 @@ public final class LdapVerifyStep implements StepType {
                     LdapProblems.failure(entry, e -> EdirectoryConnector.readAttributesProblem(dn, e))),
                     entry.getErrorType().orElse(ErrorType.UNKNOWN_ERROR));
             return entry.getErrorType().filter(ErrorType.NOT_FOUND::equals).isPresent()
-                    ? failure.withEvidence(LdapEvidence.absent(directory, dn, "read"))
+                    ? failure.withEvidence(located.evidence(LdapEvidence.absent(directory, dn, "read")))
                     : failure;
         }
 
         Map<String, Object> actual = entry.getData().get();
-        LdapEvidence evidence = LdapEvidence.read(directory, dn, actual);
+        LdapEvidence evidence = located.evidence(LdapEvidence.read(directory, dn, actual));
 
         // Every attribute is compared, so a finding shows each one; the message names the first
         // that differs.
@@ -132,8 +141,24 @@ public final class LdapVerifyStep implements StepType {
      * is that the entry is gone, and until now the DSL could only assert that an entry still
      * had particular values.
      */
-    private StepOutcome verifyExistence(String directory, EdirectoryConnector connector, String dn, Object where,
+    private StepOutcome verifyExistence(String directory, EdirectoryConnector connector, LdapEntry.Request request,
                                         boolean shouldExist) {
+        // With find:, no match is the answer "absent", not a failure to locate.
+        LdapEntry entry = request.locate(connector, true);
+        if (entry.isFailure()) {
+            return entry.failure();
+        }
+        Object where = entry.where();
+        String dn = entry.dn();
+        if (entry.missing()) {
+            LdapEvidence evidence = entry.evidence(LdapEvidence.exists(directory, null, false));
+            return shouldExist
+                    ? StepOutcome.failure(Message.of("step.ldap.verify.stateMismatch", where,
+                            Message.of("step.ldap.verify.present"), Message.of("step.ldap.verify.absent")))
+                            .withEvidence(evidence)
+                    : StepOutcome.success(Message.of("step.ldap.verify.verifiedState", where,
+                            Message.of("step.ldap.verify.absent"))).withEvidence(evidence);
+        }
         OperationResult<Boolean> result = connector.exists(dn);
 
         if (!result.isSuccess()) {
@@ -147,12 +172,12 @@ public final class LdapVerifyStep implements StepType {
             return StepOutcome.failure(Message.of("step.ldap.verify.stateMismatch", where,
                     Message.of(shouldExist ? "step.ldap.verify.present" : "step.ldap.verify.absent"),
                     Message.of(present ? "step.ldap.verify.present" : "step.ldap.verify.absent")))
-                    .withEvidence(LdapEvidence.exists(directory, dn, present));
+                    .withEvidence(entry.evidence(LdapEvidence.exists(directory, dn, present)));
         }
 
         return StepOutcome.success(Message.of("step.ldap.verify.verifiedState", where,
                 Message.of(shouldExist ? "step.ldap.verify.present" : "step.ldap.verify.absent")))
-                .withEvidence(LdapEvidence.exists(directory, dn, present));
+                .withEvidence(entry.evidence(LdapEvidence.exists(directory, dn, present)));
     }
 
     /**

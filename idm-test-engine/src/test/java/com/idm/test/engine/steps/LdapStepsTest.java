@@ -980,17 +980,22 @@ class LdapStepsTest {
         new LdapCreateStep(directories).execute(Map.of("dn", dn,
                 "attributes", Map.of("cn", "ada.once", "sn", "Lovelace", "seeAlso", List.of(b))), false);
         long searches = server.searches();
+        long requests = server.requests();
 
         StepOutcome refused = new LdapUpdateStep(directories).execute(Map.of("dn", dn,
                 "attributes", Map.of("seeAlso", Map.of("add", b))), false);
         long searched = server.searches() - searches;
+        long received = server.requests() - requests;
 
         assertThat(refused.message())
                 .isEqualTo("ldap.update failed for " + dn + ": cannot add [" + b + "] to seeAlso: the entry already has it");
         assertThat(spanish(refused))
                 .isEqualTo("ldap.update falló para " + dn + ": no se puede agregar [" + b + "] a seeAlso: la entrada ya lo tiene");
         assertThat(searched).as("searches: the entry is read once").isEqualTo(1);
-        assertThat(connector.readAttributes(dn).getData().orElseThrow().get("seeAlso")).as("nothing was modified")
+        // The rest: the one modify the server refuses (the value exists), and a bind for each of the
+        // two connections, the modify's and the read's (LdapContextSource is not pooled).
+        assertThat(received - searched).as("other requests").isEqualTo(3);
+        assertThat(connector.readAttributes(dn).getData().orElseThrow().get("seeAlso")).as("the refused add changed nothing")
                 .isEqualTo(b);
         connector.delete(dn);
     }

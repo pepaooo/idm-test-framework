@@ -336,8 +336,10 @@ idm:
   - `enabled: true`;
   - logging in;
   - disabling it, then checking `enabled: false` and that login reports "disabled";
-  - enabling it and resetting the password, then checking the new password is accepted and the
-    old one refused;
+  - enabling it and resetting the password, then checking the new password is accepted and a
+    password never set is refused (changed during implementation: Samba kept accepting the old
+    password after an administrator reset, for its "old password allowed period", so that check
+    would fail on a healthy domain);
   - creating with a too-simple password and checking the refusal names the policy without the
     value;
   - `memberOf` after adding the user to a group;
@@ -397,8 +399,9 @@ through `RealEnvironmentScenarios` when copied into `scenarios-real/`. It never 
   1. Create `idmtest-<random>` with a generated password, enabled.
   2. Find it by `sAMAccountName`, then check `enabled: true` and `login:`.
   3. Disable it, then check `enabled: false`.
-  4. Enable it and reset the password, then check the new password is accepted and the old one
-     refused.
+  4. Enable it and reset the password, then check the new password is accepted.
+  5. Check that a password never set is refused: not the old one, which AD and Samba can keep
+     accepting for up to an hour after a reset.
 - **Cleanup:** deletes the account even when a step fails.
 
 The PDF evidence report is the record.

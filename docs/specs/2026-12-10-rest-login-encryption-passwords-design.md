@@ -77,6 +77,7 @@ idm:
           password-field: password
           token-from: header:Authorization   # default; or body:<dot.path>, e.g. body:data.accessToken
           token-prefix: Bearer            # added (with a space) when the token doesn't start with it
+          relogin-on: [401]               # default; the statuses that mean "the token expired", e.g. [401, 403]
 ```
 
 - The login request is `POST <base-url><path>`, `Content-Type: application/json`,
@@ -98,14 +99,22 @@ idm:
 - **Cache:** one token per target, kept for the lifetime of the authenticator (one run). Concurrent
   first requests log in once; when several requests get a `401` together, only the one whose token
   is still the cached one drops it, so they share one re-login.
-- **401 with a cached token:** the token is dropped, the framework logs in once more and repeats
-  the request once.
-- **401 straight after a fresh login** (the first request after a login, or the repeat above) is
-  final: the step fails with `AUTHENTICATION_ERROR` ("the target accepted the login but refused its
-  token"), which ends a `wait:`. The target is then **marked refused for the rest of the run**: later
-  steps on it fail at once with the same reason, without logging in again. This caps logins per
-  target per run at two failures, so a wrong account never reaches a lockout threshold.
-- `403` does not trigger a re-login (it is about rights, and `rest.verify` waits for it to change).
+- **Expiry = a token that worked stops working.** `relogin-on` lists the statuses that may mean an
+  expired token (default `[401]`; some applications answer `403`). A token is **proven** once any
+  request with it got a status not in `relogin-on`.
+- **A `relogin-on` status on a proven token:** the token is dropped, the framework logs in once more
+  and repeats the request once. Whatever the repeat gets is what the step sees, judged by the rules
+  below for an unproven token.
+- **A `relogin-on` status on an unproven token** (it never worked):
+  - `401` is final: the step fails with `AUTHENTICATION_ERROR` ("the target accepted the login but
+    refused its token"), which ends a `wait:`. The target is then **marked refused for the rest of
+    the run**: later steps on it fail at once with the same reason, without logging in again. This
+    caps failed logins per target per run at two, so a wrong account never reaches a lockout
+    threshold.
+  - Any other status (e.g. `403`) is handed to the step as an ordinary status, with no login: it may
+    be a real rights denial, and `rest.verify` keeps waiting for the rights to propagate, without
+    logging in on every poll.
+- A status not in `relogin-on` never triggers a login; `403` by default is about rights, as today.
 - **Login failures:** a 4xx login answer is `AUTHENTICATION_ERROR`, final, and also marks the
   target refused for the run. A 5xx, timeout or unreachable server is `SERVER_ERROR` / `TIMEOUT` /
   `NETWORK_ERROR` (retried under `wait:`, the next attempt logs in again), as
@@ -140,8 +149,8 @@ the re-login sits on that shared path, below evidence recording.
   credentials are checked today.
 - **Lab panel** (`SystemForm` / `fieldTemplates.ts`): a REST target gets an authentication choice
   (none / basic / OAuth2 / login). Choosing *login* shows `login.path`, `login.username`,
-  `login.password` (a secret field, saved to `secrets.env` like other passwords) and the three
-  optional fields with their defaults shown. **Test connection** performs the login and reports
+  `login.password` (a secret field, saved to `secrets.env` like other passwords) and the four
+  optional fields (`relogin-on` included) with their defaults shown. **Test connection** performs the login and reports
   only success, the status, or the problem — never the token.
 
 ## 2. `encrypt(keyName, text)`

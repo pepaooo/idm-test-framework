@@ -91,8 +91,14 @@ public final class HttpVerifyStep implements StepType {
         if (request.isFailure()) {
             return request.failure();
         }
-        HttpExchange.Sent sent = HttpExchange.send(connector, request);
-        return judge(checks, request, sent.result(), captureRequested).withEvidence(sent.evidence());
+        RestAuthorization.Attempt<HttpExchange.Sent> attempt =
+                HttpExchange.sendWithLogin("http.verify", connector, properties, authenticator, request);
+        HttpExchange.Sent sent = attempt.sent();
+        if (attempt.failure() != null) {
+            return attempt.failure().withEvidence(sent.evidence());
+        }
+        return RestAuthorization.noteRelogin(judge(checks, request, sent.result(), captureRequested),
+                attempt.reloginStatus()).withEvidence(sent.evidence());
     }
 
     /** Evaluates the checks against the response; every outcome is about the exchange just made. */

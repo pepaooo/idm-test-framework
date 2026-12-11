@@ -22,6 +22,9 @@ public record RestProblem(Kind kind, List<Object> values) {
         BASIC_NO_PASSWORD, BASIC_NO_USERNAME, OAUTH_NO_CLIENT_NAME, OAUTH_NO_REGISTRATIONS,
         OAUTH_UNKNOWN_REGISTRATION, OAUTH_BAD_TOKEN_URI, OAUTH_NO_TOKEN, TOKEN_REJECTED,
         TOKEN_REJECTED_DESCRIBED, TOKEN_FAILED, TOKEN_FAILED_CAUSE,
+        // login (ITF-78): values start with the target
+        LOGIN_CONFLICT, LOGIN_INCOMPLETE, LOGIN_BAD_TOKEN_FROM, LOGIN_REJECTED, LOGIN_NO_TOKEN, LOGIN_FAILED,
+        LOGIN_TOKEN_REFUSED,
         // sending
         UNSUPPORTED_METHOD, REQUEST_FAILED, REQUEST_FAILED_AT
     }
@@ -61,6 +64,18 @@ public record RestProblem(Kind kind, List<Object> values) {
             case TOKEN_REJECTED_DESCRIBED -> tokenFailed() + "[" + text(2) + "] " + text(3);
             case TOKEN_FAILED -> tokenFailed() + text(2);
             case TOKEN_FAILED_CAUSE -> tokenFailed() + text(2) + ": " + text(3);
+            case LOGIN_CONFLICT -> "REST target '" + text(0) + "' has a login block and also use-oauth or a username;"
+                    + " give it one kind of authentication";
+            case LOGIN_INCOMPLETE -> "REST target '" + text(0) + "' has a login block without " + text(1)
+                    + "; set idm.test.rest." + text(0) + ".login." + text(1);
+            case LOGIN_BAD_TOKEN_FROM -> "REST target '" + text(0) + "' has login.token-from '" + text(1)
+                    + "'; use header:<name> or body:<path>";
+            case LOGIN_REJECTED -> "Login to REST target '" + text(0) + "' at " + text(1) + " answered HTTP " + text(2);
+            case LOGIN_NO_TOKEN -> "Login to REST target '" + text(0) + "' at " + text(1) + " succeeded but gave no token in "
+                    + text(2);
+            case LOGIN_FAILED -> "Login to REST target '" + text(0) + "' at " + text(1) + " failed: " + text(2) + ": " + text(3);
+            case LOGIN_TOKEN_REFUSED -> "REST target '" + text(0) + "' accepted the login but refused its token;"
+                    + " no more logins are tried in this run";
             case UNSUPPORTED_METHOD -> "Unsupported HTTP method: " + text(0);
             case REQUEST_FAILED -> "Request failed: " + text(0);
             case REQUEST_FAILED_AT -> "Request failed: " + text(0) + " " + text(1) + ": " + text(2);

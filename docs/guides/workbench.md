@@ -156,8 +156,8 @@ Below about 760 px wide the columns stack.
 The lab chip shows whether the systems the workspace's scenarios use are ready, for the selected
 profile: "Lab ready", "Lab: 2 of 3 ready", or what is missing, such as "Lab: Directory needs a URL".
 Click it to open the **lab panel**: on the left, the list of the systems the scenarios use and the ones
-the profile configures (directories, databases, REST targets, folders, the SOAP services, registered
-commands), with **+ add** for
+the profile configures (directories, databases, REST targets, folders, the SOAP services, encryption
+keys, registered commands), with **+ add** for
 one no scenario uses yet; on the right, the selected system's form. Each entry's badge says ✓ ready,
 ! not tested yet, or ✕ missing. A long list scrolls on its own, and **Find connections** narrows it by
 name, kind or identifier (the form shown stays until you pick another entry); the arrow keys, Home and
@@ -223,6 +223,18 @@ passwords separately. It is refused, with the reason under the button, when:
 
 The check is made again when you confirm, so a scenario saved in the meantime still stops the delete.
 
+**REST authentication.** A REST target's **Authentication** select shows only the settings of the
+kind chosen: **Username and password, or none**; **OAuth2 client credentials**; or **Login endpoint**,
+for APIs that hand out a token from a login request (path, login username and password, where the
+token comes from, its prefix and the statuses that mean it expired; see [login-token
+APIs](login-token-apis.md)). Switching the kind empties the other kind's saved username or login
+values when you save, since a target has one kind of authentication; Cancel brings them back.
+
+**Encryption keys.** **+ add** → **Encryption key** adds `key:<name>`, the AES key that
+`encrypt('<name>', …)` uses (`idm.test.encryption.<name>`). The key is a secret: it goes to
+`secrets.env` and is never shown again. Password policies are not edited here; they live in the
+profile file (see [password policies](../reference/configuration.md#password-policies)).
+
 **Test connection** tests the form's current values, saved or not, after the same checks a run makes
 before it contacts anything (no placeholder URL, no in-memory database):
 
@@ -230,7 +242,8 @@ before it contacts anything (no placeholder URL, no in-memory database):
 |---|---|
 | Directory | binds with the bind DN and password |
 | Database | connects with the workspace's JDBC drivers and runs `SELECT 1` (`SELECT 1 FROM DUAL` on Oracle) |
-| REST target | fetches its OAuth token when it uses OAuth; otherwise a GET to its base URL: any HTTP answer means reachable, 401/403 means the credentials were rejected |
+| REST target | fetches its OAuth token when it uses OAuth; logs in when it uses a login endpoint (the token is never shown); otherwise a GET to its base URL: any HTTP answer means reachable, 401/403 means the credentials were rejected |
+| Encryption key | checks the key offline: Base64 of 16, 24 or 32 bytes, and the nonce and tag lengths; nothing is contacted |
 | SOAP services | fetches the WSDL with the credentials |
 | Folder | checks that the folder exists; a read folder is listed, a write folder gets a probe file (with the folder's temporary suffix) that is deleted at once. The result names the folder, never its path |
 

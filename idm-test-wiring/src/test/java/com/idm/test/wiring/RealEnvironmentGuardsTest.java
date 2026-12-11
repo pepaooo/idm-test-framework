@@ -1144,4 +1144,92 @@ class RealEnvironmentGuardsTest {
                 directory("edir", null, "ldap://localhost:1"), account("edir", true, false)))
                 .doesNotThrowAnyException();
     }
+
+    @Test
+    @DisplayName("A password policy the scenarios name must exist and be usable (ITF-78)")
+    void testRequirePasswordPolicies() {
+        MockEnvironment env = new MockEnvironment()
+                .withProperty("idm.test.password-policies.good.length", "12")
+                .withProperty("idm.test.password-policies.short.length", "3");
+
+        assertThatCode(() -> RealEnvironmentGuards.requirePasswordPolicies(Set.of("good"), env, java.util.Locale.ENGLISH))
+                .doesNotThrowAnyException();
+        assertThatThrownBy(() -> RealEnvironmentGuards.requirePasswordPolicies(Set.of("nope"), env, java.util.Locale.ENGLISH))
+                .isInstanceOf(RealEnvironmentGuards.Refusal.class)
+                .hasMessageContaining("nope");
+        assertThatThrownBy(() -> RealEnvironmentGuards.requirePasswordPolicies(Set.of("short"), env, java.util.Locale.ENGLISH))
+                .isInstanceOf(RealEnvironmentGuards.Refusal.class)
+                .hasMessageContaining("short")
+                .hasMessageContaining("length");
+    }
+
+    @Test
+    @DisplayName("An encryption key the scenarios name must exist and be usable, and is never shown (ITF-78)")
+    void testRequireEncryptionKeys() {
+        String good = java.util.Base64.getEncoder().encodeToString(new byte[32]);
+        MockEnvironment env = new MockEnvironment()
+                .withProperty("idm.test.encryption.good.key", good)
+                .withProperty("idm.test.encryption.bad.key", "abcdefgh")
+                .withProperty("idm.test.encryption.unset.key", "${IDM_TEST_UNSET_KEY}");
+
+        assertThatCode(() -> RealEnvironmentGuards.requireEncryptionKeys(Set.of("good"), env, java.util.Locale.ENGLISH))
+                .doesNotThrowAnyException();
+        assertThatThrownBy(() -> RealEnvironmentGuards.requireEncryptionKeys(Set.of("nope"), env, java.util.Locale.ENGLISH))
+                .isInstanceOf(RealEnvironmentGuards.Refusal.class)
+                .hasMessageContaining("idm.test.encryption.nope.key");
+        assertThatThrownBy(() -> RealEnvironmentGuards.requireEncryptionKeys(Set.of("bad"), env, java.util.Locale.ENGLISH))
+                .isInstanceOf(RealEnvironmentGuards.Refusal.class)
+                .hasMessageContaining("bad")
+                .satisfies(e -> assertThat(e.getMessage()).doesNotContain("abcdefgh"));
+        assertThatThrownBy(() -> RealEnvironmentGuards.requireEncryptionKeys(Set.of("unset"), env, java.util.Locale.ENGLISH))
+                .isInstanceOf(RealEnvironmentGuards.Refusal.class)
+                .hasMessageContaining("idm.test.encryption.unset.key");
+    }
+
+    @Test
+    @DisplayName("A login target needs its path, username and password set (ITF-78)")
+    void testLoginCredentialsRequired() {
+        RestProperties rest = new RestProperties();
+        RestProperties.RestApiConfig config = new RestProperties.RestApiConfig();
+        config.setBaseUrl("https://api.example.com/api");
+        RestProperties.LoginConfig login = new RestProperties.LoginConfig();
+        login.setPath("/auth-server/login");
+        login.setUsername("svc");
+        config.setLogin(login);
+        rest.getRest().put("usermgmt", config);
+
+        assertThatThrownBy(() -> RealEnvironmentGuards.requireCredentials(Set.of("usermgmt"), false, rest,
+                new SoapProperties(), new MockEnvironment(), java.util.Locale.ENGLISH))
+                .isInstanceOf(RealEnvironmentGuards.Refusal.class)
+                .hasMessageContaining("idm.test.rest.usermgmt.login.password");
+
+        login.setPassword("${IDM_TEST_REST_USERMGMT_LOGIN_PASSWORD}");
+        assertThatThrownBy(() -> RealEnvironmentGuards.requireCredentials(Set.of("usermgmt"), false, rest,
+                new SoapProperties(), new MockEnvironment(), java.util.Locale.ENGLISH))
+                .isInstanceOf(RealEnvironmentGuards.Refusal.class)
+                .hasMessageContaining("idm.test.rest.usermgmt.login.password");
+
+        login.setPassword("Real-Pass-1");
+        assertThatCode(() -> RealEnvironmentGuards.requireCredentials(Set.of("usermgmt"), false, rest,
+                new SoapProperties(), new MockEnvironment(), java.util.Locale.ENGLISH))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("A login block left with only its password doesn't make a basic target a login target (ITF-78 review)")
+    void testPasswordOnlyLoginBlockIsBasic() {
+        RestProperties rest = new RestProperties();
+        RestProperties.RestApiConfig config = new RestProperties.RestApiConfig();
+        config.setBaseUrl("https://api.example.com/api");
+        config.setUsername("svc");
+        config.setPassword("Real-Pass-1");
+        RestProperties.LoginConfig leftover = new RestProperties.LoginConfig();
+        leftover.setPassword("old-login-pass");
+        config.setLogin(leftover);
+        rest.getRest().put("usermgmt", config);
+
+        assertThatCode(() -> RealEnvironmentGuards.requireCredentials(Set.of("usermgmt"), false, rest,
+                new SoapProperties(), new MockEnvironment(), java.util.Locale.ENGLISH))
+                .doesNotThrowAnyException();
+    }
 }

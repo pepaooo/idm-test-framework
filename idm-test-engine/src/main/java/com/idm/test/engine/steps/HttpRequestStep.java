@@ -56,16 +56,22 @@ public final class HttpRequestStep implements StepType {
         if (request.isFailure()) {
             return request.failure();
         }
-        HttpExchange.Sent sent = HttpExchange.send(connector, request);
+        RestAuthorization.Attempt<HttpExchange.Sent> attempt =
+                HttpExchange.sendWithLogin("http.request", connector, properties, authenticator, request);
+        HttpExchange.Sent sent = attempt.sent();
+        if (attempt.failure() != null) {
+            return attempt.failure().withEvidence(sent.evidence());
+        }
         OperationResult<TextResponse> result = sent.result();
         if (!result.isSuccess() || result.getData().isEmpty()) {
-            return StepOutcome.failure(Message.of("step.http.request.failed",
+            return RestAuthorization.noteRelogin(StepOutcome.failure(Message.of("step.http.request.failed",
                     request.url(), ConnectorProblems.request(request.method(), request.url(), result)),
-                    result.getErrorType().orElse(ErrorType.UNKNOWN_ERROR))
+                    result.getErrorType().orElse(ErrorType.UNKNOWN_ERROR)), attempt.reloginStatus())
                     .withEvidence(sent.evidence());
         }
         TextResponse response = result.getData().get();
-        return StepOutcome.success(Message.of("step.http.request.returned", request.method(), request.url(),
-                response.status()), HttpExchange.capture(response)).withEvidence(sent.evidence());
+        return RestAuthorization.noteRelogin(StepOutcome.success(Message.of("step.http.request.returned",
+                request.method(), request.url(), response.status()), HttpExchange.capture(response)),
+                attempt.reloginStatus()).withEvidence(sent.evidence());
     }
 }

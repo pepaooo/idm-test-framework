@@ -19,6 +19,12 @@ final class RestExchange {
     private RestExchange() {
     }
 
+    /** The HTTP status of a send, or -1 when there was no response. */
+    static int status(Sent sent) {
+        return sent.result().isSuccess() && sent.result().getData().isPresent()
+                ? sent.result().getData().get().status() : -1;
+    }
+
     static Sent send(IdmRestConnector connector, String method, String url, Object body,
                      Map<String, String> headers, Timeouts timeouts) {
         long started = System.currentTimeMillis();

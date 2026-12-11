@@ -50,4 +50,16 @@ class SecretValuesTest {
         assertThat(pool.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
         assertThat(values.values()).containsExactlyInAnyOrderElementsOf(added);
     }
+
+    @Test
+    @DisplayName("A secret with a quote or backslash is masked in JSON text too, where it appears escaped (ITF-78 review)")
+    void testJsonEscapedSecretMasked() {
+        SecretValues values = new SecretValues();
+        values.add("Ab3\"x\\yz");
+
+        String json = "{\"password\":\"Ab3\\\"x\\\\yz\"}";
+
+        assertThat(values.mask(json)).doesNotContain("Ab3").isEqualTo("{\"password\":\"****\"}");
+        assertThat(values.mask("raw Ab3\"x\\yz")).isEqualTo("raw ****");
+    }
 }

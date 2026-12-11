@@ -90,13 +90,20 @@ public final class RestVerifyStep implements StepType {
         StepValues.toMap(params.get("headers"))
                 .forEach((key, value) -> headers.put(key, String.valueOf(value)));
 
-        StepOutcome authFailure = RestAuthorization.apply("rest.verify", target, properties, authenticator, headers);
-        if (authFailure != null) {
-            return authFailure;
+        RestAuthorization.Applied applied = RestAuthorization.apply("rest.verify", target, properties, authenticator, headers);
+        if (applied.failure() != null) {
+            return applied.failure();
         }
 
-        RestExchange.Sent sent = RestExchange.send(connector, method, url, null, headers, resolution.timeouts());
-        return judge(sent.result(), expect, method, url, captureRequested).withEvidence(sent.evidence());
+        RestAuthorization.Attempt<RestExchange.Sent> attempt = RestAuthorization.send("rest.verify", target,
+                properties, authenticator, headers, applied,
+                () -> RestExchange.send(connector, method, url, null, headers, resolution.timeouts()), RestExchange::status);
+        RestExchange.Sent sent = attempt.sent();
+        if (attempt.failure() != null) {
+            return attempt.failure().withEvidence(sent.evidence());
+        }
+        return RestAuthorization.noteRelogin(judge(sent.result(), expect, method, url, captureRequested),
+                attempt.reloginStatus()).withEvidence(sent.evidence());
     }
 
     private static StepOutcome judge(OperationResult<RestResponse> result, Map<String, Object> expect, String method,

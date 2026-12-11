@@ -298,28 +298,43 @@ public class TestDataGenerator {
     private static final String UPPER = "ABCDEFGHJKLMNPQRSTUVWXYZ";
     private static final String LOWER = "abcdefghijkmnopqrstuvwxyz";
     private static final String DIGITS = "23456789";
-    /** Symbols AD's complexity policy counts as special characters. */
-    private static final String SYMBOLS = "!#$%&*@^";
-    private static final int PASSWORD_LENGTH = 16;
-
     /**
      * A random password of 16 characters with at least one upper-case letter, lower-case letter,
      * digit and symbol, so it meets Active Directory's default complexity policy (ITF-33). From
      * {@link SecureRandom}; new on every call.
      */
     public String generatePassword() {
-        String all = UPPER + LOWER + DIGITS + SYMBOLS;
-        List<Character> chars = new java.util.ArrayList<>(PASSWORD_LENGTH);
-        chars.add(UPPER.charAt(RANDOM.nextInt(UPPER.length())));
-        chars.add(LOWER.charAt(RANDOM.nextInt(LOWER.length())));
-        chars.add(DIGITS.charAt(RANDOM.nextInt(DIGITS.length())));
-        chars.add(SYMBOLS.charAt(RANDOM.nextInt(SYMBOLS.length())));
-        while (chars.size() < PASSWORD_LENGTH) {
-            chars.add(all.charAt(RANDOM.nextInt(all.length())));
-        }
+        return generatePassword(PasswordRules.DEFAULT);
+    }
+
+    /**
+     * A random password following {@code rules} (ITF-78): the required characters of each kind
+     * first, then any allowed character, shuffled. Letters and digits leave out look-alikes
+     * (I, O, l, 0, 1). From {@link SecureRandom}; new on every call.
+     *
+     * @throws IllegalArgumentException when {@link PasswordRules#problem} is not empty
+     */
+    public String generatePassword(PasswordRules rules) {
+        rules.problem().ifPresent(problem -> {
+            throw new IllegalArgumentException("password rules are invalid: " + problem);
+        });
+        String symbols = rules.symbols() > 0 ? rules.symbolSet() : "";
+        String all = UPPER + LOWER + DIGITS + symbols;
+        List<Character> chars = new java.util.ArrayList<>(rules.length());
+        addRandom(chars, UPPER, rules.upper());
+        addRandom(chars, LOWER, rules.lower());
+        addRandom(chars, DIGITS, rules.digits());
+        addRandom(chars, symbols, rules.symbols());
+        addRandom(chars, all, rules.length() - chars.size());
         java.util.Collections.shuffle(chars, RANDOM);
-        StringBuilder password = new StringBuilder(PASSWORD_LENGTH);
+        StringBuilder password = new StringBuilder(rules.length());
         chars.forEach(password::append);
         return password.toString();
+    }
+
+    private static void addRandom(List<Character> chars, String from, int count) {
+        for (int i = 0; i < count; i++) {
+            chars.add(from.charAt(RANDOM.nextInt(from.length())));
+        }
     }
 }

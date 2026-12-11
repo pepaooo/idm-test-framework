@@ -54,4 +54,30 @@ class ShippedExamplesTest {
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> EngineFactory.validator(registry).validate(scenario, "x.yaml"))
                 .hasMessageContaining("neither 'dn' nor 'find'");
     }
+
+    @Test
+    @DisplayName("The login-token API example validates and names its key and policy (ITF-78)")
+    void testUsermgmtLoginValidates() throws Exception {
+        com.idm.test.connector.rest.client.IdmRestConnector connector =
+                new com.idm.test.connector.rest.client.IdmRestConnector(org.springframework.web.client.RestClient.create());
+        com.idm.test.connector.rest.config.RestProperties properties = new com.idm.test.connector.rest.config.RestProperties();
+        com.idm.test.connector.rest.client.RestAuthenticator authenticator =
+                com.idm.test.connector.rest.client.RestAuthenticator.withoutOAuth();
+        Map<String, StepType> registry = new LinkedHashMap<>();
+        for (StepType step : new StepType[]{
+                new com.idm.test.engine.steps.RestRequestStep(connector, properties, authenticator),
+                new com.idm.test.engine.steps.RestVerifyStep(connector, properties, authenticator),
+                new com.idm.test.engine.steps.HttpRequestStep(connector, properties, authenticator)}) {
+            registry.put(step.name(), step);
+        }
+        try (InputStream yaml = Files.newInputStream(Path.of("..", "docs", "guides", "examples", "usermgmt-login.yaml"))) {
+            var scenario = ScenarioLoader.load(yaml, "usermgmt-login.yaml");
+            assertThatCode(() -> EngineFactory.validator(registry).validate(scenario, "usermgmt-login.yaml"))
+                    .doesNotThrowAnyException();
+            var needs = com.idm.test.wiring.ScenarioNeeds.of(java.util.List.of(scenario));
+            org.assertj.core.api.Assertions.assertThat(needs.restTargets()).containsExactly("usermgmt");
+            org.assertj.core.api.Assertions.assertThat(needs.encryptionKeys()).containsExactly("usermgmt");
+            org.assertj.core.api.Assertions.assertThat(needs.passwordPolicies()).containsExactly("usermgmt");
+        }
+    }
 }

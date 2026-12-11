@@ -304,8 +304,8 @@ public final class ConnectionTester implements AutoCloseable {
                 SoapProperties soap = binder.bind("idm.test.soap", SoapProperties.class).orElseGet(SoapProperties::new);
                 RealEnvironmentGuards.requireCredentials(Set.of(), true, new RestProperties(), soap, environment, locale);
             }
-            case FOLDER, HOST -> {
-                // the probe checks the folder itself; a host is tested through testHost
+            case FOLDER, HOST, KEY -> {
+                // the probe checks the folder itself or the key; a host is tested through testHost
             }
         }
     }
@@ -319,12 +319,17 @@ public final class ConnectionTester implements AutoCloseable {
                     properties.get(prefix + "password"));
             case DATABASE -> database(properties.get(prefix + "jdbc-url"), properties.get(prefix + "username"),
                     properties.get(prefix + "password"), properties.get(prefix + "driver-class-name"), drivers);
-            case REST -> "true".equalsIgnoreCase(String.valueOf(properties.get(prefix + "use-oauth")).strip())
+            // a login target has a login path or username; a leftover login password alone is not one
+            case REST -> !blank(properties.get(prefix + "login.path")) || !blank(properties.get(prefix + "login.username"))
+                    ? login(system.name(), properties)
+                    : "true".equalsIgnoreCase(String.valueOf(properties.get(prefix + "use-oauth")).strip())
                     ? oauth(system.name(), properties.get(prefix + "oauth-client-name"), properties)
                     : http(properties.get(prefix + "base-url"), properties.get(prefix + "username"),
                     properties.get(prefix + "password"), false);
             case FOLDER -> folder(system.name(), properties);
             case HOST -> Outcome.failed("runner.ui.lab.host.saveFirst", system.name());
+            case KEY -> key(system.name(), properties.get(prefix + "key"), properties.get(prefix + "nonce-length"),
+                    properties.get(prefix + "tag-length"));
             case SOAP -> {
                 String url = properties.get(prefix + "url");
                 if (blank(url)) {
@@ -580,6 +585,49 @@ public final class ConnectionTester implements AutoCloseable {
         };
     }
 
+    /** Checks an encryption key as the runner would load it, without any network (ITF-78); never shows the key. */
+    private static Outcome key(String name, String base64, String nonce, String tag) {
+        Integer nonceLength;
+        Integer tagLength;
+        try {
+            nonceLength = blank(nonce) ? null : Integer.valueOf(nonce.strip());
+        } catch (NumberFormatException e) {
+            return Outcome.failed("engine.expr.encrypt.nonceLength", name);
+        }
+        try {
+            tagLength = blank(tag) ? null : Integer.valueOf(tag.strip());
+        } catch (NumberFormatException e) {
+            return Outcome.failed("engine.expr.encrypt.tagLength", name);
+        }
+        return com.idm.test.engine.expr.EncryptionKeys.problem(base64, nonceLength, tagLength)
+                .map(problem -> Outcome.failed(problem, name))
+                .orElseGet(() -> Outcome.ok("runner.ui.lab.connected.key"));
+    }
+
+    /** Logs in as a run would (ITF-78); the token is never shown. */
+    private Outcome login(String target, Map<String, String> properties) {
+        ConfigurableEnvironment environment = new AbstractEnvironment() {
+        };
+        environment.getPropertySources().addFirst(new MapPropertySource("lab", new LinkedHashMap<>(properties)));
+        RestProperties rest = Binder.get(environment).bind("idm.test", RestProperties.class).orElseGet(RestProperties::new);
+        RestProperties.RestApiConfig config = rest.getRest().get(target);
+        int millis = (int) Math.min(Integer.MAX_VALUE, timeout.toMillis());
+        config.setConnectTimeout(millis);
+        config.setReadTimeout(millis);
+        String where = where(config.getBaseUrl() + config.getLogin().getPath());
+        RestAuthenticator.Authorization authorization = RestAuthenticator.withoutOAuth().authorize(target, config);
+        if (!authorization.isFailure()) {
+            return Outcome.ok("runner.ui.lab.connected.login");
+        }
+        String detail = authorization.problem().english();
+        return switch (authorization.errorType()) {
+            case AUTHENTICATION_ERROR -> Outcome.failed("runner.ui.lab.credentialsRejected", detail);
+            case NETWORK_ERROR -> Outcome.failed("runner.ui.lab.unreachable", where, detail);
+            case TIMEOUT -> Outcome.failed("runner.ui.lab.timeout", where, String.valueOf(timeout.toSeconds()));
+            default -> Outcome.failed("runner.ui.lab.failed", detail);
+        };
+    }
+
     /** A GET of {@code url}; for SOAP only 200 counts, for REST any answer but 401 and 403. */
     private Outcome http(String url, String username, String password, boolean wsdl) {
         URI uri;
@@ -639,7 +687,7 @@ public final class ConnectionTester implements AutoCloseable {
             case REST -> where(properties.get(prefix + "base-url"));
             case SOAP -> where(firstNonBlank(properties.get(prefix + "url"), properties.get(prefix + "resource-url")));
             // the folder's settings name: a path is not shown
-            case FOLDER, HOST -> system.name();
+            case FOLDER, HOST, KEY -> system.name();
         };
     }
 

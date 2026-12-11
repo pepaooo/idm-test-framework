@@ -82,6 +82,12 @@ A parameter's value can be:
   - The syntax and the names an expression reads are checked when the file loads.
   - Every expression can call three list functions, `containsAll`, `excludesAll` and
     `sameMembers`; see **Checking lists** under [`http.verify`](#httpverify).
+  - Every expression can also call `encrypt('<key>', text)`, which returns `text` encrypted with
+    the AES/GCM key `idm.test.encryption.<key>` as Base64, for APIs that want a password sent
+    encrypted: `password: "js:{ encrypt('usermgmt', user.password) }"`. The text and the result
+    are masked by value wherever they appear. An unknown key name, a `null` or `undefined` text or
+    the wrong number of arguments fails the step, never showing the text or the key. See
+    [encryption keys](configuration.md#encryption-keys).
 
 **Names come from three places:**
 
@@ -100,7 +106,7 @@ A parameter's value can be:
   letters, digits or underscores. If a step has nothing to capture and you declare `as:`, the step
   fails. Each step's **Captures** line below says what it binds.
 - A fixture, `set:` or `as:` name can't reuse a name already bound (it would shadow it), and can't
-  be one of the list functions' names (`containsAll`, `excludesAll`, `sameMembers`). Both are
+  be one of the helper functions' names (`containsAll`, `excludesAll`, `sameMembers`, `encrypt`). Both are
   rejected when the file loads.
 
 `set:` is written as a step:
@@ -156,6 +162,26 @@ fixtures:
   it meets Active Directory's default complexity policy. It is masked as `****` wherever it appears,
   under any key: in messages, evidence, the results file, the reports, `run.log` and the workbench.
   Use it instead of writing a password in the scenario.
+- **`password:`** (with `generate: random-user` only) generates the password to a system's rules
+  instead (ITF-78). Give the rules inline, name a policy from the settings, or both, the inline
+  keys overriding the policy's:
+
+  ```yaml
+  fixtures:
+    user:
+      generate: random-user
+      password: { policy: usermgmt }                          # idm.test.password-policies.usermgmt
+    other:
+      generate: random-user
+      password: { length: 12, symbols: 2, symbolSet: "@#" }   # inline
+  ```
+
+  The keys are `length` (4–128, default 16), the minimums `upper`, `lower`, `digits` and
+  `symbols` (default 1 each; 0 leaves a class out of the required characters), `symbolSet`
+  (default `!#$%&*@^`; printable, no letters, digits or spaces) and `policy`. The minimums can't
+  add up to more than `length`. Inline rules are checked when the file loads; a policy name before
+  the run. The generated password is masked like any `random-user` password, and
+  `values.password` still overrides it.
 - **`values`** are literal: `${…}` and `js:{…}` inside them are not evaluated.
 - An unknown generator is rejected when the file loads.
 
@@ -1207,8 +1233,8 @@ Scenarios name things. Configuration says where they are. The details live in th
 reference; this section says where to look.
 
 - **REST and HTTP targets:** `target: idm` means `idm.test.rest.idm.base-url`. A target
-  authenticates with its own settings (basic authentication, or an OAuth2 client-credentials
-  token), never with values in the scenario. A step's own `Authorization` header replaces the
+  authenticates with its own settings (basic authentication, an OAuth2 client-credentials
+  token, or a token from a login endpoint), never with values in the scenario. A step's own `Authorization` header replaces the
   target's for that request only, which is how you test bad credentials. See
   [REST API configuration](configuration.md#rest-api-configuration).
 - **Databases:** `database: sap` means `idm.test.databases.sap`. See
@@ -1249,6 +1275,9 @@ the [configuration reference](configuration.md).
 | `rest.<target>.base-url` | `rest.*`, `http.*` with `target: <target>` | the target's base URL; the step's `path` is appended |
 | `rest.<target>.username`, `password` | `rest.*`, `http.*` | Basic authentication for that target |
 | `rest.<target>.use-oauth`, `oauth-client-name` | `rest.*`, `http.*` | an OAuth2 client-credentials token from that `spring.security.oauth2.client.registration` entry |
+| `rest.<target>.login.*` | `rest.*`, `http.*` | a token from a login endpoint, renewed when it expires; see [login-token APIs](configuration.md#rest-api-configuration) |
+| `encryption.<name>.key`, `nonce-length`, `tag-length` | `encrypt('<name>', …)` in expressions | an AES/GCM key |
+| `password-policies.<name>.*` | fixtures with `password: { policy: <name> }` | password rules for generated passwords |
 | `rest.<target>.connect-timeout`, `read-timeout` | `rest.*`, `http.*` | milliseconds to connect and to wait for the response (10 000 / 30 000); a slow response fails the attempt |
 | `files.<folder>.*` | `file.*` with `folder: <folder>` | a folder: its path, access and file format |
 | `commands.<name>.*` | `exec.*` with `command: <name>` | a registered command: executable, arguments, parameters, environment, limits |
@@ -1322,8 +1351,9 @@ rewritten after every scenario, so an interrupted run still has one.
   `authorization`, `credential`, `apikey`, `api_key`, `api-key` or `cookie` (matched anywhere in the
   key, case-insensitive, at any depth) are shown as `***` in the report, and written as `***` in the
   JSON results too, in steps and cleanup entries alike.
-  Masking by name also hides, by value (`****`), every value given under such a key and every
-  `random-user` password, wherever it appears: a password sent under an ordinary key such as
+  Masking by name also hides, by value (`****`), every value given under such a key, every
+  `random-user` password, the text and result of every `encrypt(…)` call, and a login target's
+  token and login password, wherever they appear: a password sent under an ordinary key such as
   `newValue` is masked too. Any other secret written into a description, a message, or a value under
   an ordinary key appears as written — keep secrets in target and database settings.
 - **Printing** or saving as PDF expands every scenario.

@@ -130,6 +130,7 @@ public final class ScenarioValidator {
                 throw new ValidationException(sourceName, Message.of("validation.fixture.unknownGenerator",
                         fixture.getKey(), generator, new TreeSet<>(generatorNames)));
             }
+            validatePasswordRules(fixture.getKey(), fixture.getValue(), sourceName);
         }
 
         Set<String> known = new LinkedHashSet<>(scenario.fixtures().keySet());
@@ -426,6 +427,37 @@ public final class ScenarioValidator {
             if (!known.contains(reference)) {
                 throw locate.at(Message.of("validation.cleanup.unknownRef", reference));
             }
+        }
+    }
+
+    /**
+     * A fixture's {@code password:} (ITF-78): only beside {@code generate: random-user}; known
+     * properties and integers; inline rules that can generate a password. A named policy is checked
+     * before the run, where the settings are known.
+     */
+    private static void validatePasswordRules(String fixture, FixtureSpec spec, String sourceName) {
+        if (spec.password() == null) {
+            return;
+        }
+        if (!"random-user".equals(spec.generate())) {
+            throw new ValidationException(sourceName, Message.of("validation.fixture.passwordWithoutGenerator", fixture));
+        }
+        Map<String, Object> rules = spec.password();
+        try {
+            if (rules.containsKey(PasswordRuleSpec.POLICY)) {
+                Map<String, Object> withoutPolicy = new java.util.LinkedHashMap<>(rules);
+                withoutPolicy.remove(PasswordRuleSpec.POLICY);
+                // Keys and integers only: the policy's own values are unknown until the run.
+                PasswordRuleSpec.resolve(fixture, withoutPolicy, Map.of());
+            } else {
+                PasswordRuleSpec.resolve(fixture, rules, Map.of());
+            }
+        } catch (com.idm.test.engine.i18n.KeyedArgumentException e) {
+            if (rules.containsKey(PasswordRuleSpec.POLICY)
+                    && PasswordRuleSpec.isInvalidRules(e.detail())) {
+                return;
+            }
+            throw new ValidationException(sourceName, e.detail());
         }
     }
 }

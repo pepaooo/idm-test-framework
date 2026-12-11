@@ -812,4 +812,52 @@ class ScenarioValidatorTest {
                 .satisfies(e -> assertThat(spanish(e)).isEqualTo("t.yaml, paso 1 (ldap.create): parámetro desconocido"
                         + " 'attribtes'. ldap.create acepta: [as, attributes, description, dn]"));
     }
+
+    private Scenario withPassword(String generate, Map<String, Object> password) {
+        return new Scenario("Test", null,
+                Map.of("user", new FixtureSpec(generate, Map.of(), password)),
+                List.of(new StepSpec("ldap.create", Map.of("dn", "cn=${user.userId},ou=users"))));
+    }
+
+    @Test
+    @DisplayName("password: needs generate: random-user (ITF-78)")
+    void testPasswordRulesNeedGenerator() {
+        assertThatThrownBy(() -> validator.validate(withPassword(null, Map.of("length", 12)), "p.yaml"))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("fixture 'user'")
+                .hasMessageContaining("random-user");
+    }
+
+    @Test
+    @DisplayName("password: rejects an unknown property, listing the known ones (ITF-78)")
+    void testPasswordRulesUnknownKey() {
+        assertThatThrownBy(() -> validator.validate(withPassword("random-user", Map.of("size", 3)), "p.yaml"))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("size")
+                .hasMessageContaining("symbolSet");
+    }
+
+    @Test
+    @DisplayName("password: rejects a number that is not an integer (ITF-78)")
+    void testPasswordRulesNotInteger() {
+        assertThatThrownBy(() -> validator.validate(withPassword("random-user", Map.of("length", "x")), "p.yaml"))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("length");
+    }
+
+    @Test
+    @DisplayName("password: rejects inline rules that cannot generate a password (ITF-78)")
+    void testPasswordRulesInvalid() {
+        assertThatThrownBy(() -> validator.validate(withPassword("random-user", Map.of("length", 3)), "p.yaml"))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("'user'")
+                .hasMessageContaining("4");
+    }
+
+    @Test
+    @DisplayName("password: with a policy passes validation; the policy is checked before the run (ITF-78)")
+    void testPasswordRulesPolicyAccepted() {
+        assertThatCode(() -> validator.validate(withPassword("random-user", Map.of("policy", "usermgmt", "length", 14)), "p.yaml"))
+                .doesNotThrowAnyException();
+    }
 }

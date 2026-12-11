@@ -519,4 +519,119 @@ class RunServiceTest {
         assertThat(Files.readString(outcome.folder().resolve("report.html"))).doesNotContain(password);
         assertThat(Files.readString(outcome.folder().resolve("run.log"))).doesNotContain(password);
     }
+
+    @Test
+    @DisplayName("A policy's password is sent encrypted with the named key, and neither form appears in what the run writes (ITF-78)")
+    void testPolicyPasswordEncryptedAndMasked() throws Exception {
+        byte[] keyBytes = new byte[32];
+        for (int i = 0; i < keyBytes.length; i++) {
+            keyBytes[i] = (byte) (i * 5 + 1);
+        }
+        String key = java.util.Base64.getEncoder().encodeToString(keyBytes);
+        Path ws = workspace();
+        Path settings = ws.resolve("config/application-lab.yml");
+        Files.writeString(settings, Files.readString(settings).replace("    executor:",
+                "    password-policies:\n      usermgmt:\n        length: 12\n        symbols: 0\n"
+                        + "    encryption:\n      usermgmt:\n        key: ${IDM_TEST_USERMGMT_AES}\n    executor:"));
+        Files.writeString(ws.resolve("secrets.env"), "IDM_TEST_USERMGMT_AES=" + key + "\n", StandardOpenOption.APPEND);
+        lab.wireMock().stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(
+                urlEqualTo("/tenant-" + TENANT_SECRET + "/accounts")).willReturn(okJson("{\"id\": 7}")));
+        LabFixture.scenario(ws, "encrypted.yaml", """
+                name: Encrypted
+                fixtures:
+                  user:
+                    generate: random-user
+                    password: { policy: usermgmt }
+                steps:
+                  - rest.request:
+                      target: tenant
+                      method: POST
+                      path: /accounts
+                      body:
+                        username: "${user.userId}"
+                        password: "js:{ encrypt('usermgmt', user.password) }"
+                """);
+        Recorder recorder = new Recorder();
+        RunService service = new RunService(CLOCK, false);
+
+        RunOutcome outcome = service.run(request(ws), recorder, () -> false);
+
+        assertThat(outcome.passed()).as(String.join("\n", recorder.events)).isEqualTo(1);
+        String body = lab.wireMock().findAll(com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor(
+                urlEqualTo("/tenant-" + TENANT_SECRET + "/accounts"))).getLast().getBodyAsString();
+        String encrypted = body.replaceAll("(?s).*\"password\"\\s*:\\s*\"([^\"]+)\".*", "$1");
+        byte[] all = java.util.Base64.getDecoder().decode(encrypted);
+        javax.crypto.Cipher cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(javax.crypto.Cipher.DECRYPT_MODE, new javax.crypto.spec.SecretKeySpec(keyBytes, "AES"),
+                new javax.crypto.spec.GCMParameterSpec(128, java.util.Arrays.copyOfRange(all, 0, 12)));
+        String password = new String(cipher.doFinal(all, 12, all.length - 12), java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(password).matches("[A-Za-z0-9]{12}");
+        String events = String.join("\n", recorder.texts.stream().map(String::valueOf).toList());
+        for (String secret : List.of(password, encrypted, key)) {
+            assertThat(events).doesNotContain(secret);
+            assertThat(Files.readString(outcome.folder().resolve("results.json"))).doesNotContain(secret);
+            assertThat(Files.readString(outcome.folder().resolve("report.html"))).doesNotContain(secret);
+            assertThat(Files.readString(outcome.folder().resolve("run.log"))).doesNotContain(secret);
+        }
+    }
+
+    @Test
+    @DisplayName("A run naming an unknown encryption key is refused before anything connects (ITF-78)")
+    void testUnknownEncryptionKeyRefused() throws Exception {
+        Path ws = workspace();
+        LabFixture.scenario(ws, "nokey.yaml", """
+                name: No key
+                steps:
+                  - rest.request:
+                      target: tenant
+                      method: POST
+                      path: /accounts
+                      body: { password: "js:{ encrypt('missing', 'x') }" }
+                """);
+        Recorder recorder = new Recorder();
+
+        RunOutcome outcome = new RunService(CLOCK, false).run(request(ws), recorder, () -> false);
+
+        assertThat(recorder.events).anySatisfy(event -> assertThat(event).startsWith("refused runner.guard.encryptionKeyMissing"));
+        assertThat(outcome.passed()).isZero();
+    }
+
+    @Test
+    @DisplayName("A login target's token and login password appear nowhere the run writes (ITF-78)")
+    void testLoginTokenMasked() throws Exception {
+        String token = "Tok3n-From-Login-55";
+        String loginPassword = "Login-Pass-Probe-8";
+        Path ws = workspace();
+        Path settings = ws.resolve("config/application-lab.yml");
+        Files.writeString(settings, Files.readString(settings).replace("    executor:",
+                "      usermgmt:\n        base-url: " + lab.wireMock().baseUrl() + "/um\n"
+                        + "        login:\n          path: /auth-server/login\n          username: svc\n"
+                        + "          password: ${IDM_TEST_UM_LOGIN}\n    executor:"));
+        Files.writeString(ws.resolve("secrets.env"), "IDM_TEST_UM_LOGIN=" + loginPassword + "\n", StandardOpenOption.APPEND);
+        lab.wireMock().stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(urlEqualTo("/um/auth-server/login"))
+                .willReturn(com.github.tomakehurst.wiremock.client.WireMock.aResponse().withStatus(200)
+                        .withHeader("Authorization", "Bearer " + token)));
+        lab.wireMock().stubFor(get(urlEqualTo("/um/v1/users/x")).willReturn(okJson("{\"echo\": \"" + token + "\"}")));
+        LabFixture.scenario(ws, "login.yaml", """
+                name: Login
+                steps:
+                  - http.request:
+                      target: usermgmt
+                      method: GET
+                      path: /v1/users/x
+                      description: "reads a user"
+                """);
+        Recorder recorder = new Recorder();
+
+        RunOutcome outcome = new RunService(CLOCK, false).run(request(ws), recorder, () -> false);
+
+        assertThat(outcome.passed()).as(String.join("\n", recorder.events)).isEqualTo(1);
+        String events = String.join("\n", recorder.texts.stream().map(String::valueOf).toList());
+        for (String secret : List.of(token, loginPassword)) {
+            assertThat(events).doesNotContain(secret);
+            assertThat(Files.readString(outcome.folder().resolve("results.json"))).doesNotContain(secret);
+            assertThat(Files.readString(outcome.folder().resolve("report.html"))).doesNotContain(secret);
+            assertThat(Files.readString(outcome.folder().resolve("run.log"))).doesNotContain(secret);
+        }
+    }
 }

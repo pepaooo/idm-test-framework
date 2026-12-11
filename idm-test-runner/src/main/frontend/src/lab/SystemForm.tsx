@@ -3,7 +3,8 @@ import { api, ApiProblem, withQuery } from '../api/client';
 import { Badge } from '../components/Badge';
 import { t } from '../i18n';
 import { DeleteConnectionDialog } from './DeleteConnectionDialog';
-import { DIRECTORY_TYPES, FOLDER_ACCESS, newSystemId, OAUTH_KEYS, SYSTEM_NAME, templateFields } from './fieldTemplates';
+import { DIRECTORY_TYPES, FOLDER_ACCESS, LOGIN_KEYS, newSystemId, REST_AUTHS, restAuthOf, shownFor, SYSTEM_NAME, templateFields } from './fieldTemplates';
+import type { RestAuth } from './fieldTemplates';
 import { HostApproval } from './HostApproval';
 import type { LabField, LabKind, LabSystem, LabView, TestResult } from './types';
 
@@ -46,6 +47,8 @@ export function SystemForm({ system, existingIds, templates, profile, readOnly, 
   const [kind, setKind] = useState<LabKind>(() => (existingIds.includes('ldap') ? 'database' : 'ldap'));
   const [name, setName] = useState('');
   const [edits, setEdits] = useState<Record<string, string>>({});
+  /** The Authentication select of a REST target, once chosen; until then it follows the settings (ITF-78). */
+  const [chosenAuth, setChosenAuth] = useState<RestAuth | null>(null);
   /** Saved secrets being replaced (their empty input is shown). */
   const [changing, setChanging] = useState<ReadonlySet<string>>(new Set());
   /** Secret inputs with something typed in them (a flag only, never the text). */
@@ -83,13 +86,41 @@ export function SystemForm({ system, existingIds, templates, profile, readOnly, 
   const focusNext = useRef<string | null>(null);
 
   const adding = system === null;
-  const fields = system ? system.fields : templateFields(templates[kind], kind, (key) => edits[key] ?? '');
   const original = (field: LabField) => (field.secret ? '' : (field.value ?? ''));
   const current = (field: LabField) => edits[field.key] ?? original(field);
+  const isRest = (system?.kind ?? kind) === 'rest';
+  const auth: RestAuth = chosenAuth ?? restAuthOf(system ? system.fields : [], current);
+  const fields = system
+    ? system.fields
+    : templateFields(templates[kind], kind, (key) => edits[key] ?? '', isRest ? auth : undefined);
   // busy: nothing typed while a save or test is out (it would be emptied when that finishes)
   const editable = (field: LabField) => !readOnly && busy === null && field.state !== 'environment';
-  const useOauth = fields.some((f) => f.key === 'use-oauth') && current(fields.find((f) => f.key === 'use-oauth')!).trim().toLowerCase() === 'true';
-  const shown = fields.filter((f) => !OAUTH_KEYS.has(f.key) || useOauth);
+  const shown = isRest ? fields.filter((f) => shownFor(f.key, auth)) : fields;
+  /**
+   * Switches a REST target's authentication: Use OAuth follows the choice, and the plain values of the
+   * other kinds' fields are emptied (a login block beside a username is refused on save).
+   */
+  const chooseAuth = (next: RestAuth) => {
+    setChosenAuth(next);
+    setEdits((before) => {
+      const after = { ...before };
+      for (const field of fields) {
+        if (field.secret) continue;
+        let value: string | undefined = after[field.key];
+        if (field.key === 'use-oauth') {
+          value = next === 'oauth' ? 'true' : original(field) === '' ? '' : 'false';
+        } else if ((field.key === 'username' && next !== 'basic') || (LOGIN_KEYS.has(field.key) && next !== 'login')) {
+          value = '';
+        } else if (shownFor(field.key, next) && value === '') {
+          value = undefined; // back to what is saved
+        }
+        if (value === undefined || value === original(field)) delete after[field.key];
+        else after[field.key] = value;
+      }
+      return after;
+    });
+    setSaveError(null);
+  };
 
   const changedValues = () => {
     const values: Record<string, string> = {};
@@ -165,6 +196,7 @@ export function SystemForm({ system, existingIds, templates, profile, readOnly, 
       const view = await api.put<LabView>(withQuery('/api/lab', { profile }), { systemId, values, secrets });
       forgetSecrets(false);
       setEdits({});
+      setChosenAuth(null);
       setChanging(new Set());
       onSaved(view, systemId);
     } catch (e) {
@@ -233,6 +265,7 @@ export function SystemForm({ system, existingIds, templates, profile, readOnly, 
               // a new kind is a new form: nothing typed for the old one carries over
               setKind(event.target.value as LabKind);
               setEdits({});
+              setChosenAuth(null);
               setChanging(new Set());
               setTyped(new Set());
               setCleared(new Set());
@@ -245,6 +278,7 @@ export function SystemForm({ system, existingIds, templates, profile, readOnly, 
             {!existingIds.includes('soap') && <option value="soap">{t('ui.lab.kind.soap')}</option>}
             <option value="folder">{t('ui.lab.kind.folder')}</option>
             <option value="host">{t('ui.lab.kind.host')}</option>
+            <option value="key">{t('ui.lab.kind.key')}</option>
           </select>
           {kind !== 'soap' && (
             <>
@@ -302,20 +336,24 @@ export function SystemForm({ system, existingIds, templates, profile, readOnly, 
             </span>
           );
           if (field.key === 'use-oauth') {
+            // the Authentication select stands in Use OAuth's place (ITF-78)
             return (
               <div key={`${kind}:${field.key}`} className="lab-row">
-                {label}
+                <label htmlFor={id}>{t('ui.lab.auth')}</label>
                 <div className="lab-cell">
-                  <input
+                  <select
                     id={id}
-                    type="checkbox"
-                    checked={current(field).trim().toLowerCase() === 'true'}
+                    value={auth}
                     disabled={!editable(field)}
                     aria-describedby={describedBy}
-                    onChange={(event) =>
-                      setValue(field.key, event.target.checked ? 'true' : original(field) === '' ? '' : 'false')
-                    }
-                  />
+                    onChange={(event) => chooseAuth(event.target.value as RestAuth)}
+                  >
+                    {REST_AUTHS.map((choice) => (
+                      <option key={choice} value={choice}>
+                        {t(`ui.lab.auth.${choice}`)}
+                      </option>
+                    ))}
+                  </select>
                   {noteLine}
                 </div>
               </div>
@@ -493,6 +531,7 @@ export function SystemForm({ system, existingIds, templates, profile, readOnly, 
           disabled={!dirty || busy !== null}
           onClick={() => {
             setEdits({});
+            setChosenAuth(null);
             setChanging(new Set());
             forgetSecrets(false);
             setSaveError(null);

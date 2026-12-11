@@ -27,10 +27,10 @@ final class HttpExchange {
 
     /** A request ready to send, or the failure that stops it. */
     record Prepared(String method, String url, String body, Map<String, String> headers,
-                    Timeouts timeouts, StepOutcome failure) {
+                    Timeouts timeouts, StepOutcome failure, String target, RestAuthorization.Applied applied) {
 
         static Prepared failed(StepOutcome failure) {
-            return new Prepared(null, null, null, null, null, failure);
+            return new Prepared(null, null, null, null, null, failure, null, null);
         }
 
         boolean isFailure() {
@@ -71,11 +71,11 @@ final class HttpExchange {
             map.forEach((key, value) -> headers.put(String.valueOf(key), String.valueOf(value)));
         }
 
-        StepOutcome authFailure = RestAuthorization.apply(stepName, target, properties, authenticator, headers);
-        if (authFailure != null) {
-            return Prepared.failed(authFailure);
+        RestAuthorization.Applied applied = RestAuthorization.apply(stepName, target, properties, authenticator, headers);
+        if (applied.failure() != null) {
+            return Prepared.failed(applied.failure());
         }
-        return new Prepared(method, url, (String) rawBody, headers, resolution.timeouts(), null);
+        return new Prepared(method, url, (String) rawBody, headers, resolution.timeouts(), null, target, applied);
     }
 
     /** A request that went out: the connector's result and the evidence of the exchange. */
@@ -95,6 +95,23 @@ final class HttpExchange {
                 response == null ? null : response.body(),
                 millis, response == null ? result.getMessage() : null);
         return new Sent(result, evidence);
+    }
+
+    /**
+     * {@link #send}, logging in again and sending once more when a login target's token expired
+     * (ITF-78); see {@link RestAuthorization#send}.
+     */
+    static RestAuthorization.Attempt<Sent> sendWithLogin(String stepName, IdmRestConnector connector,
+                                                         RestProperties properties, RestAuthenticator authenticator,
+                                                         Prepared request) {
+        return RestAuthorization.send(stepName, request.target(), properties, authenticator, request.headers(),
+                request.applied(), () -> send(connector, request), HttpExchange::status);
+    }
+
+    /** The HTTP status of a send, or -1 when there was no response. */
+    static int status(Sent sent) {
+        return sent.result().isSuccess() && sent.result().getData().isPresent()
+                ? sent.result().getData().get().status() : -1;
     }
 
     /** The {status, headers, body} view both steps expose. */

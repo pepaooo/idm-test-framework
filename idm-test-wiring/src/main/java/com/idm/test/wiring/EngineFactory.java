@@ -5,7 +5,9 @@ import com.idm.test.core.engine.TestExecutor;
 import com.idm.test.engine.expr.ExpressionEvaluator;
 import com.idm.test.engine.FixtureFactory;
 import com.idm.test.engine.ScenarioEngine;
+import com.idm.test.engine.expr.EncryptionKeys;
 import com.idm.test.engine.result.SecretValues;
+import com.idm.test.utils.data.PasswordRules;
 import com.idm.test.engine.ScenarioValidator;
 import com.idm.test.engine.spi.StepType;
 import com.idm.test.utils.data.TestDataGenerator;
@@ -31,13 +33,24 @@ public final class EngineFactory {
     public static ScenarioEngine engine(Map<String, StepType> registry, TestDataGenerator generator,
                                         TestExecutor executor, TestExecutorProperties properties,
                                         SecretValues secretValues) {
+        return engine(registry, generator, executor, properties, secretValues, Map.of(), EncryptionKeys.empty());
+    }
+
+    /**
+     * An engine whose fixtures can name {@code policies} and whose expressions can {@code encrypt}
+     * with {@code keys}; what it encrypts and generates is added to {@code secretValues} (ITF-78).
+     */
+    public static ScenarioEngine engine(Map<String, StepType> registry, TestDataGenerator generator,
+                                        TestExecutor executor, TestExecutorProperties properties,
+                                        SecretValues secretValues, Map<String, PasswordRules> policies,
+                                        EncryptionKeys keys) {
         return new ScenarioEngine(
                 registry,
-                new FixtureFactory(generator),
+                new FixtureFactory(generator, policies),
                 executor,
                 properties.getDefaultTimeout(),
                 properties.getDefaultPollInterval(),
-                new ExpressionEvaluator(),
+                new ExpressionEvaluator(keys, secretValues),
                 secretValues);
     }
 }

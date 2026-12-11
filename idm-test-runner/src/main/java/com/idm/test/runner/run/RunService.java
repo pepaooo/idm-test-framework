@@ -47,6 +47,7 @@ import com.idm.test.runner.Workspace;
 import com.idm.test.utils.data.TestDataGenerator;
 import com.idm.test.wiring.DirectoryScenarioSource;
 import com.idm.test.wiring.EngineFactory;
+import com.idm.test.wiring.EngineSettings;
 import com.idm.test.wiring.RealEnvironmentGuards;
 import com.idm.test.wiring.RunInfos;
 import com.idm.test.wiring.RunRecorder;
@@ -556,8 +557,13 @@ public final class RunService {
                     context.getBean(DelimitedFileConnector.class),
                     context.getBean(CommandConnector.class),
                     commandApproval());
+            // A login target's token and login password are secrets by value (ITF-78)
+            EngineSettings.maskLogins(context.getBean(RestAuthenticator.class), context.getBean(RestProperties.class),
+                    mask.live());
+            Environment environment = context.getEnvironment();
             return EngineFactory.engine(registry, context.getBean(TestDataGenerator.class),
-                    context.getBean(TestExecutor.class), context.getBean(TestExecutorProperties.class), mask.live());
+                    context.getBean(TestExecutor.class), context.getBean(TestExecutorProperties.class), mask.live(),
+                    EngineSettings.passwordPolicies(environment), EngineSettings.encryptionKeys(environment));
         }
 
         /** The report header, its filter being the request's patterns rather than the JUnit runners' property. */

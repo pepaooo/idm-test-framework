@@ -411,6 +411,41 @@ class ConnectionTesterTest {
         assertNoSecret(rejected);
     }
 
+    @Test
+    @DisplayName("REST with login: Test connection logs in and never shows the token; a refusal is \"credentials rejected\" (ITF-78)")
+    void testRestLogin() {
+        wireMock.stubFor(post(urlEqualTo("/api/auth-server/login"))
+                .willReturn(aResponse().withStatus(200).withHeader("Authorization", "Bearer fake-login-token")));
+        Map<String, String> properties = props("idm.test.rest.usermgmt.base-url", wireMock.baseUrl() + "/api",
+                "idm.test.rest.usermgmt.login.path", "/auth-server/login",
+                "idm.test.rest.usermgmt.login.username", "tester",
+                "idm.test.rest.usermgmt.login.password", HTTP_PASSWORD);
+
+        ConnectionTester.Result ok = test("rest:usermgmt", properties);
+        assertThat(ok.ok()).as(ok.message()).isTrue();
+        assertThat(ok.message()).isEqualTo("Connected · logged in");
+        assertThat(ok.message()).doesNotContain("fake-login-token");
+
+        wireMock.stubFor(post(urlEqualTo("/api/auth-server/login")).willReturn(aResponse().withStatus(401)));
+        ConnectionTester.Result rejected = test("rest:usermgmt", properties);
+        assertThat(rejected.ok()).isFalse();
+        assertThat(rejected.message()).startsWith("credentials rejected");
+        assertNoSecret(rejected);
+    }
+
+    @Test
+    @DisplayName("REST: a login block left with only its password is tested as the basic target it is (ITF-78 review)")
+    void testRestPasswordOnlyLoginIsBasic() {
+        wireMock.stubFor(get(urlPathEqualTo("/IDMProv")).willReturn(aResponse().withStatus(200)));
+
+        ConnectionTester.Result result = test("rest:idm", props("idm.test.rest.idm.base-url", wireMock.baseUrl() + "/IDMProv",
+                "idm.test.rest.idm.username", "tester", "idm.test.rest.idm.password", HTTP_PASSWORD,
+                "idm.test.rest.idm.login.password", "old-login-pass"));
+
+        assertThat(result.ok()).as(result.message()).isTrue();
+        assertThat(result.message()).isEqualTo("Connected · HTTP 200");
+    }
+
     // --- SOAP -------------------------------------------------------------------------------------
 
     @Test

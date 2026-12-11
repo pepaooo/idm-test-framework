@@ -72,25 +72,31 @@ public final class RestRequestStep implements StepType {
         StepValues.toMap(params.get("headers"))
                 .forEach((key, value) -> headers.put(key, String.valueOf(value)));
 
-        StepOutcome authFailure = RestAuthorization.apply("rest.request", target, properties, authenticator, headers);
-        if (authFailure != null) {
-            return authFailure;
+        RestAuthorization.Applied applied = RestAuthorization.apply("rest.request", target, properties, authenticator, headers);
+        if (applied.failure() != null) {
+            return applied.failure();
         }
 
         String method = String.valueOf(params.get("method"));
-        RestExchange.Sent sent = RestExchange.send(connector, method, url, body, headers, resolution.timeouts());
+        RestAuthorization.Attempt<RestExchange.Sent> attempt = RestAuthorization.send("rest.request", target,
+                properties, authenticator, headers, applied,
+                () -> RestExchange.send(connector, method, url, body, headers, resolution.timeouts()), RestExchange::status);
+        RestExchange.Sent sent = attempt.sent();
+        if (attempt.failure() != null) {
+            return attempt.failure().withEvidence(sent.evidence());
+        }
         OperationResult<RestResponse> result = sent.result();
 
         if (!result.isSuccess() || result.getData().isEmpty()) {
-            return StepOutcome.failure(Message.of("step.rest.request.failed",
+            return RestAuthorization.noteRelogin(StepOutcome.failure(Message.of("step.rest.request.failed",
                     url, ConnectorProblems.request(method, url, result)),
-                    result.getErrorType().orElse(ErrorType.UNKNOWN_ERROR)).withEvidence(sent.evidence());
+                    result.getErrorType().orElse(ErrorType.UNKNOWN_ERROR)), attempt.reloginStatus()).withEvidence(sent.evidence());
         }
 
         RestResponse response = result.getData().get();
 
-        return StepOutcome.success(Message.of("step.rest.request.returned", method, url, response.status()),
-                captureOf(response)).withEvidence(sent.evidence());
+        return RestAuthorization.noteRelogin(StepOutcome.success(Message.of("step.rest.request.returned", method, url,
+                response.status()), captureOf(response)), attempt.reloginStatus()).withEvidence(sent.evidence());
     }
 
     /**

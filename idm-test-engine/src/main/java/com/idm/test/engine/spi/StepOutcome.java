@@ -72,6 +72,12 @@ public record StepOutcome(boolean success, String message, Object value, boolean
         return new StepOutcome(success, message, value, isFinal, evidence, detail, kind, checks);
     }
 
+    /** This outcome with {@code detail} as its message, everything else kept (ITF-78: a note around it). */
+    public StepOutcome withDetail(Message detail) {
+        return new StepOutcome(success, com.idm.test.engine.i18n.Messages.english(detail), value, isFinal, evidence,
+                detail, kind, checks);
+    }
+
     /** This outcome, carrying the comparisons the step made. */
     public StepOutcome withChecks(List<Check> checks) {
         return new StepOutcome(success, message, value, isFinal, evidence, detail, kind, checks);

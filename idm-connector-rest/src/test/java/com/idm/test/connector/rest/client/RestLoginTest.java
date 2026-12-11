@@ -274,6 +274,19 @@ class RestLoginTest {
     }
 
     @Test
+    @DisplayName("A token that arrives already prefixed is heard bare too, so an echo of it can be masked")
+    void testOnTokenHearsBareTokenOfPrefixedAnswer() {
+        loginAnswers("Bearer t9-bare");
+        List<String> heard = new ArrayList<>();
+        RestAuthenticator authenticator = RestAuthenticator.withoutOAuth();
+        authenticator.onToken(heard::add);
+
+        authenticator.authorize("usermgmt", login());
+
+        assertThat(heard).contains("t9-bare", "Bearer t9-bare");
+    }
+
+    @Test
     @DisplayName("No failure message carries the username, the password or a token")
     void testNoSecretsInMessages() {
         RestProperties.RestApiConfig config = login();

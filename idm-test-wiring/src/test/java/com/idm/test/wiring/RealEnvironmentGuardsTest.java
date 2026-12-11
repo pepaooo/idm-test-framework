@@ -1185,4 +1185,33 @@ class RealEnvironmentGuardsTest {
                 .isInstanceOf(RealEnvironmentGuards.Refusal.class)
                 .hasMessageContaining("idm.test.encryption.unset.key");
     }
+
+    @Test
+    @DisplayName("A login target needs its path, username and password set (ITF-78)")
+    void testLoginCredentialsRequired() {
+        RestProperties rest = new RestProperties();
+        RestProperties.RestApiConfig config = new RestProperties.RestApiConfig();
+        config.setBaseUrl("https://api.example.com/api");
+        RestProperties.LoginConfig login = new RestProperties.LoginConfig();
+        login.setPath("/auth-server/login");
+        login.setUsername("svc");
+        config.setLogin(login);
+        rest.getRest().put("usermgmt", config);
+
+        assertThatThrownBy(() -> RealEnvironmentGuards.requireCredentials(Set.of("usermgmt"), false, rest,
+                new SoapProperties(), new MockEnvironment(), java.util.Locale.ENGLISH))
+                .isInstanceOf(RealEnvironmentGuards.Refusal.class)
+                .hasMessageContaining("idm.test.rest.usermgmt.login.password");
+
+        login.setPassword("${IDM_TEST_REST_USERMGMT_LOGIN_PASSWORD}");
+        assertThatThrownBy(() -> RealEnvironmentGuards.requireCredentials(Set.of("usermgmt"), false, rest,
+                new SoapProperties(), new MockEnvironment(), java.util.Locale.ENGLISH))
+                .isInstanceOf(RealEnvironmentGuards.Refusal.class)
+                .hasMessageContaining("idm.test.rest.usermgmt.login.password");
+
+        login.setPassword("Real-Pass-1");
+        assertThatCode(() -> RealEnvironmentGuards.requireCredentials(Set.of("usermgmt"), false, rest,
+                new SoapProperties(), new MockEnvironment(), java.util.Locale.ENGLISH))
+                .doesNotThrowAnyException();
+    }
 }

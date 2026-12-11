@@ -74,9 +74,11 @@ final class LoginTokens {
             }
             state.header = login.header();
             state.proven = false;
+            String bare = bare(login.header());
             listeners.forEach(listener -> {
                 listener.accept(login.token());
                 listener.accept(login.header());
+                listener.accept(bare);
             });
             return RestAuthenticator.Authorization.of(state.header, note(target, config));
         }
@@ -215,6 +217,12 @@ final class LoginTokens {
             node = map.get(key);
         }
         return node instanceof String text ? text : null;
+    }
+
+    /** The credential after the scheme of a header value ({@code Bearer abc} gives {@code abc}). */
+    private static String bare(String header) {
+        int space = header.indexOf(' ');
+        return space < 0 ? header : header.substring(space + 1).strip();
     }
 
     /** The header value: the token as-is when it already starts with the prefix, in any case. */

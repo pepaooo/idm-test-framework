@@ -557,6 +557,12 @@ public final class RunService {
                     context.getBean(DelimitedFileConnector.class),
                     context.getBean(CommandConnector.class),
                     commandApproval());
+            // A login target's token and login password are secrets by value (ITF-78)
+            RestAuthenticator authenticator = context.getBean(RestAuthenticator.class);
+            authenticator.onToken(mask.live()::add);
+            context.getBean(RestProperties.class).getRest().values().stream()
+                    .filter(config -> config.getLogin() != null && config.getLogin().getPassword() != null)
+                    .forEach(config -> mask.live().add(config.getLogin().getPassword()));
             Environment environment = context.getEnvironment();
             return EngineFactory.engine(registry, context.getBean(TestDataGenerator.class),
                     context.getBean(TestExecutor.class), context.getBean(TestExecutorProperties.class), mask.live(),

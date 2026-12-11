@@ -319,7 +319,9 @@ public final class ConnectionTester implements AutoCloseable {
                     properties.get(prefix + "password"));
             case DATABASE -> database(properties.get(prefix + "jdbc-url"), properties.get(prefix + "username"),
                     properties.get(prefix + "password"), properties.get(prefix + "driver-class-name"), drivers);
-            case REST -> "true".equalsIgnoreCase(String.valueOf(properties.get(prefix + "use-oauth")).strip())
+            case REST -> properties.keySet().stream().anyMatch(key -> key.startsWith(prefix + "login."))
+                    ? login(system.name(), properties)
+                    : "true".equalsIgnoreCase(String.valueOf(properties.get(prefix + "use-oauth")).strip())
                     ? oauth(system.name(), properties.get(prefix + "oauth-client-name"), properties)
                     : http(properties.get(prefix + "base-url"), properties.get(prefix + "username"),
                     properties.get(prefix + "password"), false);
@@ -576,6 +578,30 @@ public final class ConnectionTester implements AutoCloseable {
             case AUTHENTICATION_ERROR -> Outcome.failed("runner.ui.lab.credentialsRejected", detail);
             case NETWORK_ERROR -> Outcome.failed("runner.ui.lab.unreachable", where(tokenUri), detail);
             case TIMEOUT -> Outcome.failed("runner.ui.lab.timeout", where(tokenUri), String.valueOf(timeout.toSeconds()));
+            default -> Outcome.failed("runner.ui.lab.failed", detail);
+        };
+    }
+
+    /** Logs in as a run would (ITF-78); the token is never shown. */
+    private Outcome login(String target, Map<String, String> properties) {
+        ConfigurableEnvironment environment = new AbstractEnvironment() {
+        };
+        environment.getPropertySources().addFirst(new MapPropertySource("lab", new LinkedHashMap<>(properties)));
+        RestProperties rest = Binder.get(environment).bind("idm.test", RestProperties.class).orElseGet(RestProperties::new);
+        RestProperties.RestApiConfig config = rest.getRest().get(target);
+        int millis = (int) Math.min(Integer.MAX_VALUE, timeout.toMillis());
+        config.setConnectTimeout(millis);
+        config.setReadTimeout(millis);
+        String where = where(config.getBaseUrl() + config.getLogin().getPath());
+        RestAuthenticator.Authorization authorization = RestAuthenticator.withoutOAuth().authorize(target, config);
+        if (!authorization.isFailure()) {
+            return Outcome.ok("runner.ui.lab.connected.login");
+        }
+        String detail = authorization.problem().english();
+        return switch (authorization.errorType()) {
+            case AUTHENTICATION_ERROR -> Outcome.failed("runner.ui.lab.credentialsRejected", detail);
+            case NETWORK_ERROR -> Outcome.failed("runner.ui.lab.unreachable", where, detail);
+            case TIMEOUT -> Outcome.failed("runner.ui.lab.timeout", where, String.valueOf(timeout.toSeconds()));
             default -> Outcome.failed("runner.ui.lab.failed", detail);
         };
     }

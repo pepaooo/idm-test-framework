@@ -573,7 +573,9 @@ public final class RealEnvironmentGuards {
                 continue;
             }
             String prefix = "idm.test.rest." + target + ".";
-            if (config.isUseOauth()) {
+            if (config.getLogin() != null) {
+                requireLogin(target, config.getLogin(), locale);
+            } else if (config.isUseOauth()) {
                 requireOAuthClient(target, config.getOauthClientName(), environment, locale);
             } else {
                 requirePair(prefix + "username", config.getUsername(), prefix + "password", config.getPassword(),
@@ -632,6 +634,19 @@ public final class RealEnvironmentGuards {
         }
         if (hasPassword && password.equals(placeholder.password())) {
             refusePlaceholder(passwordProperty, locale);
+        }
+    }
+
+    /** A login target needs its path, username and password, none of them an unresolved placeholder (ITF-78). */
+    private static void requireLogin(String target, RestProperties.LoginConfig login, Locale locale) {
+        String prefix = "idm.test.rest." + target + ".login.";
+        for (String[] setting : new String[][]{{"path", login.getPath()}, {"username", login.getUsername()},
+                {"password", login.getPassword()}}) {
+            String value = setting[1];
+            if (value == null || value.isBlank() || value.contains("${")) {
+                String property = prefix + setting[0];
+                throw refusal(locale, Message.of("runner.guard.loginMissing", property, target, variableFor(property)));
+            }
         }
     }
 

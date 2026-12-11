@@ -182,11 +182,16 @@ class LabControllerTest {
 
         assertThat(templates).as("templates").isNotNull();
         assertThat(templates.properties().stream().map(Map.Entry::getKey).toList())
-                .containsExactly("ldap", "database", "rest", "soap", "folder", "host");
+                .containsExactly("ldap", "database", "rest", "soap", "folder", "host", "key");
         JsonNode rest = templates.get("rest");
         assertThat(templateKeys(rest, f -> true)).containsExactly("label", "base-url", "username", "password", "use-oauth",
-                "oauth-client-name", "client-id", "client-secret", "token-uri", "scope");
-        assertThat(templateKeys(rest, f -> f.get("secret").asBoolean())).containsExactly("password", "client-secret");
+                "oauth-client-name", "client-id", "client-secret", "token-uri", "scope", "login.path", "login.username",
+                "login.password", "login.username-field", "login.password-field", "login.token-from", "login.token-prefix",
+                "login.relogin-on");
+        assertThat(templateKeys(rest, f -> f.get("secret").asBoolean()))
+                .containsExactly("password", "client-secret", "login.password");
+        assertThat(templateKeys(templates.get("key"), f -> true)).containsExactly("key", "nonce-length", "tag-length");
+        assertThat(templateKeys(templates.get("key"), f -> f.get("required").asBoolean())).containsExactly("key");
         assertThat(templateKeys(rest, f -> f.get("required").asBoolean())).containsExactly("base-url");
         assertThat(templateKeys(templates.get("ldap"), f -> f.get("required").asBoolean())).containsExactly("url");
         assertThat(templateKeys(templates.get("database"), f -> f.get("required").asBoolean())).containsExactly("jdbc-url");
@@ -582,6 +587,72 @@ class LabControllerTest {
         JsonNode untested = system(lab(server, "lab"), "ldap");
         assertThat(untested.get("status").asString()).isEqualTo("untested");
         assertThat(untested.get("lastTest").get("ok").asBoolean()).isFalse();
+    }
+
+    @Test
+    @DisplayName("A login target saves its login block, its password only to secrets.env, never returned (ITF-78)")
+    void testSaveLoginTarget() throws IOException {
+        Path ws = openWorkspace(server);
+
+        Response saved = put(server, "lab", "rest:usermgmt", Map.of("base-url", "https://api.example.com/api",
+                "login.path", "/auth-server/login", "login.username", "svc", "login.relogin-on", "401, 403"),
+                Map.of("login.password", "fake-login-pass-7"));
+
+        assertThat(saved.status()).as(saved.body()).isEqualTo(200);
+        assertThat(saved.body()).doesNotContain("fake-login-pass-7");
+        assertThat(SecretsEnv.read(ws.resolve("secrets.env")))
+                .containsEntry("IDM_TEST_REST_USERMGMT_LOGIN_PASSWORD", "fake-login-pass-7");
+        assertThat(Files.readString(ws.resolve("config/application-lab.yml")))
+                .contains("        login:\n          path: /auth-server/login\n          username: svc\n")
+                .contains("password: ${IDM_TEST_REST_USERMGMT_LOGIN_PASSWORD}")
+                .doesNotContain("fake-login-pass-7");
+        JsonNode target = system(lab(server, "lab"), "rest:usermgmt");
+        assertThat(field(target, "login.password").get("state").asString()).isEqualTo("set");
+        assertThat(field(target, "login.password").get("value").isNull()).isTrue();
+        assertThat(field(target, "login.path").get("required").asBoolean()).isTrue();
+        assertThat(lab(server, "lab").toString()).doesNotContain("fake-login-pass-7");
+    }
+
+    @Test
+    @DisplayName("A login block beside Use OAuth or a username is refused on save (ITF-78)")
+    void testSaveLoginConflict() throws IOException {
+        openWorkspace(server);
+
+        Response oauth = put(server, "lab", "rest:usermgmt", Map.of("base-url", "https://api.example.com/api",
+                "use-oauth", "true", "oauth-client-name", "c", "login.path", "/auth-server/login"), Map.of());
+        Response basic = put(server, "lab", "rest:other", Map.of("base-url", "https://api.example.com/api",
+                "username", "svc", "login.path", "/auth-server/login"), Map.of());
+
+        assertThat(oauth.status()).as(oauth.body()).isEqualTo(400);
+        assertThat(oauth.body()).contains("login");
+        assertThat(basic.status()).as(basic.body()).isEqualTo(400);
+    }
+
+    @Test
+    @DisplayName("An encryption key saves to secrets.env, is never returned, and Test connection checks it offline (ITF-78)")
+    void testEncryptionKey() throws IOException {
+        Path ws = openWorkspace(server);
+        String key = java.util.Base64.getEncoder().encodeToString(new byte[32]);
+        String shortKey = java.util.Base64.getEncoder().encodeToString(new byte[20]);
+
+        Response saved = put(server, "lab", "key:usermgmt", Map.of(), Map.of("key", key));
+
+        assertThat(saved.status()).as(saved.body()).isEqualTo(200);
+        assertThat(SecretsEnv.read(ws.resolve("secrets.env"))).containsEntry("IDM_TEST_ENCRYPTION_USERMGMT_KEY", key);
+        JsonNode view = lab(server, "lab");
+        assertThat(view.toString()).doesNotContain(key);
+        assertThat(field(system(view, "key:usermgmt"), "key").get("state").asString()).isEqualTo("set");
+
+        Response good = UiHttp.send(server, "POST", "/api/lab/test", JSON.writeValueAsString(
+                Map.of("systemId", "key:usermgmt", "profile", "lab", "values", Map.of(), "secrets", Map.of())));
+        Response bad = UiHttp.send(server, "POST", "/api/lab/test", JSON.writeValueAsString(
+                Map.of("systemId", "key:usermgmt", "profile", "lab", "values", Map.of(), "secrets", Map.of("key", shortKey))));
+
+        assertThat(JSON.readTree(good.body()).get("ok").asBoolean()).as(good.body()).isTrue();
+        JsonNode failed = JSON.readTree(bad.body());
+        assertThat(failed.get("ok").asBoolean()).isFalse();
+        assertThat(failed.get("message").asString()).contains("16, 24 or 32 bytes");
+        assertThat(good.body() + bad.body()).doesNotContain(key).doesNotContain(shortKey);
     }
 
     @Test

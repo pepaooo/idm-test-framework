@@ -165,6 +165,19 @@ class RestLoginTest {
     }
 
     @Test
+    @DisplayName("A password left from basic authentication, without a username, doesn't stop a login target")
+    void testLeftoverBasicPasswordIgnored() {
+        loginAnswers("Bearer t5");
+        RestProperties.RestApiConfig config = login();
+        config.setPassword("old-basic-pass");
+
+        RestAuthenticator.Authorization authorization = RestAuthenticator.withoutOAuth().authorize("usermgmt", config);
+
+        assertThat(authorization.isFailure()).as(String.valueOf(authorization.problem())).isFalse();
+        assertThat(authorization.header()).isEqualTo("Bearer t5");
+    }
+
+    @Test
     @DisplayName("Half-given or conflicting login settings fail before anything is sent")
     void testConfigErrors() {
         RestProperties.RestApiConfig oauth = login();

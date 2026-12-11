@@ -102,7 +102,7 @@ public final class LabSettings {
     // --- systems and fields ---------------------------------------------------------------------
 
     public enum Kind {
-        LDAP, DATABASE, REST, SOAP, FOLDER, HOST;
+        LDAP, DATABASE, REST, SOAP, FOLDER, HOST, KEY;
 
         public String json() {
             return name().toLowerCase(Locale.ROOT);
@@ -137,7 +137,26 @@ public final class LabSettings {
             new FieldSpec("client-id", "runner.ui.lab.field.clientId", false, true),
             new FieldSpec("client-secret", "runner.ui.lab.field.clientSecret", true, true),
             new FieldSpec("token-uri", "runner.ui.lab.field.tokenUri", false, true),
-            new FieldSpec("scope", "runner.ui.lab.field.scope", false, true));
+            new FieldSpec("scope", "runner.ui.lab.field.scope", false, true),
+            // ITF-78: logging in at an endpoint and reusing its token
+            new FieldSpec("login.path", "runner.ui.lab.field.loginPath", false, false),
+            new FieldSpec("login.username", "runner.ui.lab.field.loginUsername", false, false),
+            new FieldSpec("login.password", "runner.ui.lab.field.loginPassword", true, false),
+            new FieldSpec("login.username-field", "runner.ui.lab.field.loginUsernameField", false, false),
+            new FieldSpec("login.password-field", "runner.ui.lab.field.loginPasswordField", false, false),
+            new FieldSpec("login.token-from", "runner.ui.lab.field.loginTokenFrom", false, false),
+            new FieldSpec("login.token-prefix", "runner.ui.lab.field.loginTokenPrefix", false, false),
+            new FieldSpec("login.relogin-on", "runner.ui.lab.field.loginReloginOn", false, false));
+
+    /** An encryption key for encrypt() ({@code idm.test.encryption.<name>}, ITF-78). */
+    private static final List<FieldSpec> KEY_FIELDS = List.of(
+            new FieldSpec("key", "runner.ui.lab.field.key", true, false),
+            new FieldSpec("nonce-length", "runner.ui.lab.field.nonceLength", false, false),
+            new FieldSpec("tag-length", "runner.ui.lab.field.tagLength", false, false));
+
+    /** The REST fields of a login block (ITF-78). */
+    static final List<String> LOGIN_KEYS = List.of("login.path", "login.username", "login.password",
+            "login.username-field", "login.password-field", "login.token-from", "login.token-prefix", "login.relogin-on");
     private static final List<FieldSpec> SOAP_FIELDS = List.of(
             new FieldSpec("label", "runner.ui.lab.field.label", false, false),
             new FieldSpec("url", "runner.ui.lab.field.roleServiceUrl", false, false),
@@ -198,6 +217,7 @@ public final class LabSettings {
                 case "rest" -> new SystemRef(id, Kind.REST, name);
                 case "folder" -> new SystemRef(id, Kind.FOLDER, name);
                 case "host" -> new SystemRef(id, Kind.HOST, name);
+                case "key" -> new SystemRef(id, Kind.KEY, name);
                 default -> throw new IllegalArgumentException("not a system id: " + id);
             };
         }
@@ -211,6 +231,7 @@ public final class LabSettings {
                 case SOAP -> "idm.test.soap";
                 case FOLDER -> "idm.test.files." + name;
                 case HOST -> "idm.test.hosts." + name;
+                case KEY -> "idm.test.encryption." + name;
             };
         }
 
@@ -222,6 +243,7 @@ public final class LabSettings {
                 case SOAP -> SOAP_FIELDS;
                 case FOLDER -> FOLDER_FIELDS;
                 case HOST -> HOST_FIELDS;
+                case KEY -> KEY_FIELDS;
             };
         }
 
@@ -253,6 +275,7 @@ public final class LabSettings {
                 case SOAP -> Message.of("runner.ui.lab.name.soap");
                 case FOLDER -> Message.of("runner.ui.lab.name.folder", name);
                 case HOST -> Message.of("runner.ui.lab.name.host", name);
+                case KEY -> Message.of("runner.ui.lab.name.key", name);
             };
         }
 
@@ -264,6 +287,7 @@ public final class LabSettings {
                 case SOAP -> 4;
                 case FOLDER -> 5;
                 case HOST -> 6;
+                case KEY -> 7;
             };
         }
     }
@@ -433,6 +457,7 @@ public final class LabSettings {
             needs.databases().forEach(db -> use(users, "database:" + db, entry.getKey()));
             needs.restTargets().forEach(target -> use(users, "rest:" + target, entry.getKey()));
             needs.folders().forEach(folder -> use(users, "folder:" + folder, entry.getKey()));
+            needs.encryptionKeys().forEach(key -> use(users, "key:" + key, entry.getKey()));
             needs.commands().forEach(command -> use(users, COMMAND_PREFIX + command, entry.getKey()));
             if (needs.soap()) {
                 use(users, "soap", entry.getKey());
@@ -694,7 +719,7 @@ public final class LabSettings {
             case DATABASE -> ScenarioNeeds.DB;
             case REST -> ScenarioNeeds.REST;
             case FOLDER -> ScenarioNeeds.FILE;
-            case SOAP, HOST -> null;
+            case SOAP, HOST, KEY -> null;
         };
         Set<String> uncertain = new TreeSet<>(usage.unreadable());
         usage.unresolved().forEach((scenario, kinds) -> {
@@ -746,6 +771,11 @@ public final class LabSettings {
     }
 
     /** The fields a system needs: its URL, the OAuth client when it uses OAuth, a password when a user is given. */
+    /** Whether a REST target's values give it a login block: any login setting but the secret (ITF-78). */
+    private static boolean login(Map<String, String> effective) {
+        return LOGIN_KEYS.stream().filter(key -> !key.equals("login.password")).anyMatch(key -> !blank(effective.get(key)));
+    }
+
     private static Set<String> required(SystemRef ref, Map<String, String> effective, boolean[] soapUse) {
         Set<String> required = new LinkedHashSet<>();
         switch (ref.kind()) {
@@ -763,7 +793,9 @@ public final class LabSettings {
             }
             case REST -> {
                 required.add("base-url");
-                if ("true".equalsIgnoreCase(String.valueOf(effective.get("use-oauth")).strip())) {
+                if (login(effective)) {
+                    required.addAll(List.of("login.path", "login.username", "login.password"));
+                } else if ("true".equalsIgnoreCase(String.valueOf(effective.get("use-oauth")).strip())) {
                     required.addAll(List.of("oauth-client-name", "client-id", "client-secret", "token-uri"));
                 } else if (!blank(effective.get("username"))) {
                     required.add("password");
@@ -771,6 +803,7 @@ public final class LabSettings {
             }
             case FOLDER -> required.add("path");
             case HOST -> required.addAll(List.of("address", "user", "host-key"));
+            case KEY -> required.add("key");
             case SOAP -> {
                 if (soapUse[0] || !soapUse[1]) {
                     required.add("url");
@@ -951,6 +984,11 @@ public final class LabSettings {
                 case "hosts" -> {
                     if (parts.length >= 5) {
                         ids.add(HOST_PREFIX + parts[3]);
+                    }
+                }
+                case "encryption" -> {
+                    if (parts.length >= 5) {
+                        ids.add("key:" + parts[3]);
                     }
                 }
                 default -> {
@@ -1280,6 +1318,15 @@ public final class LabSettings {
         }
         if (ref.kind() == Kind.LDAP) {
             checkDirectoryType(plain);
+        }
+        if (ref.kind() == Kind.REST) {
+            // ITF-78: a login block is the target's only authentication, as the runner requires
+            Map<String, String> effective = new LinkedHashMap<>();
+            resolved.forEach((key, r) -> effective.put(key, plain.containsKey(key) ? plain.get(key) : r.value()));
+            boolean oauth = "true".equalsIgnoreCase(String.valueOf(effective.get("use-oauth")).strip());
+            if (login(effective) && (oauth || !blank(effective.get("username")))) {
+                throw ApiError.badRequest("runner.ui.lab.loginConflict", shownName);
+            }
         }
         for (Map.Entry<String, String> entry : all) {
             Resolved r = resolved.get(entry.getKey());

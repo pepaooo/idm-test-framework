@@ -65,7 +65,7 @@ export interface HostInfo {
 export interface LabSystem {
   /** `ldap`, `soap`, `directory:<name>`, `database:<name>`, `rest:<name>`, `folder:<name>`, `host:<name>` or `command:<name>`. */
   id: string;
-  kind: 'ldap' | 'database' | 'rest' | 'soap' | 'folder' | 'host' | 'command';
+  kind: 'ldap' | 'database' | 'rest' | 'soap' | 'folder' | 'host' | 'key' | 'command';
   name: string;
   usedByScenarios: string[];
   fields: LabField[];

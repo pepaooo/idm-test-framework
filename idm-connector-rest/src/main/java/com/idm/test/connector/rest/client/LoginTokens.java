@@ -130,7 +130,8 @@ final class LoginTokens {
     /** A configuration error, or null when the login block can be used. */
     static RestAuthenticator.Authorization configProblem(String target, RestProperties.RestApiConfig config) {
         RestProperties.LoginConfig login = config.getLogin();
-        if (config.isUseOauth() || present(config.getUsername()) || present(config.getPassword())) {
+        // a password without a username is no basic authentication: it doesn't conflict (a lab form may leave one)
+        if (config.isUseOauth() || present(config.getUsername())) {
             return RestAuthenticator.Authorization.failed(ErrorType.CONFIGURATION_ERROR, RestProblem.Kind.LOGIN_CONFLICT, target);
         }
         String missing = !present(login.getPath()) ? "path"

@@ -304,8 +304,8 @@ public final class ConnectionTester implements AutoCloseable {
                 SoapProperties soap = binder.bind("idm.test.soap", SoapProperties.class).orElseGet(SoapProperties::new);
                 RealEnvironmentGuards.requireCredentials(Set.of(), true, new RestProperties(), soap, environment, locale);
             }
-            case FOLDER, HOST -> {
-                // the probe checks the folder itself; a host is tested through testHost
+            case FOLDER, HOST, KEY -> {
+                // the probe checks the folder itself or the key; a host is tested through testHost
             }
         }
     }
@@ -327,6 +327,8 @@ public final class ConnectionTester implements AutoCloseable {
                     properties.get(prefix + "password"), false);
             case FOLDER -> folder(system.name(), properties);
             case HOST -> Outcome.failed("runner.ui.lab.host.saveFirst", system.name());
+            case KEY -> key(system.name(), properties.get(prefix + "key"), properties.get(prefix + "nonce-length"),
+                    properties.get(prefix + "tag-length"));
             case SOAP -> {
                 String url = properties.get(prefix + "url");
                 if (blank(url)) {
@@ -582,6 +584,25 @@ public final class ConnectionTester implements AutoCloseable {
         };
     }
 
+    /** Checks an encryption key as the runner would load it, without any network (ITF-78); never shows the key. */
+    private static Outcome key(String name, String base64, String nonce, String tag) {
+        Integer nonceLength;
+        Integer tagLength;
+        try {
+            nonceLength = blank(nonce) ? null : Integer.valueOf(nonce.strip());
+        } catch (NumberFormatException e) {
+            return Outcome.failed("engine.expr.encrypt.nonceLength", name);
+        }
+        try {
+            tagLength = blank(tag) ? null : Integer.valueOf(tag.strip());
+        } catch (NumberFormatException e) {
+            return Outcome.failed("engine.expr.encrypt.tagLength", name);
+        }
+        return com.idm.test.engine.expr.EncryptionKeys.problem(base64, nonceLength, tagLength)
+                .map(problem -> Outcome.failed(problem, name))
+                .orElseGet(() -> Outcome.ok("runner.ui.lab.connected.key"));
+    }
+
     /** Logs in as a run would (ITF-78); the token is never shown. */
     private Outcome login(String target, Map<String, String> properties) {
         ConfigurableEnvironment environment = new AbstractEnvironment() {
@@ -665,7 +686,7 @@ public final class ConnectionTester implements AutoCloseable {
             case REST -> where(properties.get(prefix + "base-url"));
             case SOAP -> where(firstNonBlank(properties.get(prefix + "url"), properties.get(prefix + "resource-url")));
             // the folder's settings name: a path is not shown
-            case FOLDER, HOST -> system.name();
+            case FOLDER, HOST, KEY -> system.name();
         };
     }
 

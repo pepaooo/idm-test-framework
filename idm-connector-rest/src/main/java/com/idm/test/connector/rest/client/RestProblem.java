@@ -64,8 +64,8 @@ public record RestProblem(Kind kind, List<Object> values) {
             case TOKEN_REJECTED_DESCRIBED -> tokenFailed() + "[" + text(2) + "] " + text(3);
             case TOKEN_FAILED -> tokenFailed() + text(2);
             case TOKEN_FAILED_CAUSE -> tokenFailed() + text(2) + ": " + text(3);
-            case LOGIN_CONFLICT -> "REST target '" + text(0) + "' has a login block and also use-oauth or a username"
-                    + " and password; give it one kind of authentication";
+            case LOGIN_CONFLICT -> "REST target '" + text(0) + "' has a login block and also use-oauth or a username;"
+                    + " give it one kind of authentication";
             case LOGIN_INCOMPLETE -> "REST target '" + text(0) + "' has a login block without " + text(1)
                     + "; set idm.test.rest." + text(0) + ".login." + text(1);
             case LOGIN_BAD_TOKEN_FROM -> "REST target '" + text(0) + "' has login.token-from '" + text(1)

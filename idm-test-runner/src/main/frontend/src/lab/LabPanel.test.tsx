@@ -347,13 +347,27 @@ describe('Lab panel', () => {
     expect(within(form).getByText('needed')).toBeInTheDocument();
   });
 
-  it('REST shows the OAuth fields only when Use OAuth is on', async () => {
+  it('REST shows the OAuth fields only when Authentication is OAuth2', async () => {
     start();
     const form = await selectTab(await openPanel(), /IdM REST/);
     expect(within(form).queryByLabelText(/^Client ID/)).not.toBeInTheDocument();
-    await userEvent.click(within(form).getByLabelText(/^Use OAuth/));
+    await userEvent.selectOptions(within(form).getByLabelText('Authentication'), 'oauth');
     expect(within(form).getByLabelText(/^Client ID/)).toBeInTheDocument();
     expect(within(form).getByLabelText(/^Client secret/)).toHaveAttribute('type', 'password');
+    expect(within(form).queryByLabelText(/^Username/)).not.toBeInTheDocument();
+  });
+
+  it('REST: choosing Login shows the login fields and hides username, password and OAuth (ITF-78)', async () => {
+    start();
+    const form = await selectTab(await openPanel(), /IdM REST/);
+    expect(within(form).queryByLabelText(/^Login path/)).not.toBeInTheDocument();
+    await userEvent.selectOptions(within(form).getByLabelText('Authentication'), 'login');
+    expect(within(form).getByLabelText(/^Login path/)).toBeInTheDocument();
+    expect(within(form).getByLabelText(/^Login password/)).toHaveAttribute('type', 'password');
+    expect(within(form).getByLabelText(/^Token from/)).toBeInTheDocument();
+    expect(within(form).queryByLabelText(/^Username/)).not.toBeInTheDocument();
+    expect(within(form).queryByLabelText(/^Password/)).not.toBeInTheDocument();
+    expect(within(form).queryByLabelText(/^Client ID/)).not.toBeInTheDocument();
   });
 
   it('in a read-only tab the panel cannot save, but can still test', async () => {
@@ -565,18 +579,39 @@ describe('Lab panel', () => {
       expect(within(form).getAllByText('needed')).toHaveLength(2);
       await userEvent.selectOptions(within(form).getByLabelText('Kind'), 'rest');
       expect(within(form).getByLabelText(/^Base URL/)).toBeRequired();
-      await userEvent.click(within(form).getByLabelText(/^Use OAuth/));
+      await userEvent.selectOptions(within(form).getByLabelText('Authentication'), 'oauth');
       expect(within(form).getByLabelText(/^Client ID/)).toBeRequired();
       expect(within(form).getByLabelText(/^Client secret/)).toBeRequired();
+      await userEvent.selectOptions(within(form).getByLabelText('Authentication'), 'login');
+      expect(within(form).getByLabelText(/^Login path/)).toBeRequired();
+      expect(within(form).getByLabelText(/^Login username/)).toBeRequired();
+      expect(within(form).getByLabelText(/^Login password/)).toBeRequired();
+      expect(within(form).getByLabelText(/^Token prefix/)).not.toBeRequired();
     });
 
-    it('turning Use OAuth off drops the typed client secret: the form is no longer dirty', async () => {
+    it('an encryption key can be added; its key is a secret field (ITF-78)', async () => {
+      let saved: unknown;
+      start({ systems: [directory('ready')], onSave: (_p, body) => ((saved = body), { body: { systems: [directory('ready')] } }) });
+      const panel = await openPanel();
+      await userEvent.click(within(panel).getByRole('button', { name: '+ add' }));
+      const form = within(panel).getByRole('tabpanel');
+      await userEvent.selectOptions(within(form).getByLabelText('Kind'), 'key');
+      const key = within(form).getByLabelText(/^Key/);
+      expect(key).toHaveAttribute('type', 'password');
+      expect(key).toBeRequired();
+      await userEvent.type(within(form).getByLabelText(/^Name/), 'usermgmt');
+      await userEvent.type(key, TYPED);
+      await userEvent.click(within(form).getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(saved).toEqual({ systemId: 'key:usermgmt', values: {}, secrets: { key: TYPED } }));
+    });
+
+    it('leaving OAuth2 drops the typed client secret: the form is no longer dirty', async () => {
       start();
       const form = await selectTab(await openPanel(), /IdM REST/);
-      const oauth = within(form).getByLabelText(/^Use OAuth/);
-      await userEvent.click(oauth);
+      const auth = within(form).getByLabelText('Authentication');
+      await userEvent.selectOptions(auth, 'oauth');
       await userEvent.type(within(form).getByLabelText(/^Client secret/), TYPED);
-      await userEvent.click(oauth);
+      await userEvent.selectOptions(auth, 'basic');
       expect(within(form).queryByLabelText(/^Client secret/)).not.toBeInTheDocument();
       expect(within(form).getByRole('button', { name: 'Save' })).toBeDisabled();
     });

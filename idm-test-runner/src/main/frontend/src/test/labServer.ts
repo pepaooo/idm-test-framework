@@ -30,6 +30,18 @@ export function directory(status: LabSystem['status'] = 'ready'): LabSystem {
   };
 }
 
+/** The login fields of a REST target (ITF-78): key, label, secret. */
+const LOGIN_FIELDS: [string, string, boolean][] = [
+  ['login.path', 'Login path', false],
+  ['login.username', 'Login username', false],
+  ['login.password', 'Login password', true],
+  ['login.username-field', 'Login body: username field', false],
+  ['login.password-field', 'Login body: password field', false],
+  ['login.token-from', 'Token from (header:<name> or body:<path>)', false],
+  ['login.token-prefix', 'Token prefix', false],
+  ['login.relogin-on', 'Log in again on (statuses)', false],
+];
+
 export function rest(status: LabSystem['status'] = 'untested'): LabSystem {
   return {
     id: 'rest:idm',
@@ -47,6 +59,7 @@ export function rest(status: LabSystem['status'] = 'untested'): LabSystem {
       secret('client-secret', 'Client secret', 'not set', false),
       field('token-uri', 'Token URL', null, 'not set'),
       field('scope', 'Scope', null, 'not set'),
+      ...LOGIN_FIELDS.map(([key, label, isSecret]) => (isSecret ? secret(key, label, 'not set', false) : field(key, label, null, 'not set'))),
     ],
     status,
     lastTest: null,
@@ -206,6 +219,7 @@ export const TEMPLATES: Record<LabKind, LabField[]> = {
     templateField('client-secret', 'Client secret', true, false),
     templateField('token-uri', 'Token URL', false, false),
     templateField('scope', 'Scope', false, false),
+    ...LOGIN_FIELDS.map(([key, label, isSecret]) => templateField(key, label, isSecret, false)),
   ],
   soap: [
     templateField('label', 'Label', false, false),
@@ -235,6 +249,11 @@ export const TEMPLATES: Record<LabKind, LabField[]> = {
     templateField('password', 'Password', true, false),
     templateField('private-key-file', 'Private key file', false, false),
     templateField('private-key-passphrase', 'Key passphrase', true, false),
+  ],
+  key: [
+    templateField('key', 'Key (Base64)', true, true),
+    templateField('nonce-length', 'Nonce length (bytes)', false, false),
+    templateField('tag-length', 'Tag length (bits)', false, false),
   ],
 };
 

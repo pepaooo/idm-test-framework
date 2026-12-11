@@ -1,0 +1,38 @@
+# A user-management API that logs in at an endpoint and wants new passwords encrypted (ITF-78).
+# Settings this scenario needs (see docs/guides/login-token-apis.md):
+#   idm.test.rest.usermgmt          base-url and its login block
+#   idm.test.encryption.usermgmt    the AES key (Base64), from secrets.env
+#   idm.test.password-policies.usermgmt   the API's password rules
+name: Create a user through a login-token API and read it back
+description: The password is generated to the API's rules and sent encrypted; neither appears in any result.
+fixtures:
+  user:
+    generate: random-user
+    password: { policy: usermgmt }
+steps:
+  - rest.request:
+      target: usermgmt
+      method: POST
+      path: /v1/users
+      body:
+        username: "${user.userId}"
+        givenName: "${user.firstName}"
+        surname: "${user.lastName}"
+        email: "${user.email}"
+        password: "js:{ encrypt('usermgmt', user.password) }"
+      description: creates the user with an encrypted password
+      as: created
+  - rest.verify:
+      target: usermgmt
+      path: "/v1/users/${user.userId}"
+      expect:
+        status: 200
+        body: { username: "${user.userId}", email: "${user.email}" }
+      wait: { timeout: 2m, poll: 5s }
+      description: the user can be read back
+cleanup:
+  - rest.request:
+      target: usermgmt
+      method: DELETE
+      path: "/v1/users/${user.userId}"
+      description: removes the user

@@ -539,6 +539,7 @@ with the target's settings, and nothing is written in the scenario:
 |---|---|
 | `use-oauth: true` and `oauth-client-name: <registration>` | `Authorization: Bearer <token>`, a client-credentials token from that `spring.security.oauth2.client.registration` entry, cached and renewed by Spring Security |
 | `username` and `password` | `Authorization: Basic ...` |
+| a `login:` block | `Authorization: <token-prefix> <token>`, the token a login request returned (see below) |
 | neither | none |
 
 Only one of `username`/`password`, or `use-oauth` naming an unknown registration, fails the step
@@ -574,6 +575,88 @@ spring:
 - `<API>_CLIENT_ID` - OAuth2 client ID
 - `<API>_CLIENT_SECRET` - OAuth2 client secret
 - `<API>_TOKEN_URI` - Token endpoint URL
+
+**Login-token APIs (ITF-78).** Some APIs are not OAuth2: you `POST` a username and password to a
+login endpoint and get a token back, in a response header or in the JSON body, which every later
+request carries. Give such a target a `login:` block:
+
+```yaml
+idm:
+  test:
+    rest:
+      usermgmt:
+        base-url: https://api.example.com/api
+        login:
+          path: /auth-server/login            # appended to base-url; required
+          username: ${USERMGMT_USER}          # required
+          password: ${USERMGMT_PASSWORD}      # required; keep it in secrets.env
+          username-field: username            # JSON field names of the login body (these are the defaults)
+          password-field: password
+          token-from: header:Authorization    # default; or body:<dot.path>, e.g. body:data.accessToken
+          token-prefix: Bearer                # added with a space unless the token already starts with it; "" sends it bare
+          relogin-on: [401, 403]              # the statuses that mean "the token expired"; default [401]
+```
+
+- The login is `POST <base-url><path>` with `{"<username-field>": "<username>", "<password-field>":
+  "<password>"}` as JSON. It happens once, at the first request to the target, and the token is
+  reused for the rest of the run.
+- **Expiry.** A token is *proven* once a request with it got a status outside `relogin-on`. When a
+  proven token then gets a `relogin-on` status, the step logs in again and repeats the request
+  once; its message ends `(logged in again after a 403)`, and its evidence shows the repeated
+  request. Concurrent requests share one new login.
+- **No lockouts.** A `401` on a token that never worked means the account or the token is wrong:
+  the step fails at once, and the target is refused for the rest of the run, so a wrong password
+  is never retried into a lockout. Any other `relogin-on` status on a token that never worked (a
+  `403` while a role propagates) is just the step's status.
+- A login answered with `4xx` fails the step at once and refuses the target for the run; `5xx`, a
+  timeout or an unreachable server fail the attempt and are retried under `wait:`.
+- `login:` together with `use-oauth: true` or a `username`, a block without `path`, `username` or
+  `password`, or a `token-from` that is neither `header:<name>` nor `body:<path>` fails the step
+  before anything is sent. The runner refuses a run whose login target has no `path`, `username`
+  or `password` before anything connects.
+- The token and the login password are masked by value everywhere a run writes. No message ever
+  carries the username, the password, a token or a login response body.
+
+### Encryption keys
+
+`encrypt('<name>', text)` in an expression (see [writing scenarios](writing-scenarios.md#2-values))
+encrypts with the key `idm.test.encryption.<name>`:
+
+```yaml
+idm:
+  test:
+    encryption:
+      usermgmt:
+        key: ${USERMGMT_AES_KEY}   # Base64 of 16, 24 or 32 bytes (AES-128/192/256); keep it in secrets.env
+        nonce-length: 12           # bytes, 1-64; default 12
+        tag-length: 128            # bits: 96, 104, 112, 120 or 128; default 128
+```
+
+The result is `Base64(nonce ‖ ciphertext ‖ tag)` with AES/GCM, a fresh random nonce per call and no
+additional authenticated data, the format of the common Java and JavaScript snippets that use
+`GCMParameterSpec`. A run that names a key which isn't configured, or whose key is invalid, is
+refused before anything connects. The key, the text and the result are never shown.
+
+### Password policies
+
+A `random-user` fixture can generate its password to a system's rules (see
+[fixtures](writing-scenarios.md#3-fixtures)). Rules used by several scenarios go in the settings:
+
+```yaml
+idm:
+  test:
+    password-policies:
+      usermgmt:
+        length: 12          # 4-128; default 16
+        upper: 1            # minimum counts; default 1 each
+        lower: 1
+        digits: 1
+        symbols: 1
+        symbolSet: "@#$"    # the symbols to use; default !#$%&*@^
+```
+
+A run whose scenario names a policy that isn't configured, or is invalid, is refused before
+anything connects. Policies are edited in the profile file, not in the workbench.
 
 ### Test Executor Configuration
 

@@ -101,7 +101,7 @@ idm-test-framework/
 ├── idm-test-engine/         # YAML scenario engine: loader, validator, engine, 19 step types (Spring-free)
 ├── idm-connector-ldap/      # eDirectory/LDAP (EdirectoryConnector)
 ├── idm-connector-database/  # Multi-DB raw SQL (MultiDatabaseConnector)
-├── idm-connector-rest/      # IdmRestConnector, RestAuthenticator (basic/OAuth2), JDK HTTP client
+├── idm-connector-rest/      # IdmRestConnector, RestAuthenticator (basic/OAuth2/login token), JDK HTTP client
 ├── idm-connector-soap/      # Role and Resource service connectors (JAX-WS)
 ├── idm-connector-file/      # Delimited text files in named folders (DelimitedFileConnector, Commons CSV)
 ├── idm-connector-exec/      # Registered commands, no shell, per-machine approval (CommandConnector); on a host over SSH
@@ -130,7 +130,7 @@ Each connector does ONE thing:
 - **EdirectoryConnector**: LDAP CRUD operations; `find` by attribute; on a `type: active-directory` directory, `unicodePwd` passwords, `setEnabled` (the disabled bit of `userAccountControl`) and `login` checks (AD reason codes; `ldap.verify` allows at most 3 wrong passwords per step, ITF-33)
 - **MultiDatabaseConnector**: Execute raw SQL on any configured database
 - **IdmRestConnector**: Thin wrapper around Spring's RestClient
-- **RestAuthenticator**: Authorization header from a REST target's settings (basic, or OAuth2 client credentials via Spring Security)
+- **RestAuthenticator**: Authorization header from a REST target's settings (basic, OAuth2 client credentials via Spring Security, or a token from a login endpoint with re-login on a proven token's `relogin-on` status, ITF-78)
 - **RoleServiceConnector** / **ResourceServiceConnector**: SOAP clients for the NetIQ Role and Resource services
 - **DelimitedFileConnector**: delimited text files in named, access-controlled folders (`idm.test.files`)
 - **CommandConnector**: registered commands by name (`idm.test.commands`), argv without a shell, timeout kills the process tree; runs only definitions approved on the machine (ADR 0008, `~/.idmtest/command-approvals.json`); a command with `host:` runs on `idm.test.hosts.<name>` over SSH (RemoteRunner, Apache MINA SSHD, pinned host key, ADR 0009)

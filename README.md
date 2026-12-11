@@ -170,7 +170,10 @@ Actions change state; assertions check it and may retry.
 
 Every step also accepts `as:` to capture its result and `description:` to say why the step exists. `rest.*` and `http.request` address a named
 target (`idm.test.rest.<target>.base-url`) and authenticate with that target's settings — basic,
-OAuth2 client credentials, or none — unless the step writes its own `Authorization` header.
+OAuth2 client credentials, a token from a login endpoint (renewed when it expires), or none — unless
+the step writes its own `Authorization` header. An expression can call `encrypt('<key>', text)` for
+APIs that want a password sent AES/GCM-encrypted, and a `random-user` fixture can generate its
+password to a system's rules; see [login-token APIs](docs/guides/login-token-apis.md).
 `exec.*` run a command registered under `idm.test.commands.<name>`, and only once its definition is
 approved on the machine (`idmtest commands approve`, or the workbench's lab panel). The
 [authoring guide](docs/guides/scenario-authoring.md) walks through it. The
@@ -235,7 +238,7 @@ idm-test-framework/
 ├── idm-test-engine/         YAML scenario engine — loader, validator, executor, step SPI
 ├── idm-connector-ldap/      eDirectory/LDAP connector
 ├── idm-connector-database/  Multi-database JDBC connector (raw SQL)
-├── idm-connector-rest/      REST connector, JDK HTTP client, target authentication (basic, OAuth2)
+├── idm-connector-rest/      REST connector, JDK HTTP client, target authentication (basic, OAuth2, login token)
 ├── idm-connector-soap/      Role and Resource service connectors (NetIQ SOAP)
 ├── idm-connector-file/      Delimited text files in named folders (Delimited Text driver)
 ├── idm-connector-exec/      Registered local commands, no shell (dxcmd, scripts)
@@ -373,6 +376,7 @@ Organised by how much you should trust it.
 - [Scenario authoring](docs/guides/scenario-authoring.md) — YAML and Java examples
 - [Running scenarios with `idmtest`](docs/guides/runner.md) — install, workspace, settings, reports
 - [The workbench](docs/guides/workbench.md) — `idmtest ui`: editing, the lab panel, runs, findings
+- [Login-token APIs](docs/guides/login-token-apis.md) — APIs that log in for a token, encrypted passwords, password rules
 - [Architecture decisions](docs/architecture/decisions/README.md) — design choices and their rationale
 - Team presentation — [PowerPoint](docs/presentations/project-introduction.pptx), [PDF](docs/presentations/project-introduction.pdf), and [speaker notes](docs/presentations/project-introduction.md)
 

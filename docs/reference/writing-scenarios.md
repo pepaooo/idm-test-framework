@@ -1353,7 +1353,8 @@ rewritten after every scenario, so an interrupted run still has one.
   JSON results too, in steps and cleanup entries alike.
   Masking by name also hides, by value (`****`), every value given under such a key, every
   `random-user` password, the text and result of every `encrypt(…)` call, and a login target's
-  token and login password, wherever they appear: a password sent under an ordinary key such as
+  token and login password, wherever they appear, also JSON-escaped (a `"` or `\` in a password
+  appears as `\"` or `\\` in JSON text): a password sent under an ordinary key such as
   `newValue` is masked too. Any other secret written into a description, a message, or a value under
   an ordinary key appears as written — keep secrets in target and database settings.
 - **Printing** or saving as PDF expands every scenario.

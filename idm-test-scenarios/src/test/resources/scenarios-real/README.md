@@ -72,10 +72,18 @@ The runner refuses to start, before any scenario runs, when:
     - a `username`/`password` still equal to `idmadmin`/`idmpass`, or only one of them set
     - `use-oauth` with no `oauth-client-name`, or a registration with no `client-id`/`client-secret`
     - `client-id`/`client-secret` still at their placeholders, e.g. `sap-test-client`/`sap-test-secret`
+    - a `login:` block (a login path or login username is set) without its `path`, `username` or
+      `password`, or with one still an unresolved `${…}` (ITF-78)
   - **for SOAP, only when `roles.*` or `resources.*` are used:** the same checks on
     `idm.test.soap.username`/`password`
 
-  An unauthenticated target (no credentials at all) passes. Messages name the variable to set,
+  An unauthenticated target (no credentials at all) passes.
+
+- a scenario about to run calls `encrypt('<name>', …)` with a key that `idm.test.encryption.<name>`
+  doesn't configure, or configures with an invalid key (not Base64 of 16, 24 or 32 bytes, or a bad
+  nonce or tag length) (ITF-78)
+- a fixture names a password policy, `password: { policy: <name> }`, that
+  `idm.test.password-policies.<name>` doesn't configure, or whose rules are invalid (ITF-78) Messages name the variable to set,
   for example `IDM_TEST_REST_IDM_PASSWORD`, `IDM_TEST_SOAP_USERNAME` or
   `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_SAP_CLIENTSECRET`, and never the value.
 

@@ -610,11 +610,14 @@ idm:
   `403` while a role propagates) is just the step's status.
 - A login answered with `4xx` fails the step at once and refuses the target for the run; `5xx`, a
   timeout or an unreachable server fail the attempt and are retried under `wait:`.
-- `login:` together with `use-oauth: true` or a `username`, a block without `path`, `username` or
-  `password`, or a `token-from` that is neither `header:<name>` nor `body:<path>` fails the step
-  before anything is sent. The runner refuses a run whose login target has no `path`, `username`
+- `login:` together with `use-oauth: true` or a `username`, a block with a `path` or `username`
+  but missing `path`, `username` or `password`, or a `token-from` that is neither `header:<name>`
+  nor `body:<path>` fails the step before anything is sent. A block that holds only a `password`
+  (left behind when a target switched to basic or OAuth2 in the workbench) is ignored: the target
+  is not a login target. The runner refuses a run whose login target has no `path`, `username`
   or `password` before anything connects.
-- The token and the login password are masked by value everywhere a run writes. No message ever
+- The token (bare and with its prefix) and the login password are masked by value everywhere a run
+  writes, also where they appear JSON-escaped. No message ever
   carries the username, the password, a token or a login response body.
 
 ### Encryption keys

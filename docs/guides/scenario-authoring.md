@@ -129,8 +129,10 @@ Some failures cannot change by waiting, and they end the wait at once instead of
   - credentials that are only half configured
   - an OAuth registration that doesn't exist
   - a token request the token server rejected
+  - a login endpoint that refused the login (a `4xx`), or a `401` on a token that never worked; the
+    target is then refused for the rest of the run, so a wrong password is never retried into a lockout
 
-Everything else retries until the timeout. That includes a missing entry, row or table; a connection error; a token server that is down; and an API answering 401 or 403, because access often appears once a role grant has propagated.
+Everything else retries until the timeout. That includes a missing entry, row or table; a connection error; a token server that is down; and an API answering 401 or 403, because access often appears once a role grant has propagated. On a login-token target, a `relogin-on` status on a token that has already worked means it expired: the step logs in again and repeats the request once, then retries as usual.
 
 ## 6. Results and cleanup
 

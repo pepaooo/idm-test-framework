@@ -228,7 +228,9 @@ kind chosen: **Username and password, or none**; **OAuth2 client credentials**; 
 for APIs that hand out a token from a login request (path, login username and password, where the
 token comes from, its prefix and the statuses that mean it expired; see [login-token
 APIs](login-token-apis.md)). Switching the kind empties the other kind's saved username or login
-values when you save, since a target has one kind of authentication; Cancel brings them back.
+values when you save, since a target has one kind of authentication; Cancel brings them back. A
+saved login password can't be emptied from the form, and doesn't need to be: without a login path
+or username it is ignored, and the target uses the kind you chose.
 
 **Encryption keys.** **+ add** → **Encryption key** adds `key:<name>`, the AES key that
 `encrypt('<name>', …)` uses (`idm.test.encryption.<name>`). The key is a secret: it goes to

@@ -74,6 +74,10 @@ Backend-focused **integration testing framework** using JUnit, with no front-end
    - Automatic token acquisition, caching, and refresh
    - Configuration-driven OAuth setup
    - **NO custom OAuth token managers**
+   - Exception, ITF-78: an API that is not OAuth2 but logs in at an endpoint for a token (a REST
+     target's `login:` block) has no Spring support, so the REST connector keeps that token itself
+     (`LoginTokens`: one token per target, renewed once when a proven token expires). OAuth2
+     targets still go through Spring Security only.
 
 3. **Raw SQL with JdbcTemplate**
    - Execute custom SELECT statements like Validator

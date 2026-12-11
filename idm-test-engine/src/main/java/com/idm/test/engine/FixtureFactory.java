@@ -3,6 +3,7 @@ package com.idm.test.engine;
 import com.idm.test.engine.i18n.KeyedArgumentException;
 import com.idm.test.engine.model.FixtureSpec;
 import com.idm.test.engine.spi.Message;
+import com.idm.test.utils.data.PasswordRules;
 import com.idm.test.utils.data.TestDataGenerator;
 
 import java.util.LinkedHashMap;
@@ -27,9 +28,16 @@ public final class FixtureFactory {
     public static final Set<String> SUPPORTED_GENERATORS = Set.of(RANDOM_USER);
 
     private final TestDataGenerator generator;
+    private final Map<String, PasswordRules> policies;
 
     public FixtureFactory(TestDataGenerator generator) {
+        this(generator, Map.of());
+    }
+
+    /** @param policies the named password policies from the settings (ITF-78) */
+    public FixtureFactory(TestDataGenerator generator, Map<String, PasswordRules> policies) {
         this.generator = generator;
+        this.policies = Map.copyOf(policies);
     }
 
     /**
@@ -38,11 +46,11 @@ public final class FixtureFactory {
      */
     public Map<String, Object> build(Map<String, FixtureSpec> fixtures) {
         Map<String, Object> scope = new LinkedHashMap<>();
-        fixtures.forEach((name, spec) -> scope.put(name, buildOne(spec)));
+        fixtures.forEach((name, spec) -> scope.put(name, buildOne(name, spec)));
         return scope;
     }
 
-    private Map<String, Object> buildOne(FixtureSpec spec) {
+    private Map<String, Object> buildOne(String name, FixtureSpec spec) {
         Map<String, Object> values = new LinkedHashMap<>();
 
         if (spec.generate() != null) {
@@ -50,7 +58,7 @@ public final class FixtureFactory {
                 throw new KeyedArgumentException(
                         Message.of("engine.fixture.unknownGenerator", spec.generate(), SUPPORTED_GENERATORS));
             }
-            values.putAll(randomUser());
+            values.putAll(randomUser(PasswordRuleSpec.resolve(name, spec.password(), policies)));
         }
 
         // Literals win: a scenario that pins a department means it.
@@ -58,7 +66,7 @@ public final class FixtureFactory {
         return values;
     }
 
-    private Map<String, Object> randomUser() {
+    private Map<String, Object> randomUser(PasswordRules rules) {
         String firstName = generator.generateFirstName();
         String lastName = generator.generateLastName();
 
@@ -72,7 +80,7 @@ public final class FixtureFactory {
         user.put("phoneNumber", generator.generatePhoneNumber());
         user.put("employeeId", generator.generateEmployeeId());
         // Masked by value wherever it appears (ITF-33): the engine adds it to the run's SecretValues.
-        user.put("password", generator.generatePassword());
+        user.put("password", generator.generatePassword(rules));
         return user;
     }
 }

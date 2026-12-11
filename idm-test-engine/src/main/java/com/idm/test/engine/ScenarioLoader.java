@@ -100,9 +100,15 @@ public final class ScenarioLoader {
                 throw new ValidationException(sourceName, Message.of("validation.load.fixtureValuesNotMap",
                         fixtureName, values.getClass().getSimpleName()));
             }
+            Object password = body.get("password");
+            if (password != null && !(password instanceof Map<?, ?>)) {
+                throw new ValidationException(sourceName, Message.of("validation.load.fixturePasswordNotMap",
+                        fixtureName, password.getClass().getSimpleName()));
+            }
             result.put(fixtureName, new FixtureSpec(
                     asString(body.get("generate")),
-                    valuesMap));
+                    valuesMap,
+                    (Map<String, Object>) password));
         }
         return result;
     }

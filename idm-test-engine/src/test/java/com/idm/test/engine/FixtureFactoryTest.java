@@ -85,4 +85,46 @@ class FixtureFactoryTest {
                 .satisfies(e -> assertThat(Messages.render(((KeyedArgumentException) e).detail(), Locale.of("es")))
                         .isEqualTo("generador desconocido 'nope'. Disponibles: [random-user]"));
     }
+
+    @SuppressWarnings("unchecked")
+    private static String password(FixtureFactory factory, Map<String, Object> rules, Map<String, Object> values) {
+        Map<String, Object> user = (Map<String, Object>) factory.build(
+                Map.of("user", new FixtureSpec("random-user", values, rules))).get("user");
+        return (String) user.get("password");
+    }
+
+    @Test
+    @DisplayName("Inline password rules shape the generated password (ITF-78)")
+    void testInlineRules() {
+        for (int i = 0; i < 50; i++) {
+            assertThat(password(factory, Map.of("length", 12, "symbols", 0), Map.of())).matches("[A-Za-z0-9]{12}");
+        }
+    }
+
+    @Test
+    @DisplayName("A named policy applies, and a property beside it overrides it (ITF-78)")
+    void testNamedPolicyWithOverride() {
+        FixtureFactory withPolicy = new FixtureFactory(new TestDataGenerator(),
+                Map.of("usermgmt", new com.idm.test.utils.data.PasswordRules(12, 1, 1, 1, 1, "@#$")));
+        for (int i = 0; i < 50; i++) {
+            assertThat(password(withPolicy, Map.of("policy", "usermgmt", "length", 14), Map.of()))
+                    .matches("[A-Za-z0-9@#$]{14}");
+        }
+    }
+
+    @Test
+    @DisplayName("values.password still wins over generated rules (ITF-78)")
+    void testValuesPasswordStillWins() {
+        assertThat(password(factory, Map.of("length", 12), Map.of("password", "Fixed-1234"))).isEqualTo("Fixed-1234");
+    }
+
+    @Test
+    @DisplayName("An unknown policy fails the fixture (ITF-78)")
+    void testUnknownPolicyFails() {
+        assertThatThrownBy(() -> password(factory, Map.of("policy", "nope"), Map.of()))
+                .isInstanceOf(KeyedArgumentException.class)
+                .satisfies(e -> assertThat(((KeyedArgumentException) e).detail().key())
+                        .isEqualTo("engine.fixture.password.unknownPolicy"))
+                .hasMessageContaining("nope");
+    }
 }

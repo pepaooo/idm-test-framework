@@ -1815,4 +1815,17 @@ class ScenarioEngineTest {
         assertThat(engine.secretValues().values()).doesNotContain("TRUE");
         assertThat(result.steps().get(0).message()).isEqualTo("sent TRUE");
     }
+
+    @Test
+    @DisplayName("A password generated to rules is a secret value of the run (ITF-78)")
+    void testGeneratedPasswordToRulesIsSecret() {
+        ScenarioEngine engine = engineWith(echo());
+
+        engine.run(new Scenario("Test", null,
+                Map.of("user", new FixtureSpec("random-user", Map.of(), Map.of("length", 10))),
+                List.of(new StepSpec("echo", Map.of("note", "x", "wait", Map.of("timeout", "5s", "poll", "1s")))),
+                List.of()), "t.yaml", null, () -> false);
+
+        assertThat(engine.secretValues().values()).anySatisfy(value -> assertThat(value).hasSize(10));
+    }
 }

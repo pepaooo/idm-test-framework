@@ -402,4 +402,36 @@ class ScenarioLoaderTest {
                 .satisfies(e -> assertThat(spanish(e))
                         .isEqualTo("c.yaml: entrada de limpieza 1 (ldap.delete): los parámetros deben ser un mapa, no un Integer"));
     }
+
+    @Test
+    @DisplayName("A fixture's password: must be a map (ITF-78)")
+    void testRejectsFixturePasswordNotMap() {
+        assertThatThrownBy(() -> ScenarioLoader.load(stream("""
+                name: t
+                fixtures:
+                  user:
+                    generate: random-user
+                    password: "x"
+                steps:
+                  - ldap.delete: { dn: "cn=x" }
+                """), "p.yaml"))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("fixture 'user'")
+                .hasMessageContaining("password");
+    }
+
+    @Test
+    @DisplayName("A fixture's password: map is read into the spec (ITF-78)")
+    void testReadsFixturePassword() {
+        Scenario scenario = ScenarioLoader.load(stream("""
+                name: t
+                fixtures:
+                  user:
+                    generate: random-user
+                    password: { policy: usermgmt, length: 14 }
+                steps:
+                  - ldap.delete: { dn: "cn=x" }
+                """), "p.yaml");
+        assertThat(scenario.fixtures().get("user").password()).containsEntry("policy", "usermgmt").containsEntry("length", 14);
+    }
 }

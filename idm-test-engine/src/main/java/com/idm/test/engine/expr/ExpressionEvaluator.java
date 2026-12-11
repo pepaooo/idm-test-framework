@@ -1,6 +1,7 @@
 package com.idm.test.engine.expr;
 
 import com.idm.test.engine.i18n.Messages;
+import com.idm.test.engine.result.SecretValues;
 import com.idm.test.engine.spi.Explained;
 import com.idm.test.engine.spi.Message;
 import org.mozilla.javascript.Context;
@@ -23,12 +24,12 @@ import java.util.Set;
  * Expressions are plain ES6: standard JavaScript already covers date arithmetic,
  * capitalisation, padding, conditionals and JSON. The one addition is the three list helpers
  * ({@link #HELPERS}), global functions implemented in Java by {@link ListHelpers}; there is no
- * helper object.
+ * helper object. {@code encrypt(name, text)} (ITF-78) is the one helper that is not a list helper.
  */
 public final class ExpressionEvaluator {
 
     /** Built-in functions every expression can call; scenario names may not reuse them. */
-    public static final Set<String> HELPERS = Set.of("containsAll", "excludesAll", "sameMembers");
+    public static final Set<String> HELPERS = Set.of("containsAll", "excludesAll", "sameMembers", EncryptHelper.NAME);
 
     /** Enough for any reasonable expression; a runaway loop exceeds it in milliseconds. */
     private static final int DEFAULT_INSTRUCTION_BUDGET = 100_000;
@@ -43,14 +44,30 @@ public final class ExpressionEvaluator {
 
     private final ContextFactory contextFactory;
     private final int instructionBudget;
+    private final EncryptionKeys keys;
+    private final SecretValues secrets;
 
     public ExpressionEvaluator() {
         this(DEFAULT_INSTRUCTION_BUDGET);
     }
 
     public ExpressionEvaluator(int instructionBudget) {
+        this(instructionBudget, EncryptionKeys.empty(), new SecretValues());
+    }
+
+    /**
+     * An evaluator whose {@code encrypt(name, text)} uses {@code keys}, and which adds every text it
+     * encrypts and every result to {@code secrets} (ITF-78).
+     */
+    public ExpressionEvaluator(EncryptionKeys keys, SecretValues secrets) {
+        this(DEFAULT_INSTRUCTION_BUDGET, keys, secrets);
+    }
+
+    private ExpressionEvaluator(int instructionBudget, EncryptionKeys keys, SecretValues secrets) {
         this.instructionBudget = instructionBudget;
         this.contextFactory = new BudgetedContextFactory(instructionBudget);
+        this.keys = keys;
+        this.secrets = secrets;
     }
 
     /**
@@ -134,6 +151,7 @@ public final class ExpressionEvaluator {
     private Explained doEvaluate(String expression, Map<String, Object> variables) {
         Context cx = contextFactory.enterContext();
         ListHelpers helpers = null;
+        EncryptHelper encrypt = null;
         try {
             // Belt and braces: onContextCreated only runs the first time a Context is created,
             // not on every reuse, so the threshold might not have been set for this particular
@@ -161,6 +179,7 @@ public final class ExpressionEvaluator {
             // built-ins; the validator refuses scenario names that would collide with them. Their
             // notes are collected in Java, out of the expression's reach.
             helpers = ListHelpers.defineIn(cx, scope);
+            encrypt = EncryptHelper.defineIn(cx, scope, keys, secrets);
 
             Object value = JsValues.fromJs(cx.evaluateString(scope, expression, "expression", 1, null));
             return new Explained(value, helpers.notes());
@@ -179,7 +198,8 @@ public final class ExpressionEvaluator {
                     && String.valueOf(e.getMessage()).contains("Exceeded maximum stack depth")) {
                 throw recursedTooDeeply(expression, e);
             }
-            throw new ExpressionException(Message.of("engine.expr.failed", expression, cause(e, helpers)), e);
+            throw new ExpressionException(Message.of("engine.expr.failed", expression, cause(e, helpers == null ? null : helpers.failure(),
+                    encrypt == null ? null : encrypt.failure())), e);
         } finally {
             Context.exit();
         }
@@ -194,12 +214,12 @@ public final class ExpressionEvaluator {
      * helper's error by key, with the text JavaScript put around it unchanged; otherwise the
      * script engine's own text. The English is always exactly {@code e.getMessage()}.
      */
-    private static Object cause(RuntimeException e, ListHelpers helpers) {
+    private static Object cause(RuntimeException e, Message listFailure, Message encryptFailure) {
         if (e instanceof JsValues.JsConversionException conversion) {
             return conversion.detail();
         }
         String text = e.getMessage();
-        Message failure = helpers == null ? null : helpers.failure();
+        Message failure = encryptFailure != null ? encryptFailure : listFailure;
         if (failure != null && text != null) {
             String english = Messages.english(failure);
             int at = text.indexOf(english);

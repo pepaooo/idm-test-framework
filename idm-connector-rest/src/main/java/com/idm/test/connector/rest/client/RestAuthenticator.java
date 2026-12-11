@@ -123,7 +123,7 @@ public class RestAuthenticator {
      * in any language. Never throws.
      */
     public Authorization authorize(String target, RestProperties.RestApiConfig config) {
-        if (config.getLogin() != null) {
+        if (config.activeLogin() != null) {
             return logins.authorize(target, config);
         }
         if (config.isUseOauth()) {

@@ -433,6 +433,19 @@ class ConnectionTesterTest {
         assertNoSecret(rejected);
     }
 
+    @Test
+    @DisplayName("REST: a login block left with only its password is tested as the basic target it is (ITF-78 review)")
+    void testRestPasswordOnlyLoginIsBasic() {
+        wireMock.stubFor(get(urlPathEqualTo("/IDMProv")).willReturn(aResponse().withStatus(200)));
+
+        ConnectionTester.Result result = test("rest:idm", props("idm.test.rest.idm.base-url", wireMock.baseUrl() + "/IDMProv",
+                "idm.test.rest.idm.username", "tester", "idm.test.rest.idm.password", HTTP_PASSWORD,
+                "idm.test.rest.idm.login.password", "old-login-pass"));
+
+        assertThat(result.ok()).as(result.message()).isTrue();
+        assertThat(result.message()).isEqualTo("Connected · HTTP 200");
+    }
+
     // --- SOAP -------------------------------------------------------------------------------------
 
     @Test

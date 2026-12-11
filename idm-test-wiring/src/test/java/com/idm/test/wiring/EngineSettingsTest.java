@@ -43,4 +43,41 @@ class EngineSettingsTest {
         assertThat(keys.get("usermgmt").orElseThrow().nonceLength()).isEqualTo(16);
         assertThat(keys.get("usermgmt").orElseThrow().tagBits()).isEqualTo(128);
     }
+
+    @Test
+    @DisplayName("Login passwords and every token a login obtains join the run's secret values (ITF-78 review)")
+    void testLoginSecretsRegistered() throws Exception {
+        com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(
+                new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/auth-server/login", exchange -> {
+            exchange.getResponseHeaders().add("Authorization", "Bearer tok-abc-123");
+            exchange.sendResponseHeaders(200, -1);
+            exchange.close();
+        });
+        server.start();
+        try {
+            com.idm.test.connector.rest.config.RestProperties rest = new com.idm.test.connector.rest.config.RestProperties();
+            com.idm.test.connector.rest.config.RestProperties.RestApiConfig config =
+                    new com.idm.test.connector.rest.config.RestProperties.RestApiConfig();
+            config.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
+            com.idm.test.connector.rest.config.RestProperties.LoginConfig login =
+                    new com.idm.test.connector.rest.config.RestProperties.LoginConfig();
+            login.setPath("/auth-server/login");
+            login.setUsername("svc");
+            login.setPassword("login-pass-55");
+            config.setLogin(login);
+            rest.getRest().put("usermgmt", config);
+            com.idm.test.connector.rest.client.RestAuthenticator authenticator =
+                    com.idm.test.connector.rest.client.RestAuthenticator.withoutOAuth();
+            com.idm.test.engine.result.SecretValues values = new com.idm.test.engine.result.SecretValues();
+
+            EngineSettings.maskLogins(authenticator, rest, values);
+            assertThat(values.values()).contains("login-pass-55");
+            authenticator.authorize("usermgmt", config);
+
+            assertThat(values.values()).contains("tok-abc-123", "Bearer tok-abc-123");
+        } finally {
+            server.stop(0);
+        }
+    }
 }

@@ -319,7 +319,8 @@ public final class ConnectionTester implements AutoCloseable {
                     properties.get(prefix + "password"));
             case DATABASE -> database(properties.get(prefix + "jdbc-url"), properties.get(prefix + "username"),
                     properties.get(prefix + "password"), properties.get(prefix + "driver-class-name"), drivers);
-            case REST -> properties.keySet().stream().anyMatch(key -> key.startsWith(prefix + "login."))
+            // a login target has a login path or username; a leftover login password alone is not one
+            case REST -> !blank(properties.get(prefix + "login.path")) || !blank(properties.get(prefix + "login.username"))
                     ? login(system.name(), properties)
                     : "true".equalsIgnoreCase(String.valueOf(properties.get(prefix + "use-oauth")).strip())
                     ? oauth(system.name(), properties.get(prefix + "oauth-client-name"), properties)

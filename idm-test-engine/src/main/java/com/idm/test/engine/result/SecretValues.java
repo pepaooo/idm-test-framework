@@ -23,7 +23,34 @@ public final class SecretValues {
     public void add(String value) {
         if (value != null && value.length() >= MIN_LENGTH) {
             values.add(value);
+            // a value with a quote, backslash or control character appears escaped inside JSON text
+            String escaped = jsonEscaped(value);
+            if (!escaped.equals(value)) {
+                values.add(escaped);
+            }
         }
+    }
+
+    /** {@code value} as it appears inside a JSON string. */
+    private static String jsonEscaped(String value) {
+        StringBuilder out = new StringBuilder(value.length() + 8);
+        for (char c : value.toCharArray()) {
+            switch (c) {
+                case '"' -> out.append("\\\"");
+                case '\\' -> out.append("\\\\");
+                case '\n' -> out.append("\\n");
+                case '\r' -> out.append("\\r");
+                case '\t' -> out.append("\\t");
+                default -> {
+                    if (c < 0x20) {
+                        out.append(String.format("\\u%04x", (int) c));
+                    } else {
+                        out.append(c);
+                    }
+                }
+            }
+        }
+        return out.toString();
     }
 
     /** The values, longest first, so a value that contains another is replaced whole. */

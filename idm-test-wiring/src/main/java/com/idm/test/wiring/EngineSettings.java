@@ -105,4 +105,18 @@ public final class EngineSettings {
     static Map<String, KeySettings> keySettings(Environment environment) {
         return Binder.get(environment).bind(ENCRYPTION, Bindable.mapOf(String.class, KeySettings.class)).orElse(Map.of());
     }
+
+    /**
+     * Makes a run's login secrets secret by value (ITF-78): each REST target's login password now, and
+     * every token (bare and as its header) the authenticator obtains from now on. Every runner calls this
+     * with the values it hands the engine.
+     */
+    public static void maskLogins(com.idm.test.connector.rest.client.RestAuthenticator authenticator,
+                                  com.idm.test.connector.rest.config.RestProperties rest,
+                                  com.idm.test.engine.result.SecretValues values) {
+        authenticator.onToken(values::add);
+        rest.getRest().values().stream()
+                .filter(config -> config.getLogin() != null && config.getLogin().getPassword() != null)
+                .forEach(config -> values.add(config.getLogin().getPassword()));
+    }
 }

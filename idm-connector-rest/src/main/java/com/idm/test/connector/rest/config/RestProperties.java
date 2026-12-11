@@ -79,6 +79,19 @@ public class RestProperties {
             this.login = login;
         }
 
+        /**
+         * The login block when it makes this a login target: a path or a username is set. A block
+         * holding only a password (left behind when the target switched to another kind) is none.
+         */
+        public LoginConfig activeLogin() {
+            if (login == null) {
+                return null;
+            }
+            boolean path = login.getPath() != null && !login.getPath().isBlank();
+            boolean user = login.getUsername() != null && !login.getUsername().isBlank();
+            return path || user ? login : null;
+        }
+
         public String getBaseUrl() {
             return baseUrl;
         }

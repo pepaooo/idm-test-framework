@@ -25,7 +25,9 @@ describe('field templates (ITF-78)', () => {
   it('a target reads as OAuth2, Login or basic from its settings', () => {
     const value = (f: LabField) => f.value ?? '';
     expect(restAuthOf([field('use-oauth', 'true'), field('login.path', '/x')], value)).toBe('oauth');
-    expect(restAuthOf([field('use-oauth', null), field('login.password', null, true, 'set')], value)).toBe('login');
+    expect(restAuthOf([field('use-oauth', null), field('login.path', '/auth')], value)).toBe('login');
+    // a saved login password alone is left over from a switch to basic: not a login target
+    expect(restAuthOf([field('use-oauth', null), field('login.password', null, true, 'set')], value)).toBe('basic');
     expect(restAuthOf([field('use-oauth', 'false'), field('username', 'svc')], value)).toBe('basic');
   });
 

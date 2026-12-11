@@ -573,8 +573,8 @@ public final class RealEnvironmentGuards {
                 continue;
             }
             String prefix = "idm.test.rest." + target + ".";
-            if (config.getLogin() != null) {
-                requireLogin(target, config.getLogin(), locale);
+            if (config.activeLogin() != null) {
+                requireLogin(target, config.activeLogin(), locale);
             } else if (config.isUseOauth()) {
                 requireOAuthClient(target, config.getOauthClientName(), environment, locale);
             } else {

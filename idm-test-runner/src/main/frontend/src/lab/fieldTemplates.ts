@@ -84,13 +84,13 @@ export type RestAuth = (typeof REST_AUTHS)[number];
 
 /**
  * The authentication a REST target's settings give it: OAuth2 when Use OAuth is on, Login when any
- * login setting has a value (a secret counts once it is set), otherwise username and password (or none).
+ * plain login setting has a value, otherwise username and password (or none). A saved login password
+ * alone is left over from a switch away from Login, as the runner reads it (activeLogin).
  */
 export function restAuthOf(fields: LabField[], current: (field: LabField) => string): RestAuth {
   const useOauth = fields.find((field) => field.key === 'use-oauth');
   if (useOauth && current(useOauth).trim().toLowerCase() === 'true') return 'oauth';
-  const hasValue = (field: LabField) => (field.secret ? field.state !== 'not set' : current(field).trim() !== '');
-  return fields.some((field) => LOGIN_KEYS.has(field.key) && hasValue(field)) ? 'login' : 'basic';
+  return fields.some((field) => LOGIN_KEYS.has(field.key) && !field.secret && current(field).trim() !== '') ? 'login' : 'basic';
 }
 
 /** Whether a REST field belongs on the form while Authentication is `auth`; use-oauth is the select itself. */

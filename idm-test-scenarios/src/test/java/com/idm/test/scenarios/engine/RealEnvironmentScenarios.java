@@ -164,8 +164,11 @@ public class RealEnvironmentScenarios {
                 resourceServiceConnector.getIfAvailable(), idmRestConnector, restProperties, restAuthenticator,
                 fileConnector, commandConnector, commandApproval);
         ScenarioValidator validator = EngineFactory.validator(registry);
+        // login passwords and tokens are secret by value in the results, as in idmtest run (ITF-78)
+        com.idm.test.engine.result.SecretValues secretValues = new com.idm.test.engine.result.SecretValues();
+        EngineSettings.maskLogins(restAuthenticator, restProperties, secretValues);
         ScenarioEngine engine = EngineFactory.engine(registry, testDataGenerator, testExecutor, executorProperties,
-                new com.idm.test.engine.result.SecretValues(), EngineSettings.passwordPolicies(environment),
+                secretValues, EngineSettings.passwordPolicies(environment),
                 EngineSettings.encryptionKeys(environment));
 
         return ScenarioSupport.buildTests(scenarioDir, selected, validator, engine, RESULTS,

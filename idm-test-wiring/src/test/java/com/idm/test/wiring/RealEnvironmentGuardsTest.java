@@ -1214,4 +1214,22 @@ class RealEnvironmentGuardsTest {
                 new SoapProperties(), new MockEnvironment(), java.util.Locale.ENGLISH))
                 .doesNotThrowAnyException();
     }
+
+    @Test
+    @DisplayName("A login block left with only its password doesn't make a basic target a login target (ITF-78 review)")
+    void testPasswordOnlyLoginBlockIsBasic() {
+        RestProperties rest = new RestProperties();
+        RestProperties.RestApiConfig config = new RestProperties.RestApiConfig();
+        config.setBaseUrl("https://api.example.com/api");
+        config.setUsername("svc");
+        config.setPassword("Real-Pass-1");
+        RestProperties.LoginConfig leftover = new RestProperties.LoginConfig();
+        leftover.setPassword("old-login-pass");
+        config.setLogin(leftover);
+        rest.getRest().put("usermgmt", config);
+
+        assertThatCode(() -> RealEnvironmentGuards.requireCredentials(Set.of("usermgmt"), false, rest,
+                new SoapProperties(), new MockEnvironment(), java.util.Locale.ENGLISH))
+                .doesNotThrowAnyException();
+    }
 }

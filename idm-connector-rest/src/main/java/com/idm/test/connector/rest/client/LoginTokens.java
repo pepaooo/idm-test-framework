@@ -87,7 +87,7 @@ final class LoginTokens {
     /** See {@link RestAuthenticator#afterResponse}. */
     RestAuthenticator.AfterResponse afterResponse(String target, RestProperties.RestApiConfig config,
                                                   String headerSent, int status) {
-        if (config == null || config.getLogin() == null || headerSent == null) {
+        if (config == null || config.activeLogin() == null || headerSent == null) {
             return RestAuthenticator.AfterResponse.KEEP;
         }
         State state = states.get(target);

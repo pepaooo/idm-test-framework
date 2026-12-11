@@ -178,6 +178,24 @@ class RestLoginTest {
     }
 
     @Test
+    @DisplayName("A login block left with only its password (the target switched to basic) is no login block (ITF-78 review)")
+    void testPasswordOnlyLoginBlockIgnored() {
+        RestProperties.RestApiConfig config = new RestProperties.RestApiConfig();
+        config.setBaseUrl(wiremock.baseUrl() + "/api");
+        config.setUsername("svc");
+        config.setPassword("s3cret");
+        RestProperties.LoginConfig leftover = new RestProperties.LoginConfig();
+        leftover.setPassword("old-login-pass");
+        config.setLogin(leftover);
+
+        RestAuthenticator.Authorization authorization = RestAuthenticator.withoutOAuth().authorize("usermgmt", config);
+
+        assertThat(authorization.isFailure()).as(String.valueOf(authorization.problem())).isFalse();
+        assertThat(authorization.header()).startsWith("Basic ");
+        wiremock.verify(0, postRequestedFor(urlEqualTo("/api" + LOGIN)));
+    }
+
+    @Test
     @DisplayName("Half-given or conflicting login settings fail before anything is sent")
     void testConfigErrors() {
         RestProperties.RestApiConfig oauth = login();

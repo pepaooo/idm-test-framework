@@ -153,4 +153,13 @@ class EncryptHelperTest {
         assertThatThrownBy(() -> validator.validate(scenario, "e.yaml")).isInstanceOf(ValidationException.class)
                 .hasMessageContaining("encrypt");
     }
+
+    @Test
+    @DisplayName("The text is a secret value even when encrypt fails on an unknown key (security review)")
+    void testTextSecretBeforeKeyLookup() {
+        assertThatThrownBy(() -> evaluator.evaluate("encrypt('nope', pw)", Map.of("pw", "Never-Shown-7")))
+                .isInstanceOf(ExpressionEvaluator.ExpressionException.class);
+
+        assertThat(secrets.values()).contains("Never-Shown-7");
+    }
 }

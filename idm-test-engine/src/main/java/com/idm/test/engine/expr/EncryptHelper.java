@@ -77,13 +77,14 @@ final class EncryptHelper {
             throw error(Message.of("engine.expr.encrypt.arguments", args.length));
         }
         String name = ScriptRuntime.toString(args[0]);
-        EncryptionKeys.Key key = keys.get(name).orElseThrow(() ->
-                error(Message.of("engine.expr.encrypt.unknownKey", name, keys.names())));
         if (args[1] == null || args[1] == Undefined.instance) {
             throw error(Message.of("engine.expr.encrypt.noText", name));
         }
+        // A secret before anything else can fail, so no later message can carry it unmasked.
         String text = ScriptRuntime.toString(args[1]);
         secrets.add(text);
+        EncryptionKeys.Key key = keys.get(name).orElseThrow(() ->
+                error(Message.of("engine.expr.encrypt.unknownKey", name, keys.names())));
         byte[] nonce = new byte[key.nonceLength()];
         RANDOM.nextBytes(nonce);
         byte[] sealed;

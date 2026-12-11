@@ -20,6 +20,7 @@ import com.idm.test.engine.spi.StepType;
 import com.idm.test.utils.data.TestDataGenerator;
 import com.idm.test.wiring.ClasspathScenarioSource;
 import com.idm.test.wiring.EngineFactory;
+import com.idm.test.wiring.EngineSettings;
 import com.idm.test.wiring.RealEnvironmentGuards;
 import com.idm.test.wiring.ScenarioSource;
 import com.idm.test.wiring.StepRegistry;
@@ -163,7 +164,9 @@ public class RealEnvironmentScenarios {
                 resourceServiceConnector.getIfAvailable(), idmRestConnector, restProperties, restAuthenticator,
                 fileConnector, commandConnector, commandApproval);
         ScenarioValidator validator = EngineFactory.validator(registry);
-        ScenarioEngine engine = EngineFactory.engine(registry, testDataGenerator, testExecutor, executorProperties);
+        ScenarioEngine engine = EngineFactory.engine(registry, testDataGenerator, testExecutor, executorProperties,
+                new com.idm.test.engine.result.SecretValues(), EngineSettings.passwordPolicies(environment),
+                EngineSettings.encryptionKeys(environment));
 
         return ScenarioSupport.buildTests(scenarioDir, selected, validator, engine, RESULTS,
                 scenarios -> RunInfos.of(runnerName(), environment, scenarios)).stream();

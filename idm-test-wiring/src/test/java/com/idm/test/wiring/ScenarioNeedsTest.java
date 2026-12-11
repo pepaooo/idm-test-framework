@@ -302,4 +302,32 @@ class ScenarioNeedsTest {
         assertThat(needs.adOnlyDirectories()).containsExactly(ScenarioNeeds.DEFAULT_DIRECTORY, "ad");
         assertThat(needs.directories()).contains("plain");
     }
+
+    @Test
+    @DisplayName("Named password policies and literal encrypt() key names are needs (ITF-78)")
+    void testPoliciesAndEncryptionKeys() {
+        ScenarioNeeds needs = needs("""
+                name: k
+                fixtures:
+                  user:
+                    generate: random-user
+                    password: { policy: usermgmt }
+                  other:
+                    generate: random-user
+                    password: { length: 12 }
+                steps:
+                  - rest.request:
+                      target: api
+                      method: POST
+                      path: /users
+                      body:
+                        password: "js:{ encrypt('usermgmt', user.password) }"
+                        nested: ['js:{ encrypt("other", other.password) }']
+                cleanup:
+                  - rest.request: { target: api, method: DELETE, path: "js:{ encrypt( 'third' , 'x') }" }
+                """);
+
+        assertThat(needs.passwordPolicies()).containsExactly("usermgmt");
+        assertThat(needs.encryptionKeys()).containsExactly("other", "third", "usermgmt");
+    }
 }

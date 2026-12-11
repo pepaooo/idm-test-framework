@@ -80,6 +80,59 @@ public final class RealEnvironmentGuards {
         requireFolders(needs, files, locale);
         requireCommands(needs.commands(), commands, approval, locale);
         requireCredentials(needs.restTargets(), needs.soap(), rest, soap, environment, locale);
+        requirePasswordPolicies(needs.passwordPolicies(), environment, locale);
+        requireEncryptionKeys(needs.encryptionKeys(), environment, locale);
+    }
+
+    /**
+     * Every password policy a fixture names exists under {@code idm.test.password-policies} and can
+     * generate a password (ITF-78).
+     */
+    public static void requirePasswordPolicies(Set<String> names, Environment environment, Locale locale) {
+        if (names.isEmpty()) {
+            return;
+        }
+        Map<String, com.idm.test.utils.data.PasswordRules> policies = EngineSettings.passwordPolicies(environment);
+        for (String name : new TreeSet<>(names)) {
+            com.idm.test.utils.data.PasswordRules rules = policies.get(name);
+            if (rules == null) {
+                throw refusal(locale, Message.of("runner.guard.passwordPolicyMissing", name,
+                        EngineSettings.POLICIES + "." + name, new TreeSet<>(policies.keySet())));
+            }
+            rules.problem().ifPresent(problem -> {
+                throw refusal(locale, com.idm.test.engine.PasswordRuleSpec.problem(name, problem));
+            });
+        }
+    }
+
+    /**
+     * Every key an {@code encrypt('<name>', …)} names exists under {@code idm.test.encryption}, is
+     * set, and is usable (ITF-78). Names the property, never the key.
+     */
+    public static void requireEncryptionKeys(Set<String> names, Environment environment, Locale locale) {
+        if (names.isEmpty()) {
+            return;
+        }
+        Map<String, EngineSettings.KeySettings> keys;
+        try {
+            keys = EngineSettings.keySettings(environment);
+        } catch (RuntimeException e) {
+            // An unresolvable ${…} in a key: report the first key named, never the binder's text.
+            String name = new TreeSet<>(names).first();
+            throw refusal(locale, Message.of("runner.guard.encryptionKeyMissing", name,
+                    EngineSettings.ENCRYPTION + "." + name + ".key"));
+        }
+        for (String name : new TreeSet<>(names)) {
+            EngineSettings.KeySettings settings = keys.get(name);
+            String property = EngineSettings.ENCRYPTION + "." + name + ".key";
+            if (settings == null || settings.getKey() == null || settings.getKey().isBlank()
+                    || settings.getKey().contains("${")) {
+                throw refusal(locale, Message.of("runner.guard.encryptionKeyMissing", name, property));
+            }
+            settings.problem().ifPresent(problem -> {
+                throw refusal(locale, Message.of(problem, name));
+            });
+        }
     }
 
     public static final String DEFAULT_SCENARIO_DIR = "scenarios-real";

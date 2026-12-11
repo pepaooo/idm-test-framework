@@ -1144,4 +1144,45 @@ class RealEnvironmentGuardsTest {
                 directory("edir", null, "ldap://localhost:1"), account("edir", true, false)))
                 .doesNotThrowAnyException();
     }
+
+    @Test
+    @DisplayName("A password policy the scenarios name must exist and be usable (ITF-78)")
+    void testRequirePasswordPolicies() {
+        MockEnvironment env = new MockEnvironment()
+                .withProperty("idm.test.password-policies.good.length", "12")
+                .withProperty("idm.test.password-policies.short.length", "3");
+
+        assertThatCode(() -> RealEnvironmentGuards.requirePasswordPolicies(Set.of("good"), env, java.util.Locale.ENGLISH))
+                .doesNotThrowAnyException();
+        assertThatThrownBy(() -> RealEnvironmentGuards.requirePasswordPolicies(Set.of("nope"), env, java.util.Locale.ENGLISH))
+                .isInstanceOf(RealEnvironmentGuards.Refusal.class)
+                .hasMessageContaining("nope");
+        assertThatThrownBy(() -> RealEnvironmentGuards.requirePasswordPolicies(Set.of("short"), env, java.util.Locale.ENGLISH))
+                .isInstanceOf(RealEnvironmentGuards.Refusal.class)
+                .hasMessageContaining("short")
+                .hasMessageContaining("length");
+    }
+
+    @Test
+    @DisplayName("An encryption key the scenarios name must exist and be usable, and is never shown (ITF-78)")
+    void testRequireEncryptionKeys() {
+        String good = java.util.Base64.getEncoder().encodeToString(new byte[32]);
+        MockEnvironment env = new MockEnvironment()
+                .withProperty("idm.test.encryption.good.key", good)
+                .withProperty("idm.test.encryption.bad.key", "abcdefgh")
+                .withProperty("idm.test.encryption.unset.key", "${IDM_TEST_UNSET_KEY}");
+
+        assertThatCode(() -> RealEnvironmentGuards.requireEncryptionKeys(Set.of("good"), env, java.util.Locale.ENGLISH))
+                .doesNotThrowAnyException();
+        assertThatThrownBy(() -> RealEnvironmentGuards.requireEncryptionKeys(Set.of("nope"), env, java.util.Locale.ENGLISH))
+                .isInstanceOf(RealEnvironmentGuards.Refusal.class)
+                .hasMessageContaining("idm.test.encryption.nope.key");
+        assertThatThrownBy(() -> RealEnvironmentGuards.requireEncryptionKeys(Set.of("bad"), env, java.util.Locale.ENGLISH))
+                .isInstanceOf(RealEnvironmentGuards.Refusal.class)
+                .hasMessageContaining("bad")
+                .satisfies(e -> assertThat(e.getMessage()).doesNotContain("abcdefgh"));
+        assertThatThrownBy(() -> RealEnvironmentGuards.requireEncryptionKeys(Set.of("unset"), env, java.util.Locale.ENGLISH))
+                .isInstanceOf(RealEnvironmentGuards.Refusal.class)
+                .hasMessageContaining("idm.test.encryption.unset.key");
+    }
 }

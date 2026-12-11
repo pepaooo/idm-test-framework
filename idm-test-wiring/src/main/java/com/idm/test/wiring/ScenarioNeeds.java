@@ -23,7 +23,8 @@ import java.util.TreeSet;
  */
 public record ScenarioNeeds(Set<String> directories, Set<String> databases, boolean roles, boolean resources,
                      Set<String> restTargets, Set<String> readFolders, Set<String> writeFolders,
-                     Set<String> commands, Set<String> passwordDirectories, Set<String> adOnlyDirectories) {
+                     Set<String> commands, Set<String> passwordDirectories, Set<String> adOnlyDirectories,
+                     Set<String> passwordPolicies, Set<String> encryptionKeys) {
 
     /** Stands for "the default directory" in {@link #directories()}: an ldap.* step that names none. */
     public static final String DEFAULT_DIRECTORY = "<default>";
@@ -52,6 +53,18 @@ public record ScenarioNeeds(Set<String> directories, Set<String> databases, bool
                 new TreeSet<>(passwordDirectories == null ? Set.of() : passwordDirectories));
         adOnlyDirectories = Collections.unmodifiableSortedSet(
                 new TreeSet<>(adOnlyDirectories == null ? Set.of() : adOnlyDirectories));
+        passwordPolicies = Collections.unmodifiableSortedSet(
+                new TreeSet<>(passwordPolicies == null ? Set.of() : passwordPolicies));
+        encryptionKeys = Collections.unmodifiableSortedSet(
+                new TreeSet<>(encryptionKeys == null ? Set.of() : encryptionKeys));
+    }
+
+    /** Needs with no named password policies or encryption keys (ITF-78). */
+    public ScenarioNeeds(Set<String> directories, Set<String> databases, boolean roles, boolean resources,
+                         Set<String> restTargets, Set<String> readFolders, Set<String> writeFolders,
+                         Set<String> commands, Set<String> passwordDirectories, Set<String> adOnlyDirectories) {
+        this(directories, databases, roles, resources, restTargets, readFolders, writeFolders, commands,
+                passwordDirectories, adOnlyDirectories, Set.of(), Set.of());
     }
 
     /** Needs with no Active Directory parameters (ITF-33). */
@@ -117,8 +130,37 @@ public record ScenarioNeeds(Set<String> directories, Set<String> databases, bool
                 default -> resources = true;
             }
         }
+        Set<String> policies = new TreeSet<>();
+        Set<String> keys = new TreeSet<>();
+        for (Scenario scenario : scenarios) {
+            scenario.fixtures().values().forEach(fixture -> {
+                if (fixture.password() != null && fixture.password().get("policy") != null) {
+                    policies.add(String.valueOf(fixture.password().get("policy")));
+                }
+            });
+        }
+        for (StepSpec step : entries(scenarios)) {
+            collectEncryptionKeys(step.params(), keys);
+        }
         return new ScenarioNeeds(directories, databases, roles, resources, targets, readFolders, writeFolders,
-                commands, passwordDirectories, adOnlyDirectories);
+                commands, passwordDirectories, adOnlyDirectories, policies, keys);
+    }
+
+    /** {@code encrypt('name'} or {@code encrypt("name"} with a literal name, in any expression (ITF-78). */
+    private static final java.util.regex.Pattern ENCRYPT =
+            java.util.regex.Pattern.compile("\\bencrypt\\s*\\(\\s*(['\"])([^'\"]*)\\1");
+
+    private static void collectEncryptionKeys(Object value, Set<String> keys) {
+        if (value instanceof Map<?, ?> map) {
+            map.values().forEach(inner -> collectEncryptionKeys(inner, keys));
+        } else if (value instanceof java.util.Collection<?> list) {
+            list.forEach(inner -> collectEncryptionKeys(inner, keys));
+        } else if (value instanceof String text && text.contains("js:{")) {
+            java.util.regex.Matcher matcher = ENCRYPT.matcher(text);
+            while (matcher.find()) {
+                keys.add(matcher.group(2));
+            }
+        }
     }
 
     /**

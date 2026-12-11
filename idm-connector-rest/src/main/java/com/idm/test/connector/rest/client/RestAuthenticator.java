@@ -44,6 +44,13 @@ public class RestAuthenticator {
 
     private final ClientRegistrationRepository registrations;
     private final AuthorizedClientServiceOAuth2AuthorizedClientManager manager;
+    private final LoginTokens logins = new LoginTokens();
+
+    /**
+     * What a request's response means for a login target's token (ITF-78): keep it, log in again
+     * and repeat the request once, or stop, because the target refused a token that never worked.
+     */
+    public enum AfterResponse { KEEP, RELOGIN, REFUSED }
 
     /**
      * @param registrations the OAuth2 client registrations, or null when none are configured
@@ -78,11 +85,11 @@ public class RestAuthenticator {
      */
     public record Authorization(String header, String note, RestProblem problem, ErrorType errorType) {
 
-        static Authorization of(String header, String note) {
+        public static Authorization of(String header, String note) {
             return new Authorization(header, note, null, null);
         }
 
-        static Authorization failed(ErrorType errorType, RestProblem.Kind kind, Object... values) {
+        public static Authorization failed(ErrorType errorType, RestProblem.Kind kind, Object... values) {
             return new Authorization(null, null, RestProblem.of(kind, values), errorType);
         }
 
@@ -116,6 +123,9 @@ public class RestAuthenticator {
      * in any language. Never throws.
      */
     public Authorization authorize(String target, RestProperties.RestApiConfig config) {
+        if (config.getLogin() != null) {
+            return logins.authorize(target, config);
+        }
         if (config.isUseOauth()) {
             return bearer(target, config.getOauthClientName());
         }
@@ -134,6 +144,28 @@ public class RestAuthenticator {
         return Authorization.of(
                 "Basic " + Base64.getEncoder().encodeToString(credentials.getBytes(StandardCharsets.UTF_8)),
                 "REST target '" + target + "' uses basic authentication");
+    }
+
+    /**
+     * Tells a login target's token what a request sent with it got back (ITF-78). A status outside
+     * {@code relogin-on} proves the token. A {@code relogin-on} status on a proven token drops it, so
+     * the next {@link #authorize} logs in again: {@link AfterResponse#RELOGIN}. A {@code 401} on a token
+     * that never worked refuses the target for the rest of the run: {@link AfterResponse#REFUSED}.
+     * Anything else, and every target that doesn't log in: {@link AfterResponse#KEEP}.
+     *
+     * @param headerSent the {@code Authorization} value the request carried, as {@link #authorize}
+     *                   gave it; null when the step set its own
+     */
+    public AfterResponse afterResponse(String target, RestProperties.RestApiConfig config, String headerSent, int status) {
+        return logins.afterResponse(target, config, headerSent, status);
+    }
+
+    /**
+     * Calls {@code listener} with each token a login obtains and the header made from it, so a run
+     * can mask them by value (ITF-78).
+     */
+    public void onToken(java.util.function.Consumer<String> listener) {
+        logins.onToken(listener);
     }
 
     private Authorization bearer(String target, String registrationId) {

@@ -68,6 +68,16 @@ public class RestProperties {
         // IDM_TEST_REST_<KEY>_USE_OAUTH variable a dashed target is hinted with binds nothing (ITF-28).
         private boolean useOauth = false;
         private String oauthClientName;  // Reference to spring.security.oauth2.client.registration
+        private LoginConfig login;       // ITF-78: log in at an endpoint and reuse its token
+
+        /** The login block, or null when the target doesn't log in (ITF-78). */
+        public LoginConfig getLogin() {
+            return login;
+        }
+
+        public void setLogin(LoginConfig login) {
+            this.login = login;
+        }
 
         public String getBaseUrl() {
             return baseUrl;
@@ -123,6 +133,45 @@ public class RestProperties {
 
         public void setOauthClientName(String oauthClientName) {
             this.oauthClientName = oauthClientName;
+        }
+    }
+
+    /**
+     * How a target logs in (ITF-78): {@code POST <base-url><path>} with a JSON body of the username
+     * and password, the token read from a response header or a JSON body path, and the statuses that
+     * mean the token expired. {@link #toString} never shows the password.
+     */
+    public static class LoginConfig {
+        private String path;
+        private String username;
+        private String password;
+        private String usernameField = "username";
+        private String passwordField = "password";
+        private String tokenFrom = "header:Authorization";
+        private String tokenPrefix = "Bearer";
+        private java.util.List<Integer> reloginOn = new java.util.ArrayList<>(java.util.List.of(401));
+
+        public String getPath() { return path; }
+        public void setPath(String path) { this.path = path; }
+        public String getUsername() { return username; }
+        public void setUsername(String username) { this.username = username; }
+        public String getPassword() { return password; }
+        public void setPassword(String password) { this.password = password; }
+        public String getUsernameField() { return usernameField; }
+        public void setUsernameField(String usernameField) { this.usernameField = usernameField; }
+        public String getPasswordField() { return passwordField; }
+        public void setPasswordField(String passwordField) { this.passwordField = passwordField; }
+        public String getTokenFrom() { return tokenFrom; }
+        public void setTokenFrom(String tokenFrom) { this.tokenFrom = tokenFrom; }
+        public String getTokenPrefix() { return tokenPrefix; }
+        public void setTokenPrefix(String tokenPrefix) { this.tokenPrefix = tokenPrefix; }
+        public java.util.List<Integer> getReloginOn() { return reloginOn; }
+        public void setReloginOn(java.util.List<Integer> reloginOn) { this.reloginOn = reloginOn; }
+
+        @Override
+        public String toString() {
+            return "LoginConfig[path=" + path + ", username=" + username + ", password=" + (password == null ? null : "***")
+                    + ", tokenFrom=" + tokenFrom + ", tokenPrefix=" + tokenPrefix + ", reloginOn=" + reloginOn + "]";
         }
     }
 }

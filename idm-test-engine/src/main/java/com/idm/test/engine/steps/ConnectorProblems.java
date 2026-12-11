@@ -81,6 +81,13 @@ final class ConnectorProblems {
             case TOKEN_REJECTED_DESCRIBED -> "step.rest.auth.tokenRejectedDescribed";
             case TOKEN_FAILED -> "step.rest.auth.tokenFailed";
             case TOKEN_FAILED_CAUSE -> "step.rest.auth.tokenFailedCause";
+            case LOGIN_CONFLICT -> "step.rest.auth.loginConflict";
+            case LOGIN_INCOMPLETE -> "step.rest.auth.loginIncomplete";
+            case LOGIN_BAD_TOKEN_FROM -> "step.rest.auth.loginBadTokenFrom";
+            case LOGIN_REJECTED -> "step.rest.auth.loginRejected";
+            case LOGIN_NO_TOKEN -> "step.rest.auth.loginNoToken";
+            case LOGIN_FAILED -> "step.rest.auth.loginFailed";
+            case LOGIN_TOKEN_REFUSED -> "step.rest.auth.loginTokenRefused";
             case UNSUPPORTED_METHOD -> "step.rest.send.unsupportedMethod";
             case REQUEST_FAILED -> "step.rest.send.failed";
             case REQUEST_FAILED_AT -> "step.rest.send.failedAt";

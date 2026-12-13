@@ -1,10 +1,12 @@
 package com.idm.test.scenarios.engine;
 
 import com.idm.test.engine.ScenarioEngine;
-import com.idm.test.engine.ScenarioLoader;
 import com.idm.test.engine.ScenarioValidator;
 import com.idm.test.engine.ValidationException;
 import com.idm.test.engine.model.Scenario;
+import com.idm.test.engine.model.ScenarioFile;
+import com.idm.test.engine.model.TestCase;
+import com.idm.test.engine.ScenarioFiles;
 import com.idm.test.engine.i18n.Messages;
 import com.idm.test.engine.i18n.ReportLocale;
 import com.idm.test.engine.result.RunInfo;
@@ -13,6 +15,10 @@ import com.idm.test.engine.spi.Message;
 import com.idm.test.wiring.ClasspathScenarioSource;
 import com.idm.test.wiring.RunRecorder;
 import com.idm.test.wiring.ScenarioGlob;
+import com.idm.test.wiring.ScenarioSelection;
+import com.idm.test.wiring.ScenarioSelection.Selection;
+import org.junit.jupiter.api.DynamicContainer;
+import org.junit.jupiter.api.DynamicNode;
 import org.junit.jupiter.api.DynamicTest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,10 +28,8 @@ import java.net.URISyntaxException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -58,20 +62,20 @@ final class ScenarioSupport {
     /**
      * Builds a test for every scenario file in {@code scenarioDir}, unfiltered.
      */
-    static List<DynamicTest> buildTests(
+    static List<DynamicNode> buildTests(
             String scenarioDir, ScenarioValidator validator, ScenarioEngine engine, Path resultsPath)
             throws URISyntaxException {
         return buildTests(scenarioDir, validator, engine, resultsPath, scenarios -> minimalRun());
     }
 
     /** As above, describing the run in the HTML report with {@code runInfo}. */
-    static List<DynamicTest> buildTests(
+    static List<DynamicNode> buildTests(
             String scenarioDir, ScenarioValidator validator, ScenarioEngine engine, Path resultsPath,
             Function<List<Scenario>, RunInfo> runInfo) throws URISyntaxException {
         return buildTests(scenarioDir, scenarioFiles(scenarioDir), validator, engine, resultsPath, runInfo);
     }
 
-    static List<DynamicTest> buildTests(
+    static List<DynamicNode> buildTests(
             String scenarioDir, List<String> files, ScenarioValidator validator, ScenarioEngine engine,
             Path resultsPath) throws URISyntaxException {
         return buildTests(scenarioDir, files, validator, engine, resultsPath,
@@ -79,46 +83,77 @@ final class ScenarioSupport {
     }
 
     /**
-     * Loads and validates each of {@code files} (names within {@code scenarioDir}) up front,
-     * before any dynamic test runs, so a malformed twentieth file is reported immediately rather than
-     * after its predecessors have already spent minutes waiting on provisioning.
-     * <p>
-     * A file that loads and validates cleanly becomes a dynamic test that runs the engine.
-     * A file that fails to load or validate still becomes a dynamic test — one that fails
-     * immediately with that error — so a typo in one file never hides the scenarios that are
-     * fine, and every file still ends up with a {@link ScenarioResult} in the JSON output.
-     * <p>
-     * Catches {@link RuntimeException} broadly, not just {@code ValidationException}:
-     * {@code ScenarioLoader} and {@code ScenarioValidator} only ever throw the latter today,
-     * but trusting that here would mean any other failure during load or validation escapes
-     * this factory method entirely — aborting the whole {@code @TestFactory} with zero
-     * dynamic tests and no results file, the exact failure shape this method exists to avoid.
-     * <p>
-     * Every result is written as JSON and, beside it, as an HTML report (ITF-36).
+     * Reads each of {@code files} (names within {@code scenarioDir}) as it is, with no selection:
+     * a name that is not there becomes a failing test, as before. See
+     * {@link #buildTests(Selection, ScenarioEngine, Path, Function)}.
      */
-    static List<DynamicTest> buildTests(
+    static List<DynamicNode> buildTests(
             String scenarioDir, List<String> files, ScenarioValidator validator, ScenarioEngine engine,
-            Path resultsPath, Function<List<Scenario>, RunInfo> runInfo) throws URISyntaxException {
-
-        Map<String, Scenario> loaded = new LinkedHashMap<>();
-        Map<String, String> failures = new LinkedHashMap<>();
-        // A load or validation problem by key, so the report can show it in the run's language.
-        Map<String, Message> failureDetails = new LinkedHashMap<>();
+            Path resultsPath, Function<List<Scenario>, RunInfo> runInfo) {
+        List<ScenarioFile> read = new ArrayList<>();
         for (String file : files) {
-            try {
-                Scenario scenario = ScenarioLoader.load(resource(scenarioDir, file), file);
-                validator.validate(scenario, file);
-                loaded.put(file, scenario);
-            } catch (RuntimeException e) {
-                failures.put(file, e.getMessage());
-                if (e instanceof ValidationException validation && validation.detail() != null) {
-                    failureDetails.put(file, validation.detail());
-                }
-            }
+            read.add(ScenarioFiles.read(resource(scenarioDir, file), file, validator));
         }
+        return buildTests(new Selection(read, List.of()), engine, resultsPath, runInfo);
+    }
+
+    /**
+     * The files and test cases of {@code scenarioDir} that {@code -Dscenario} selects, or all of them
+     * when it is not set. The only place that reads the property.
+     */
+    static Selection selectedScenarios(String scenarioDir, ScenarioValidator validator) {
+        return select(scenarioDir, System.getProperty(SCENARIO_PROPERTY), validator);
+    }
+
+    /**
+     * What {@code pattern}, a {@code file-glob} or {@code file-glob#case-glob}, selects in
+     * {@code scenarioDir}. A {@code null} pattern means no filter was asked for and selects everything.
+     * <p>
+     * Every other outcome that would select nothing throws instead: a blank pattern, an invalid
+     * glob, or a pattern matching no file or no test case. A filtered run that ran zero tests and
+     * reported green would be the vacuous success this project keeps closing.
+     */
+    static Selection select(String scenarioDir, String pattern, ScenarioValidator validator) {
+        ClasspathScenarioSource source = new ClasspathScenarioSource(scenarioDir);
+        if (pattern == null) {
+            return ScenarioSelection.load(source, List.of(), validator);
+        }
+        if (pattern.isBlank()) {
+            throw new IllegalStateException("-D" + SCENARIO_PROPERTY + " is set but empty. Name a scenario file or"
+                    + " glob, for example -D" + SCENARIO_PROPERTY + "=provisioning-user-to-ldap.yaml, or leave it"
+                    + " unset to run every scenario in " + scenarioDir + ".");
+        }
+        Selection selection = ScenarioSelection.load(source, List.of(pattern), validator);
+        if (!selection.unmatched().isEmpty()) {
+            List<String> files = source.names();
+            throw new IllegalStateException("-D" + SCENARIO_PROPERTY + "=" + pattern
+                    + " matches no scenario or test case in " + scenarioDir + ". Available: "
+                    + (files.isEmpty() ? "none" : String.join(", ", files)));
+        }
+        return selection;
+    }
+
+    /**
+     * A dynamic node for every file of {@code selection}, built up front, before any test runs, so
+     * a malformed twentieth file is reported immediately rather than after its predecessors have
+     * already spent minutes waiting on provisioning.
+     * <p>
+     * A single-test file is one dynamic test; a group file is a dynamic container named after the
+     * file, holding one dynamic test per test case, named after the case. A file that fails to load
+     * is one failing test named after it, and an invalid test case of a group is a failing test
+     * carrying its problem, so a typo in one never hides the tests that are fine, and every test still
+     * ends up with a {@link ScenarioResult} in the JSON output.
+     * <p>
+     * Every result is written as JSON and, beside it, as an HTML report (ITF-36); a result of a test
+     * case of a group is labelled with its group and case name first.
+     */
+    static List<DynamicNode> buildTests(
+            Selection selection, ScenarioEngine engine, Path resultsPath,
+            Function<List<Scenario>, RunInfo> runInfo) {
+
         RunInfo run;
         try {
-            run = runInfo.apply(List.copyOf(loaded.values()));
+            run = runInfo.apply(selection.runnable());
         } catch (ReportLocale.UnsupportedLocaleException e) {
             // A misconfigured language is a configuration error, like a bad URL: stop the run.
             throw e;
@@ -131,69 +166,62 @@ final class ScenarioSupport {
         Locale locale = reportRun.locale();
 
         List<ScenarioResult> collected = Collections.synchronizedList(new ArrayList<>());
-        List<DynamicTest> tests = new ArrayList<>();
-        for (String file : files) {
-            if (loaded.containsKey(file)) {
-                Scenario scenario = loaded.get(file);
-                tests.add(DynamicTest.dynamicTest(file, () -> {
-                    ScenarioResult result = engine.run(scenario, file);
-                    collected.add(result);
-                    RunRecorder.write(collected, resultsPath, RunRecorder.reportPath(resultsPath), reportRun);
-
-                    assertThat(result.success())
-                            .as(result.failureSummary(locale))
-                            .isTrue();
-                }));
+        List<DynamicNode> nodes = new ArrayList<>();
+        for (ScenarioFile file : selection.files()) {
+            if (file.cases().isEmpty()) {
+                // The file could not be read, or its group structure is broken: one failure, no group.
+                nodes.add(failing(file.sourceName(), file.sourceName(), null, file.sourceName(), file.problems().get(0),
+                        collected, resultsPath, reportRun, locale));
+            } else if (file.group() == null) {
+                nodes.add(test(file.cases().get(0), file.sourceName(), engine, collected, resultsPath,
+                        reportRun, locale));
             } else {
-                String message = failures.get(file);
-                Message detail = failureDetails.get(file);
-                tests.add(DynamicTest.dynamicTest(file, () -> {
-                    ScenarioResult result = new ScenarioResult(file, file, false, 0L, List.of(), List.of(), message,
-                            null, detail == null ? null : detail.key(), detail == null ? null : detail.args());
-                    collected.add(result);
-                    RunRecorder.write(collected, resultsPath, RunRecorder.reportPath(resultsPath), reportRun);
-                    fail(detail == null ? message : Messages.render(detail, locale));
-                }));
+                List<DynamicTest> cases = new ArrayList<>();
+                for (TestCase testCase : file.cases()) {
+                    cases.add(test(testCase, testCase.name(), engine, collected, resultsPath, reportRun, locale));
+                }
+                nodes.add(DynamicContainer.dynamicContainer(file.sourceName(), cases));
             }
         }
-        return tests;
+        return nodes;
+    }
+
+    private static DynamicTest test(
+            TestCase testCase, String displayName, ScenarioEngine engine, List<ScenarioResult> collected,
+            Path resultsPath, RunInfo reportRun, Locale locale) {
+        if (!testCase.valid()) {
+            return failing(displayName, testCase.sourceName(), testCase.group(), testCase.name(), testCase.problem(),
+                    collected,
+                    resultsPath, reportRun, locale);
+        }
+        return DynamicTest.dynamicTest(displayName, () -> {
+            ScenarioResult result = testCase.label(engine.run(testCase.scenario(), testCase.sourceName()));
+            collected.add(result);
+            RunRecorder.write(collected, resultsPath, RunRecorder.reportPath(resultsPath), reportRun);
+
+            assertThat(result.success())
+                    .as(result.failureSummary(locale))
+                    .isTrue();
+        });
     }
 
     /**
-     * The scenario files in {@code scenarioDir} selected by {@code -Dscenario}, or all of them
-     * when it is not set. The only place that reads the property.
+     * A test that fails at once with {@code problem}, recording a failed result for it first. A test
+     * case of a group ({@code group} set) carries its group and name so the report files it under its
+     * file; a broken file has neither.
      */
-    static List<String> selectedScenarioFiles(String scenarioDir) throws URISyntaxException {
-        return select(scenarioFiles(scenarioDir), System.getProperty(SCENARIO_PROPERTY), scenarioDir);
-    }
-
-    /**
-     * Narrows {@code files} to those matching {@code pattern}, a glob tried against each file
-     * name with and without its {@code .yaml} extension. A {@code null} pattern means no
-     * filter was asked for and returns {@code files} unchanged.
-     * <p>
-     * Every other outcome that would select nothing throws instead: a blank pattern, an
-     * invalid glob, or a pattern matching no file. A filtered run that ran zero scenarios
-     * and reported green would be the vacuous success this project keeps closing.
-     * {@code scenarioDir} is used only in messages.
-     */
-    static List<String> select(List<String> files, String pattern, String scenarioDir) {
-        if (pattern == null) {
-            return files;
-        }
-        if (pattern.isBlank()) {
-            throw new IllegalStateException("-D" + SCENARIO_PROPERTY + " is set but empty. Name a scenario file or"
-                    + " glob, for example -D" + SCENARIO_PROPERTY + "=provisioning-user-to-ldap.yaml, or leave it"
-                    + " unset to run every scenario in " + scenarioDir + ".");
-        }
-
-        List<String> selected = ScenarioGlob.select(files, pattern);
-
-        if (selected.isEmpty()) {
-            throw new IllegalStateException("-D" + SCENARIO_PROPERTY + "=" + pattern + " matches no scenario in "
-                    + scenarioDir + ". Available: " + (files.isEmpty() ? "none" : String.join(", ", files)));
-        }
-        return selected;
+    private static DynamicTest failing(
+            String displayName, String sourceName, String group, String resultName, ValidationException problem,
+            List<ScenarioResult> collected, Path resultsPath, RunInfo reportRun, Locale locale) {
+        return DynamicTest.dynamicTest(displayName, () -> {
+            Message detail = problem.detail();
+            ScenarioResult result = new ScenarioResult(resultName, sourceName, false, 0L, List.of(),
+                    List.of(), problem.getMessage(), null, detail == null ? null : detail.key(),
+                    detail == null ? null : detail.args());
+            collected.add(group == null ? result : result.withTestCase(group, resultName));
+            RunRecorder.write(collected, resultsPath, RunRecorder.reportPath(resultsPath), reportRun);
+            fail(detail == null ? problem.getMessage() : Messages.render(detail, locale));
+        });
     }
 
     private static InputStream resource(String scenarioDir, String file) {

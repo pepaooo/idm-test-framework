@@ -8,7 +8,7 @@ import com.idm.test.wiring.EngineFactory;
 import com.idm.test.wiring.StepRegistry;
 import com.idm.test.wiring.RunInfos;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.DynamicNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -43,7 +43,7 @@ class MultiDirectoryScenarioTest extends BaseIntegrationTest {
 
     @TestFactory
     @DisplayName("Each scenario file runs as its own test")
-    Stream<DynamicTest> scenarios() throws Exception {
+    Stream<DynamicNode> scenarios() throws Exception {
         Map<String, StepType> registry = StepRegistry.of(
                 ldapDirectories, databaseConnector, roleServiceConnector,
                 resourceServiceConnector, idmRestConnector, restProperties, restAuthenticator, fileConnector,

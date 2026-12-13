@@ -7,6 +7,7 @@ import com.idm.test.scenarios.base.BaseIntegrationTest;
 import com.idm.test.wiring.EngineFactory;
 import com.idm.test.wiring.StepRegistry;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.DynamicNode;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -32,12 +33,12 @@ class EvidenceReportTest extends BaseIntegrationTest {
         ScenarioEngine engine = EngineFactory.engine(registry, testDataGenerator, testExecutor, executorProperties);
         Path results = dir.resolve("scenario-results.json");
 
-        List<DynamicTest> tests = ScenarioSupport.buildTests("scenarios",
+        List<DynamicNode> tests = ScenarioSupport.buildTests("scenarios",
                 List.of("provisioning-user-to-database.yaml", "provisioning-user-to-ldap.yaml"),
                 EngineFactory.validator(registry), engine, results,
                 scenarios -> RunInfo.minimal("Embedded"));
-        for (DynamicTest test : tests) {
-            test.getExecutable().execute();
+        for (DynamicNode node : tests) {
+            ((DynamicTest) node).getExecutable().execute();
         }
 
         String json = Files.readString(results);

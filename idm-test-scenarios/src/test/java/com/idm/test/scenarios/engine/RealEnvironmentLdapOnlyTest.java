@@ -6,7 +6,7 @@ import com.idm.test.utils.ldap.EmbeddedLdapServer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.DynamicNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -102,7 +102,7 @@ class RealEnvironmentLdapOnlyTest extends RealEnvironmentScenarios {
     @Override
     @DisplayName("The LDAP-only scenario runs with nothing else configured")
     @DirtiesContext
-    Stream<DynamicTest> scenarios() throws Exception {
+    Stream<DynamicNode> scenarios() throws Exception {
         ContainerScenarios.requireBoundTo(ldapProperties.getUrl(), System.getProperty("idm.test.ldap.url"));
         return super.scenarios();
     }

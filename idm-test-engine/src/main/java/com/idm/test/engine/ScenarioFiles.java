@@ -83,7 +83,7 @@ public final class ScenarioFiles {
         }
         List<TestCase> cases = new ArrayList<>();
         for (TestCaseSpec spec : group.tests()) {
-            TestCase testCase = expand(group, spec, setupProblem, cleanupProblem, sourceName, validator);
+            TestCase testCase = testCase(group, spec, setupProblem, cleanupProblem, sourceName, validator);
             if (!testCase.valid() && !problems.contains(testCase.problem())) {
                 problems.add(testCase.problem());
             }
@@ -123,12 +123,25 @@ public final class ScenarioFiles {
         }
     }
 
-    private static TestCase expand(ScenarioGroup group, TestCaseSpec spec, ValidationException setupProblem,
-                                   ValidationException cleanupProblem, String sourceName,
-                                   ScenarioValidator validator) {
+    /**
+     * A test case's effective scenario, not validated: the group fixtures with the case's own over them
+     * (by name, whole), the group's description unless the case has one, its own setup or else the
+     * group's followed by its steps, and its own cleanup followed by the group's.
+     */
+    public static Scenario expand(ScenarioGroup group, TestCaseSpec spec) {
+        Map<String, FixtureSpec> fixtures = new LinkedHashMap<>(group.fixtures());
+        fixtures.putAll(spec.fixtures());
+        String description = spec.description() != null ? spec.description() : group.description();
+        List<StepSpec> setup = spec.setup() == null ? group.setup() : spec.setup();
+        return new Scenario(spec.name(), description, Collections.unmodifiableMap(fixtures),
+                concat(setup, spec.steps()), concat(spec.cleanup(), group.cleanup()));
+    }
+
+    private static TestCase testCase(ScenarioGroup group, TestCaseSpec spec, ValidationException setupProblem,
+                                     ValidationException cleanupProblem, String sourceName,
+                                     ScenarioValidator validator) {
         boolean inherits = spec.setup() == null;
-        List<StepSpec> setup = inherits ? group.setup() : spec.setup();
-        int setupSize = setup.size();
+        int setupSize = (inherits ? group.setup() : spec.setup()).size();
         int cleanupSize = spec.cleanup().size();
 
         ValidationException groupProblem = inherits && setupProblem != null ? setupProblem : cleanupProblem;
@@ -141,19 +154,15 @@ public final class ScenarioFiles {
                     sourceName, setupSize, cleanupSize);
         }
 
-        Map<String, FixtureSpec> fixtures = new LinkedHashMap<>(group.fixtures());
-        fixtures.putAll(spec.fixtures());
-        String description = spec.description() != null ? spec.description() : group.description();
-        List<StepSpec> steps = concat(setup, spec.steps());
+        Scenario expanded = expand(group, spec);
         try {
             // The group cleanup is left out: it was checked once, against the group's own names.
-            validator.validate(new Scenario(spec.name(), description, fixtures, steps, spec.cleanup()), sourceName);
+            validator.validate(new Scenario(expanded.name(), expanded.description(), expanded.fixtures(),
+                    expanded.steps(), spec.cleanup()), sourceName);
         } catch (ValidationException problem) {
             return failed(group, spec, caseProblem(problem, sourceName, spec.name(), setupSize),
                     sourceName, setupSize, cleanupSize);
         }
-        Scenario expanded = new Scenario(spec.name(), description, Collections.unmodifiableMap(fixtures),
-                steps, concat(spec.cleanup(), group.cleanup()));
         return new TestCase(sourceName, group.name(), spec.name(), expanded, null, setupSize, cleanupSize);
     }
 

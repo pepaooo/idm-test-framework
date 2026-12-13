@@ -5,14 +5,12 @@ import com.idm.test.connector.exec.client.RegisteredCommand;
 import com.idm.test.connector.file.config.FileProperties;
 import com.idm.test.connector.ldap.client.DirectoryType;
 import com.idm.test.connector.ldap.client.LdapDirectories;
+import com.idm.test.engine.ScenarioFiles;
 import com.idm.test.engine.ScenarioLoader;
 import com.idm.test.engine.i18n.Messages;
-import com.idm.test.engine.model.FixtureSpec;
 import com.idm.test.engine.model.Scenario;
 import com.idm.test.engine.model.ScenarioDocument;
 import com.idm.test.engine.model.ScenarioGroup;
-import com.idm.test.engine.model.StepSpec;
-import com.idm.test.engine.model.TestCaseSpec;
 import com.idm.test.engine.result.Secrets;
 import com.idm.test.engine.spi.Message;
 import com.idm.test.runner.SecretMask;
@@ -905,7 +903,9 @@ public final class LabSettings {
                 } else {
                     scenarios.put(name, switch (ScenarioLoader.loadDocument(in, name)) {
                         case ScenarioDocument.Single single -> List.of(single.scenario());
-                        case ScenarioGroup group -> testCases(group);
+                        // a group's test cases as a run expands them, for what they use
+                        case ScenarioGroup group -> group.tests().stream()
+                                .map(test -> ScenarioFiles.expand(group, test)).toList();
                     });
                 }
             } catch (RuntimeException | IOException e) {
@@ -914,24 +914,6 @@ public final class LabSettings {
             }
         }
         return scenarios;
-    }
-
-    /**
-     * A group's test cases as a run expands them, for what they use: the group fixtures and the case's
-     * own, its own setup or else the group's, its steps, its own cleanup and then the group's.
-     */
-    private static List<Scenario> testCases(ScenarioGroup group) {
-        List<Scenario> cases = new ArrayList<>();
-        for (TestCaseSpec test : group.tests()) {
-            Map<String, FixtureSpec> fixtures = new LinkedHashMap<>(group.fixtures());
-            fixtures.putAll(test.fixtures());
-            List<StepSpec> steps = new ArrayList<>(test.setup() != null ? test.setup() : group.setup());
-            steps.addAll(test.steps());
-            List<StepSpec> cleanup = new ArrayList<>(test.cleanup());
-            cleanup.addAll(group.cleanup());
-            cases.add(new Scenario(test.name(), test.description(), fixtures, steps, cleanup));
-        }
-        return cases;
     }
 
     /** The system an ldap.* step's named directory is: {@code default} is the old block unless one is named so. */

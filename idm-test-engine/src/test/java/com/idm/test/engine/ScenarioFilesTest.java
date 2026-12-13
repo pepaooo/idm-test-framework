@@ -138,6 +138,50 @@ class ScenarioFilesTest {
     }
 
     @Test
+    @DisplayName("expand gives a case's effective scenario without validating it (ITF-79)")
+    void testPublicExpand() {
+        com.idm.test.engine.model.ScenarioGroup group = (com.idm.test.engine.model.ScenarioGroup)
+                ScenarioLoader.loadDocument(new ByteArrayInputStream("""
+                        name: g
+                        description: shared
+                        fixtures:
+                          user: { generate: random-user, values: { ou: a } }
+                          other: { generate: random-user }
+                        setup:
+                          - ldap.create: { dn: "cn=g" }
+                        cleanup:
+                          - ldap.delete: { dn: "cn=g" }
+                        tests:
+                          - name: inherits
+                            fixtures:
+                              user: { generate: nope }
+                            steps:
+                              - not.a.type: {}
+                            cleanup:
+                              - ldap.delete: { dn: "cn=c" }
+                          - name: own
+                            description: mine
+                            setup: []
+                            steps:
+                              - ldap.verify: { dn: "cn=o" }
+                        """.getBytes(StandardCharsets.UTF_8)), "g.yaml");
+
+        com.idm.test.engine.model.Scenario inherits = ScenarioFiles.expand(group, group.tests().get(0));
+        assertThat(inherits.name()).isEqualTo("inherits");
+        assertThat(inherits.description()).isEqualTo("shared");
+        assertThat(inherits.fixtures()).containsOnlyKeys("user", "other");
+        assertThat(inherits.fixtures().get("user").generate()).isEqualTo("nope");
+        assertThat(inherits.steps()).extracting(StepSpec::type).containsExactly("ldap.create", "not.a.type");
+        assertThat(inherits.cleanup()).extracting(StepSpec::params)
+                .containsExactly(Map.of("dn", "cn=c"), Map.of("dn", "cn=g"));
+
+        com.idm.test.engine.model.Scenario own = ScenarioFiles.expand(group, group.tests().get(1));
+        assertThat(own.description()).isEqualTo("mine");
+        assertThat(own.steps()).extracting(StepSpec::type).containsExactly("ldap.verify");
+        assertThat(own.cleanup()).extracting(StepSpec::type).containsExactly("ldap.delete");
+    }
+
+    @Test
     @DisplayName("Should let a case replace the group setup, or drop it with setup: []")
     void testSetupOverrideAndEmptySetup() {
         ScenarioFile file = read("""

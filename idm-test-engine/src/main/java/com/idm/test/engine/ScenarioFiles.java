@@ -38,7 +38,7 @@ public final class ScenarioFiles {
 
     /**
      * Never throws {@link ValidationException}: a file that cannot be loaded, or whose group
-     * structure is broken, becomes a {@link ScenarioFile} with no cases and that one problem.
+     * structure or group fixtures are broken, becomes a {@link ScenarioFile} with no cases and that one problem.
      */
     public static ScenarioFile read(InputStream yaml, String sourceName, ScenarioValidator validator) {
         ScenarioDocument document;
@@ -65,6 +65,12 @@ public final class ScenarioFiles {
     }
 
     private static ScenarioFile group(ScenarioGroup group, String sourceName, ScenarioValidator validator) {
+        try {
+            // A bad group fixture breaks the file as a whole: reported once, no test case is usable.
+            validator.validateFixtures(group.fixtures(), sourceName);
+        } catch (ValidationException broken) {
+            return new ScenarioFile(sourceName, null, List.of(), List.of(broken));
+        }
         ValidationException setupProblem = checkGroupSetup(group, sourceName, validator);
         ValidationException cleanupProblem = checkGroupCleanup(group, sourceName, validator);
 
@@ -86,7 +92,7 @@ public final class ScenarioFiles {
         return new ScenarioFile(sourceName, group.name(), cases, problems);
     }
 
-    /** The group setup with the group fixtures; skipped when there is no setup (each case checks its fixtures). */
+    /** The group setup with the group fixtures; skipped when there is no setup. */
     private static ValidationException checkGroupSetup(
             ScenarioGroup group, String sourceName, ScenarioValidator validator) {
         if (group.setup().isEmpty()) {
@@ -131,7 +137,7 @@ public final class ScenarioFiles {
         }
         if (spec.steps().isEmpty()) {
             Where noSteps = new Where(Section.FILE, -1, null, Message.of("validation.noSteps"));
-            return failed(group, spec, ValidationException.inTestCase(sourceName, spec.name(), "fixtures", noSteps),
+            return failed(group, spec, ValidationException.inTestCase(sourceName, spec.name(), "steps", noSteps),
                     sourceName, setupSize, cleanupSize);
         }
 
@@ -143,7 +149,7 @@ public final class ScenarioFiles {
             // The group cleanup is left out: it was checked once, against the group's own names.
             validator.validate(new Scenario(spec.name(), description, fixtures, steps, spec.cleanup()), sourceName);
         } catch (ValidationException problem) {
-            return failed(group, spec, caseProblem(problem, sourceName, spec.name(), inherits, setupSize),
+            return failed(group, spec, caseProblem(problem, sourceName, spec.name(), setupSize),
                     sourceName, setupSize, cleanupSize);
         }
         Scenario expanded = new Scenario(spec.name(), description, Collections.unmodifiableMap(fixtures),
@@ -158,7 +164,7 @@ public final class ScenarioFiles {
 
     /** Maps a problem in the expanded scenario back to the part of the test case it is in. */
     private static ValidationException caseProblem(ValidationException problem, String sourceName, String testCase,
-                                                   boolean inherits, int setupSize) {
+                                                   int setupSize) {
         if (problem.where().isEmpty()) {
             return problem;
         }
@@ -166,8 +172,9 @@ public final class ScenarioFiles {
         return switch (where.section()) {
             case FILE -> ValidationException.inTestCase(sourceName, testCase, "fixtures", where);
             case CLEANUP -> ValidationException.inTestCase(sourceName, testCase, "cleanup", where);
+            // The group setup passed on its own when we get here, so a failure in it is this case's doing.
             case STEP -> where.index() < setupSize
-                    ? ValidationException.inTestCase(sourceName, testCase, inherits ? "group-setup" : "setup", where)
+                    ? ValidationException.inTestCase(sourceName, testCase, "setup", where)
                     : ValidationException.inTestCase(sourceName, testCase, "steps",
                             new Where(Section.STEP, where.index() - setupSize, where.stepType(), where.problem()));
         };

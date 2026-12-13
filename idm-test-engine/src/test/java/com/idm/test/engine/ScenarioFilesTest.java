@@ -214,6 +214,105 @@ class ScenarioFilesTest {
     }
 
     @Test
+    @DisplayName("Should accept a group cleanup that uses a name the group setup binds with set:")
+    void testGroupCleanupSeesSetBindings() {
+        ScenarioFile file = read("""
+                name: grp
+                setup:
+                  - set: { target: "cn=a", description: names the entry }
+                cleanup:
+                  - ldap.delete: { dn: "${target}" }
+                tests:
+                  - name: a
+                    steps:
+                      - ldap.verify: { dn: "${target}" }
+                """);
+
+        assertThat(file.problems()).isEmpty();
+        assertThat(byName(file, "a").valid()).isTrue();
+    }
+
+    @Test
+    @DisplayName("Should break the whole file, once, on a bad fixture of a fixtures-only group")
+    void testBadGroupFixtureInFixtureOnlyGroup() {
+        ScenarioFile file = read("""
+                name: grp
+                fixtures:
+                  user: { generate: no-such-generator }
+                tests:
+                  - name: a
+                    steps:
+                      - ldap.verify: { dn: "cn=a" }
+                  - name: b
+                    steps:
+                      - ldap.verify: { dn: "cn=b" }
+                """);
+
+        assertThat(file.cases()).isEmpty();
+        assertThat(file.problems()).hasSize(1);
+        Message detail = file.problems().getFirst().detail();
+        assertThat(detail.key()).isEqualTo("validation.frame.file");
+        assertThat(((Message) detail.args().get(1)).key()).isEqualTo("validation.fixture.unknownGenerator");
+    }
+
+    @Test
+    @DisplayName("Should break the whole file on a bad group fixture, even when a case overrides the setup")
+    void testBadGroupFixtureWithSetupAndOverride() {
+        ScenarioFile file = read("""
+                name: grp
+                fixtures:
+                  user: { generate: no-such-generator }
+                setup:
+                  - ldap.create: { dn: "cn=a" }
+                tests:
+                  - name: inherits
+                    steps:
+                      - ldap.verify: { dn: "cn=a" }
+                  - name: overrides
+                    setup:
+                      - ldap.create: { dn: "cn=b" }
+                    steps:
+                      - ldap.verify: { dn: "cn=b" }
+                """);
+
+        assertThat(file.cases()).isEmpty();
+        assertThat(file.problems()).hasSize(1);
+        assertThat(file.problems().getFirst().detail().key()).isEqualTo("validation.frame.file");
+    }
+
+    @Test
+    @DisplayName("Should name the case when its fixture breaks an inherited setup step")
+    void testCaseBreaksInheritedSetup() {
+        ScenarioFile file = read("""
+                name: grp
+                setup:
+                  - ldap.create: { dn: "cn=a", as: created }
+                tests:
+                  - name: shadows
+                    fixtures:
+                      created: { values: { a: b } }
+                    steps:
+                      - ldap.verify: { dn: "cn=a" }
+                  - name: fine
+                    steps:
+                      - ldap.verify: { dn: "cn=a" }
+                  - name: also fine
+                    steps:
+                      - ldap.verify: { dn: "${created}" }
+                """);
+
+        TestCase shadows = byName(file, "shadows");
+        assertThat(shadows.valid()).isFalse();
+        Message detail = shadows.problem().detail();
+        assertThat(detail.key()).isEqualTo("validation.frame.caseStep");
+        assertThat(detail.args().subList(0, 5)).containsExactly(
+                "g.yaml", "shadows", Message.of("validation.part.setup"), 1, "ldap.create");
+        assertThat(byName(file, "fine").valid()).isTrue();
+        assertThat(byName(file, "also fine").valid()).isTrue();
+        assertThat(file.problems()).containsExactly(shadows.problem());
+    }
+
+    @Test
     @DisplayName("Should report a bad group cleanup once as a group problem")
     void testBadGroupCleanupReportedOnce() {
         ScenarioFile file = read("""

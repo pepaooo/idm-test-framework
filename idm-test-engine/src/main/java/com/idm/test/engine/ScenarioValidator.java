@@ -252,8 +252,18 @@ public final class ScenarioValidator {
         }
 
         // Cleanup runs after everything, so it may reference any name bound anywhere above.
-        for (int i = 0; i < scenario.cleanup().size(); i++) {
-            validateCleanupEntry(scenario.cleanup().get(i), i, known, sourceName);
+        validateCleanup(scenario.cleanup(), known, sourceName);
+    }
+
+    /**
+     * Checks cleanup entries on their own, against the names they may reference. A group's cleanup
+     * is checked this way once, against the group fixtures and what the group setup binds.
+     *
+     * @throws ValidationException on the first problem found
+     */
+    public void validateCleanup(List<StepSpec> cleanup, Set<String> known, String sourceName) {
+        for (int i = 0; i < cleanup.size(); i++) {
+            validateCleanupEntry(cleanup.get(i), i, known, sourceName);
         }
     }
 

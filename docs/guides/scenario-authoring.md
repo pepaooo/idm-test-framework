@@ -189,6 +189,136 @@ SKIPPED. Cleanup entries must be actions; a retryable `*.verify` step is rejecte
 Cleanup outcomes appear in the JSON report per entry (`ScenarioResult.cleanup()`), each carrying
 its type, resolved parameters (empty for SKIPPED), status and message.
 
+## Test groups: several test cases in one file
+
+When you connect an application you usually want its whole account lifecycle covered: create,
+change, disable, delete, each with its success and error variants. Most of those tests open the same
+way: build a user, create it, wait until it is provisioned. A **group** writes that opening once and
+keeps all the test cases of one application in one file.
+
+A file holds either top-level `steps:` (one test, as in the sections above) or `tests:` (a group),
+never both. Every single-test file keeps working unchanged. The example is
+[group-user-lifecycle-in-ldap.yaml](../../idm-test-scenarios/src/test/resources/scenarios/group-user-lifecycle-in-ldap.yaml);
+here it is, shortened:
+
+```yaml
+name: User lifecycle in the directory
+description: Four independent test cases that share one way of creating a user in the directory
+
+fixtures:                     # shared; built fresh for every test case
+  user:
+    generate: random-user
+    values:
+      department: Engineering
+
+setup:                        # runs before each test case's steps, unless the case overrides it
+  - ldap.create:
+      dn: "cn=${user.userId},ou=users"
+      as: createdDn
+      attributes:
+        cn: "${user.userId}"
+        sn: "${user.lastName}"
+        ou: "${user.department}"
+  - ldap.verify:
+      dn: "cn=${user.userId},ou=users"
+      exists: true
+      wait: true
+
+cleanup:                      # runs after each test case's own cleanup
+  - ldap.delete:
+      dn: "${createdDn}"
+
+tests:
+  - name: create - attributes
+    steps:
+      - ldap.verify:
+          dn: "cn=${user.userId},ou=users"
+          expect:
+            ou: Engineering
+
+  - name: override - no setup
+    setup: []                 # replaces the group setup; [] means no setup at all
+    steps:
+      - ldap.create:
+          dn: "cn=${user.userId}-2,ou=users"
+          as: secondDn
+          attributes: { cn: "${user.userId}-2", sn: "${user.lastName}" }
+    cleanup:
+      - ldap.delete:
+          dn: "${secondDn}"
+
+  - name: fixture override
+    fixtures:                 # replaces the shared fixture of the same name
+      user:
+        generate: random-user
+        values:
+          department: Finance
+    steps:
+      - ldap.verify:
+          dn: "cn=${user.userId},ou=users"
+          expect:
+            ou: Finance
+```
+
+### Rules
+
+- **Group keys:** `name` (required), `description`, `fixtures`, `setup`, `cleanup`, `tests` (required,
+  not empty). A group has no top-level `steps:`.
+- **Test case keys:** `name` (required, unique in the file, no `#` and no line break), `description`,
+  `fixtures`, `setup`, `steps` (required, not empty), `cleanup`. Any other key is an error.
+- **Test cases are independent.** Each one gets freshly built fixtures, runs the setup, then its own
+  steps, its own cleanup and the group cleanup. A case never sees what another case left behind, and
+  its result does not depend on whether another case ran. The setup runs again for every case.
+- **Fixtures.** The group's fixtures first, then the case's. A case fixture replaces the group fixture
+  of the same name as a whole; `values` are not merged.
+- **Setup.** A case with its own `setup:` replaces the group setup; `setup: []` means no setup. Setup
+  entries are ordinary steps (same step types, `as:`, `wait:`), and the first failure stops the case.
+- **Cleanup.** The case's cleanup entries run first, then the group's. The group cleanup stays even
+  when the case overrides the setup. If the case never bound a name the group cleanup uses (above,
+  `createdDn`, because the setup was replaced), that entry is SKIPPED as described in
+  [Results and cleanup](#6-results-and-cleanup), and the case still passes. No extra syntax is needed.
+- **Name checks.** The group cleanup is validated once, against the group fixtures and the names the
+  group setup binds. A case's own cleanup is checked against everything that case can bind.
+- **A fixture-only group** (no `setup`, no `cleanup`) is valid.
+
+### Mistakes are reported per test case
+
+A YAML syntax error, or a broken group (both `steps` and `tests`, a missing or duplicate case name, an
+unknown key, a bad group fixture such as an unknown generator) makes the whole file invalid: one
+problem, no test cases. A problem in one case (its fixtures, setup, steps or cleanup) fails that case
+only; the others still load and run, so a typo in case 7 never blocks case 2. A problem in the group
+setup or group cleanup fails every case that uses it, and is listed once. Messages name the place:
+`test case "modify - department", steps step 2 (ldap.verify): …`, `group setup step 1 …`,
+`group cleanup entry 1 …`. A problem in a setup a case inherited, caused by that case (for example its
+own fixture lacks a field the setup reads), is reported for that case.
+
+### Running one test case
+
+A test is identified by file plus case name. Select with `file-glob#case-glob`:
+
+```bash
+./mvnw test -pl idm-test-scenarios -am -Dtest=YamlScenarioTest -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dscenario='group-user-lifecycle-in-ldap#modify*'
+```
+
+- A pattern without `#` selects every case of the matching files, as before.
+- The text after the first unescaped `#` is a glob matched against the case name as plain text,
+  case-sensitive. `*` and `?` match any character, including `/`. It supports `[...]`, `[!...]`,
+  `{a,b}` and `\` escapes. Write `\#` for a literal `#` in a file name.
+- A pattern that matches no case fails the run; it never passes by running nothing. A single-test
+  file has no case name, so a pattern with a case part matches nothing in it.
+- The pre-run checks (for example that a JDBC driver exists) cover only the selected cases, so running
+  one case is never refused because another case of the file needs something this lab lacks.
+- Totals count test cases: a group of five cases is five tests. The JUnit runners show a group as a
+  container named after the file with one test per case.
+
+### Results and reports
+
+A group case's result keeps the file in `sourceName`, takes the case name as `name`, and adds `group`
+(the group's name) and `testCase` (the case name) to `results.json`; each step carries a `section`,
+`setup` or `steps`. The HTML and PDF reports group results by file with a passed / failed / total
+summary per group, and mark steps that came from the setup. A single-test file's result is unchanged.
+
 ## 7. When to use Java
 
 Use Java when an operation has no YAML step, or when the workflow needs branching or computation beyond value expressions. Existing workflows live under [scenario sources](../../idm-test-scenarios/src/test/java/com/idm/test/scenarios/).

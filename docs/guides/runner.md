@@ -235,6 +235,8 @@ nothing. It prints `✔ <name>` or `✖ <name> — <problem>` for each scenario 
 console encoding cannot show `✔` and `✖`, as on a Windows console) and a summary:
 `<n> scenarios: <v> valid, <i> invalid`.
 
+A scenario file can be a group of test cases (see [Test groups](../guides/scenario-authoring.md#test-groups-several-test-cases-in-one-file)). `validate` then lists one line per test case, and the counts are per test case. With `--scenario`, it lists only the problems of the selected test cases. A problem of the whole file, such as a YAML error, is listed once and counts as one failed test.
+
 ```bash
 idmtest validate --scenario 'users/*' --locale es --profile lab
 ```
@@ -262,11 +264,23 @@ gives the rule.
 
 An invalid scenario file counts as a failed scenario, and the others still run.
 
+A group file (several test cases in one file) prints one line per test case, named `file › case`,
+and the totals count test cases, not files:
+
+```
+✔ users/appa.yaml › create - success  2.1 s
+✖ users/appa.yaml › modify - department  5.3 s — <what failed> · finding
+2 scenarios: 1 passed, 1 failed · report: reports/20261016-093012-lab/report.html
+```
+
+A problem in one test case fails that case only; the other cases of the file still run. A problem in
+the whole file (a YAML error, a broken group structure) is one failed test.
+
 | Option | Meaning |
 |---|---|
 | `--workspace <dir>` | the workspace folder (default: the current folder) |
 | `--profile <name>` | the settings profile: `config/application-<name>.yml` |
-| `--scenario <glob>` | only scenarios whose name matches |
+| `--scenario <glob>` | only scenarios whose name matches; `file-glob#case-glob` selects test cases of a group |
 | `--locale <en\|es>` | the language of messages and reports |
 | `--verbose` | `run`: also show the framework log on the console, and stack traces for start-up errors |
 | `--yes` | `commands approve`: approve without asking |
@@ -281,12 +295,27 @@ idmtest run --profile lab --scenario 'users/*'
 idmtest run --profile lab --scenario 'roles.grant-v2'
 ```
 
+To run test cases of a group, add `#` and a glob matched against the case name:
+
+```bash
+idmtest run --profile lab --scenario 'users/appa#modify*'
+idmtest run --profile lab --scenario 'users/appa#create - success'
+```
+
+The part after the first unescaped `#` is a glob over the case name as plain text: case-sensitive,
+`*` and `?` match any character (including `/`), and `[...]`, `[!...]`, `{a,b}` and `\` escapes work.
+Write `\#` for a literal `#` in a file name. Without `#`, every case of the matching files runs. A
+pattern that matches no test case ends the run with exit code 2, so a typo never passes by running
+nothing. A single-test file has no case name, so a pattern with a case part matches nothing in it.
+The checks before the run (drivers, placeholders) look only at the selected test cases. Quote the
+pattern: a shell treats an unquoted `#` as the start of a comment.
+
 Exit codes:
 
 | Code | Meaning |
 |---|---|
-| `0` | every selected scenario passed (or validated) |
-| `1` | at least one scenario failed or did not validate |
+| `0` | every selected scenario or test case passed (or validated) |
+| `1` | at least one scenario or test case failed or did not validate |
 | `2` | the run could not start: bad option, not a workspace, missing profile, unsupported locale, malformed `secrets.env`, missing driver, a refusal from the checks, no matching scenario. For `idmtest report`: bad arguments, a missing or unreadable `results.json`, a refused overwrite, or an unexpected failure while rendering |
 
 ## Registered commands
@@ -412,7 +441,7 @@ Each message below stops the run with exit code 2. `<...>` stands for your value
 | `secrets.env line <n> is not KEY=VALUE` | Fix line `<n>`: `KEY=VALUE`, a `#` comment or a blank line. The line's content is never printed. |
 | `secrets.env is not UTF-8 text; save it as UTF-8` | Re-save the file as UTF-8 in your editor. |
 | `secrets.env is not a file` | Something other than a file is named `secrets.env`; remove it. |
-| `no scenario matches '<glob>'` | The glob matches no scenario. The pattern is compared with the path under `scenarios/`, such as `users/create`. |
+| `no scenario matches '<glob>'` | The glob matches no scenario, or, with `#case`, no test case. The file part is compared with the path under `scenarios/`, such as `users/create`; the case part with the case name. |
 | `unsupported report locale '<x>'; supported: en, es` | Use `en` or `es` in `--locale`, `IDM_TEST_LOCALE` or `idm.test.report.locale`. |
 | `no JDBC driver for '<url>' (database '<name>'); put the driver jar in <workspace>/drivers/` | Put that database's driver jar in `<workspace>/drivers/` or `<install>/lib/drivers/`. |
 | `the run could not start: <reason>` | The settings could not be loaded; the reason names the problem. Add `--verbose` for the stack trace. |

@@ -36,7 +36,10 @@ cleanup:                                      # optional; always runs afterwards
 
 - **Each entry in `steps` and `cleanup` is a map with exactly one key**, the step type (or
   `set`). Two keys in one entry, or a bare value, is rejected when the file loads.
-- **Other top-level keys are ignored, not rejected.** A misspelled `cleanp:` or `fixture:` is
+- **A file can instead be a group of test cases**: top-level `tests:` in place of `steps:`, with
+  shared `fixtures`, `setup` and `cleanup`. See [Test groups](../guides/scenario-authoring.md#test-groups-several-test-cases-in-one-file).
+  The rest of this page describes one test, which is also what each test case of a group is.
+- **Other top-level keys are ignored, not rejected** in a single-test file. A misspelled `cleanp:` or `fixture:` is
   silently skipped, so check the spelling of the five keys above.
 
 **Where files go** (all under `idm-test-scenarios/src/test/resources/`):

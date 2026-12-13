@@ -142,6 +142,11 @@ this computer only".
   create a scenario from scratch or from another one (see [Create and duplicate
   scenarios](#create-and-duplicate-scenarios)); **Delete** removes one (see [Delete a
   scenario](#delete-a-scenario)).
+- **Test groups in the tree.** A scenario file that holds several test cases (`tests:`, see [Test
+  groups](scenario-authoring.md#test-groups-several-test-cases-in-one-file)) unfolds to one row per
+  test case, each with the badge of its own last result and a ▶ button that runs that case alone. The
+  file's own badge is the worst of its cases' latest results, so one failing case shows on the file.
+  A file that does not load as a group (a YAML error, a broken group structure) has no case rows.
 - **Middle, the editor**: one tab per open file, with YAML highlighting, autocomplete and hover help for
   the step vocabulary, and errors marked inline. The **Problems** panel underneath lists what
   `idmtest validate` would say about the open scenario, as you type, with a link to each line. Only
@@ -416,6 +421,9 @@ profiles. Not offered in a read-only tab.
 
 - **▶ Run** (⌘↵ / Ctrl+Enter) runs the scenario in the active tab, with the selected profile. When the
   file has unsaved edits the button reads **Save & Run** and saves first: runs always use saved files.
+- **To run one test case**, press ▶ on its row in the tree. It runs only that case of the file, with
+  the selected profile, saving the open file first when it has unsaved edits. **▶ Run** on the
+  open tab still runs every case of that file, in file order.
 - The arrow next to Run offers **Run folder**, **Run all scenarios** (⇧⌘↵ / Ctrl+Shift+Enter) and
   **Run only the ones that found something** (the scenarios whose last run had a finding or a setup
   problem).
@@ -427,6 +435,10 @@ profiles. Not offered in a read-only tab.
   `scenarios/` (`config/`, `reports/`) are not selected: the menu then offers the open scenario's
   folder. A folder without scenarios shows it disabled with (0), and the selection is not kept after a
   reload. Selecting a folder never changes what **▶ Run** runs: the scenario in the active tab.
+- In the run panel and in the results a group's case reads `file › case`. Steps that came from the
+  group's (or the case's own) setup carry a "setup" tag, so you see where the case's own steps start.
+  Each case is its own result and counts on its own in the end line: a group of five cases is five
+  results. Copy finding labels the case the same way.
 - During a run the panel shows "Running all · 3 of 5", each scenario's state (passed, finding, setup
   problem, running "step 2 of 4…", waiting), and **■ Stop**. The tree marks every scenario of the
   run: ◌ running, ○ waiting, then its result badge as it finishes. One run at a time: a second start

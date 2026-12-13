@@ -92,32 +92,36 @@ public final class LastRuns {
      * test key: the source name (the path under {@code scenarios/}, with {@code /}) of a single-test file,
      * {@code <source name>#<case name>} for a test case of a group. A run of one test does not hide the
      * others', and a stopped run hides none — never {@link Outcome#STOPPED}; no entry when every run of
-     * it was stopped. A wanted source name of a group file gets the worst outcome ({@link #worst}) of its
-     * cases in the newest results file that ran any of them to its end. Results files are read newest
-     * first, and no more once every wanted test has one.
+     * it was stopped. A wanted source name of a group file gets the worst ({@link #worst}) of its test
+     * cases' own latest outcomes — every case the results files name, so all of them are read — unless a
+     * result of the file as a whole (a file that did not load) is newer than any of its cases'. Otherwise
+     * results files are read newest first, and no more once every wanted test has one.
      */
     public static Map<String, Outcome> lastOutcomes(Path workspace, Set<String> wanted) {
         Map<String, Outcome> outcomes = new HashMap<>();
+        // a wanted group file: each of its cases' latest outcome, by test key
+        Map<String, Map<String, Outcome>> cases = new HashMap<>();
         for (Path file : resultFiles(workspace)) {
-            if (outcomes.size() == wanted.size()) {
+            if (outcomes.size() == wanted.size() && cases.isEmpty()) {
                 break;
             }
             scenarios(file).ifPresent(list -> {
-                Map<String, Outcome> files = new HashMap<>();
                 for (ScenarioOutcome s : list) {
                     if (s.sourceName() == null || s.outcome() == Outcome.STOPPED) {
                         continue;
                     }
-                    if (wanted.contains(s.key())) {
+                    boolean testCase = !s.key().equals(s.sourceName());
+                    if (wanted.contains(s.key()) && (testCase || !cases.containsKey(s.key()))) {
                         outcomes.putIfAbsent(s.key(), s.outcome());
                     }
-                    if (!s.key().equals(s.sourceName()) && wanted.contains(s.sourceName())) {
-                        files.merge(s.sourceName(), s.outcome(), LastRuns::worst);
+                    if (testCase && wanted.contains(s.sourceName()) && !outcomes.containsKey(s.sourceName())) {
+                        cases.computeIfAbsent(s.sourceName(), k -> new HashMap<>()).putIfAbsent(s.key(), s.outcome());
                     }
                 }
-                files.forEach(outcomes::putIfAbsent);
             });
         }
+        cases.forEach((file, latest) -> outcomes.put(file,
+                latest.values().stream().reduce(LastRuns::worst).orElseThrow()));
         return outcomes;
     }
 

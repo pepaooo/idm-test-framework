@@ -174,15 +174,30 @@ class LastRunsTest {
     }
 
     @Test
-    @DisplayName("Should take a group file's result from the newest run that ran any of its cases")
-    void testFileResultFromNewestRunOfAnyCase() throws Exception {
+    @DisplayName("Should give a group file the worst of its cases' own latest results, over a newer run of one case")
+    void testFileResultIsWorstCase() throws Exception {
+        writeResults("20261020-090000-lab", Instant.parse("2026-10-20T07:00:00Z"), "["
+                + inCase(passed("a/app.yaml"), "create") + "," + inCase(finding("a/app.yaml"), "modify") + "]");
+        writeResults("20261021-090000-lab", Instant.parse("2026-10-21T07:00:00Z"), "["
+                + inCase(passed("a/app.yaml"), "create") + "]");
+
+        assertThat(LastRuns.lastOutcomes(ws, Set.of("a/app.yaml", "a/app.yaml#create", "a/app.yaml#modify")))
+                .containsOnly(Map.entry("a/app.yaml", Outcome.FINDING), Map.entry("a/app.yaml#create", Outcome.PASSED),
+                        Map.entry("a/app.yaml#modify", Outcome.FINDING));
+        assertThat(LastRuns.lastOutcomes(ws, Set.of("a/app.yaml")))
+                .containsOnly(Map.entry("a/app.yaml", Outcome.FINDING));
+    }
+
+    @Test
+    @DisplayName("Should take a stopped case's result from its last finished run when ranking its file")
+    void testFileResultSkipsStoppedCase() throws Exception {
         writeResults("20261020-090000-lab", Instant.parse("2026-10-20T07:00:00Z"), "["
                 + inCase(finding("a/app.yaml"), "create") + "," + inCase(passed("a/app.yaml"), "modify") + "]");
         writeResults("20261021-090000-lab", Instant.parse("2026-10-21T07:00:00Z"), "["
                 + inCase(passed("a/app.yaml"), "modify") + "," + inCase(stopped("a/app.yaml"), "create") + "]");
 
         assertThat(LastRuns.lastOutcomes(ws, Set.of("a/app.yaml", "a/app.yaml#create"))).containsOnly(
-                Map.entry("a/app.yaml", Outcome.PASSED), Map.entry("a/app.yaml#create", Outcome.FINDING));
+                Map.entry("a/app.yaml", Outcome.FINDING), Map.entry("a/app.yaml#create", Outcome.FINDING));
     }
 
     @Test

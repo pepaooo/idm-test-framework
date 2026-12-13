@@ -133,7 +133,7 @@ public final class WorkspaceFiles {
      * for files and null for folders; {@code lastResult} ({@code passed}, {@code finding},
      * {@code setup}) only for scenarios that ran; {@code children} only for folders. {@code testCases}
      * only for a group file that loads, its test cases in file order; for a group file, {@code lastResult}
-     * is the worst of its cases in the newest run that ran any of them.
+     * is the worst of its test cases' own last results.
      */
     public record Node(String name, String path, boolean dir, String kind, String lastResult, List<Node> children,
                        List<CaseNode> testCases) {
@@ -240,9 +240,10 @@ public final class WorkspaceFiles {
     /** The test keys of the tree's scenarios: each file's source name, and each test case's key. */
     private static void collectScenarios(Node node, Set<String> into) {
         if (SCENARIO_KIND.equals(node.kind())) {
-            into.add(sourceName(node));
             if (node.testCases() != null) {
                 node.testCases().forEach(test -> into.add(sourceName(node) + "#" + test.name()));
+            } else {
+                into.add(sourceName(node));
             }
         }
         if (node.children() != null) {
@@ -258,11 +259,19 @@ public final class WorkspaceFiles {
         if (!SCENARIO_KIND.equals(node.kind())) {
             return node;
         }
-        LastRuns.Outcome outcome = outcomes.get(sourceName(node));
-        List<CaseNode> cases = node.testCases() == null ? null : node.testCases().stream()
-                .map(test -> new CaseNode(test.name(), json(outcomes.get(sourceName(node) + "#" + test.name()))))
-                .toList();
-        return new Node(node.name(), node.path(), false, node.kind(), json(outcome), null, cases);
+        if (node.testCases() == null) {
+            return new Node(node.name(), node.path(), false, node.kind(), json(outcomes.get(sourceName(node))),
+                    null, null);
+        }
+        // a group file's status is its worst test case, of the outcomes its case rows show
+        LastRuns.Outcome worst = null;
+        List<CaseNode> cases = new ArrayList<>();
+        for (CaseNode test : node.testCases()) {
+            LastRuns.Outcome outcome = outcomes.get(sourceName(node) + "#" + test.name());
+            worst = outcome == null ? worst : worst == null ? outcome : LastRuns.worst(worst, outcome);
+            cases.add(new CaseNode(test.name(), json(outcome)));
+        }
+        return new Node(node.name(), node.path(), false, node.kind(), json(worst), null, List.copyOf(cases));
     }
 
     private static String json(LastRuns.Outcome outcome) {

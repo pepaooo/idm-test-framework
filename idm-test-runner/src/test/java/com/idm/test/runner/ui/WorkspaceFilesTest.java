@@ -457,6 +457,14 @@ class WorkspaceFilesTest {
                         org.assertj.core.groups.Tuple.tuple("delete", null));
         assertThat(group.lastResult()).isEqualTo("finding");
         assertThat(child(scenarios, "scenarios/a.yaml").testCases()).isNull();
+
+        // a newer run of one case that passes leaves the file at its worst case
+        writeResults("20261019-091000-lab", Instant.parse("2026-10-19T07:10:00Z"),
+                "[" + caseResult("g.yaml", "create", true, null) + "]");
+        Node again = child(child(files.tree(), "scenarios"), "scenarios/g.yaml");
+        assertThat(again.lastResult()).isEqualTo("finding");
+        assertThat(again.testCases()).extracting(WorkspaceFiles.CaseNode::lastResult)
+                .containsExactly("passed", "finding", null);
         assertThat(child(scenarios, "scenarios/broken.yaml").testCases()).isNull();
     }
 

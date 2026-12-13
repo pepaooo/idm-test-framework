@@ -141,6 +141,13 @@ class RunsControllerTest {
         Files.setLastModifiedTime(file, FileTime.from(at));
     }
 
+    private static JsonNode history(String scenario) throws IOException {
+        Response response = UiHttp.get(server, "/api/runs/history?scenario="
+                + java.net.URLEncoder.encode(scenario, java.nio.charset.StandardCharsets.UTF_8));
+        assertThat(response.status()).as(response.body()).isEqualTo(200);
+        return JSON.readTree(response.body());
+    }
+
     private static String passed(String name) {
         return "{\"name\":\"" + name + "\",\"sourceName\":\"" + name + "\",\"success\":true,\"steps\":[],\"cleanup\":[]}";
     }
@@ -510,13 +517,17 @@ class RunsControllerTest {
                 + passed("g.yaml").replace("\"name\":\"g.yaml\"", "\"name\":\"create [admin]\",\"testCase\":\"create [admin]\"")
                 + "," + finding("g.yaml").replace("\"name\":\"g.yaml\"", "\"name\":\"other\",\"testCase\":\"other\"")
                 + "]");
+        // the case's history is its own runs: only the older one, a finding; the file's newest run passed
+        JsonNode other = history("scenarios/g.yaml#other");
+        assertThat(other).hasSize(1);
+        assertThat(other.get(0).get("runId").asString()).isEqualTo("20261001-090000-lab");
+        assertThat(other.get(0).get("result").asString()).isEqualTo("finding");
+        JsonNode file = history("scenarios/g.yaml");
+        assertThat(file).hasSize(2);
+        assertThat(file.get(0).get("result").asString()).isEqualTo("passed");
+
         startRun(Map.of("profile", "lab", "scenarios", List.of("scenarios/g.yaml"), "onlyFindings", true));
         assertThat(runToEnd().getFirst().data().get("scenarios").toString()).isEqualTo("[\"g.yaml#other\"]");
-
-        JsonNode history = JSON.readTree(UiHttp.get(server,
-                "/api/runs/history?scenario=" + java.net.URLEncoder.encode("scenarios/g.yaml#other",
-                        java.nio.charset.StandardCharsets.UTF_8)).body());
-        assertThat(history.get(0).get("result").asString()).isIn("finding", "passed");
     }
 
     @Test

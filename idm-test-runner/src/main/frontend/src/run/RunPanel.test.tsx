@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { Workbench } from '../workbench/Workbench';
 import { setLanguage } from '../i18n';
 import type { ScenarioResult } from './types';
-import { emit, findingStep, openRunStreams, playScenario, RUN_ID, runServer, scenario, step, WORKSPACE } from '../test/runServer';
+import { emit, FILES, findingStep, openRunStreams, playScenario, RUN_ID, runServer, scenario, step, WORKSPACE } from '../test/runServer';
 
 vi.mock('../workbench/monaco/CodeEditor', async () => ({ default: (await import('../test/fakeCodeEditor')).FakeCodeEditor }));
 vi.mock('../workbench/monaco/DiffView', async () => ({ default: (await import('../test/fakeCodeEditor')).FakeDiffView }));
@@ -458,5 +458,42 @@ describe('Run panel', () => {
     expect(document.body.innerHTML).not.toContain('fake-secret-value');
     expect(document.body.innerHTML).toContain('***');
     expect(server.sent.some((r) => r.url.includes('secrets.env'))).toBe(false);
+  });
+
+  it('names a test case as file › case, keeps equal case names of two files apart, and tags setup steps', async () => {
+    const server = runServer();
+    render(<Workbench workspace={WORKSPACE} lockWait={10} />);
+    await runAll(server);
+    const inSetup = scenario('a/app.yaml', [step(0, 'ldap.create', { section: 'setup' }), step(1, 'ldap.verify', { section: 'steps' })], {
+      group: 'a',
+      testCase: 'create',
+    });
+    const other = scenario('b/app.yaml', [step(0, 'ldap.create')], { group: 'b', testCase: 'create' });
+    act(() => {
+      emit('runStarted', { runId: RUN_ID, scenarios: ['a/app.yaml#create', 'b/app.yaml#create'], locale: 'en' });
+      playScenario(inSetup);
+      playScenario(other);
+    });
+    expect(rows()).toHaveLength(2);
+    expect(rows()[0]).toHaveTextContent('a/app.yaml › create');
+    expect(rows()[1]).toHaveTextContent('b/app.yaml › create');
+    await userEvent.click(rows()[0]);
+    const detail = within(panel()).getByRole('region', { name: 'Steps of a/app.yaml › create' });
+    expect(within(detail).getAllByText('setup')).toHaveLength(1);
+    await userEvent.click(rows()[1]);
+    expect(within(within(panel()).getByRole('region', { name: 'Steps of b/app.yaml › create' })).queryByText('setup')).not.toBeInTheDocument();
+  });
+
+  it('runs one test case from the tree with its test key', async () => {
+    const server = runServer({
+      files: { ...FILES, 'scenarios/g.yaml': 'name: g\n' },
+      testCases: { 'scenarios/g.yaml': [{ name: 'modify - department', lastResult: null }] },
+    });
+    render(<Workbench workspace={WORKSPACE} lockWait={10} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Lab ready' })).toBeInTheDocument());
+    await userEvent.click(await screen.findByRole('button', { name: 'Show test cases of g.yaml' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Run modify - department' }));
+    await waitFor(() => expect(server.runStarts()).toHaveLength(1));
+    expect((server.runStarts()[0].body as { scenarios: unknown }).scenarios).toEqual(['scenarios/g.yaml#modify - department']);
   });
 });

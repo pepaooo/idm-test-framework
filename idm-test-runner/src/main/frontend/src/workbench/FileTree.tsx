@@ -30,6 +30,8 @@ interface Props {
   /** The registered commands each scenario runs, by its name under scenarios/ (a ⚙ marker on its row). */
   commands?: ReadonlyMap<string, readonly string[]>;
   onOpen(path: string): void;
+  /** Runs one test case of a group file, by its test key (`scenarios/<path>#<case name>`). */
+  onRunCase?(key: string): void;
   /** A folder row was clicked (it also folds or unfolds). */
   onSelectFolder?(path: string): void;
   onAdded(added: string[]): void;
@@ -86,6 +88,7 @@ export function FileTree({
   runStates = NO_RUN,
   commands = NO_COMMANDS,
   onOpen,
+  onRunCase,
   onSelectFolder,
   onAdded,
   newFolder = 'scenarios',
@@ -95,6 +98,8 @@ export function FileTree({
   prepareDelete = async () => ({ version: null, hasDraft: false }),
 }: Props) {
   const [toggled, setToggled] = useState<ReadonlySet<string>>(new Set());
+  // the group files unfolded to show their test cases
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   const folderButtons = useRef(new Map<string, HTMLButtonElement>());
   const [messages, setMessages] = useState<{ text: string; problem: boolean }[]>([]);
   const [dropping, setDropping] = useState(false);
@@ -320,6 +325,8 @@ export function FileTree({
     }
     const result = node.kind === 'scenario' && node.lastResult ? node.lastResult : null;
     const runState = runStates.get(node.path);
+    const cases = node.kind === 'scenario' && node.testCases && node.testCases.length > 0 ? node.testCases : null;
+    const casesOpen = cases !== null && unfolded.has(node.path);
     const runs = node.kind === 'scenario' ? commands.get(node.path.slice('scenarios/'.length)) : undefined;
     return (
       <li key={node.path} className={node.kind === 'scenario' ? 'tree-file' : undefined}>
@@ -357,6 +364,26 @@ export function FileTree({
             </span>
           )}
         </button>
+        {cases && (
+          <button
+            type="button"
+            className="tree-caret-button"
+            aria-expanded={casesOpen}
+            aria-label={t('ui.tree.showCases', { name: node.name })}
+            title={t('ui.tree.showCases', { name: node.name })}
+            onClick={() =>
+              setUnfolded((current) => {
+                const next = new Set(current);
+                if (!next.delete(node.path)) {
+                  next.add(node.path);
+                }
+                return next;
+              })
+            }
+          >
+            <span aria-hidden="true" className={`tree-caret${casesOpen ? ' tree-caret-open' : ''}`}><WorkspaceIcon name="chevron" /></span>
+          </button>
+        )}
         {node.kind === 'scenario' && (
           <button
             type="button"
@@ -380,6 +407,33 @@ export function FileTree({
           >
             🗑
           </button>
+        )}
+        {casesOpen && cases && (
+          <ul role="list" className="tree-cases" aria-label={t('ui.tree.cases', { name: node.name })}>
+            {cases.map((testCase) => {
+              const outcome = testCase.lastResult === 'passed' || testCase.lastResult === 'finding' || testCase.lastResult === 'setup' ? testCase.lastResult : null;
+              return (
+                <li key={testCase.name} className="tree-case" style={{ paddingLeft: 22 + depth * 12 }}>
+                  <span className="tree-case-name">{testCase.name}</span>
+                  {outcome && (
+                    <span className="tree-badge">
+                      <Badge status={RESULT_BADGE[outcome]} label={t(`ui.tree.lastResult.${outcome}`)} />
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="tree-case-run"
+                    disabled={readOnly || !onRunCase}
+                    aria-label={t('ui.tree.runCase', { name: testCase.name })}
+                    title={t('ui.tree.runCase', { name: testCase.name })}
+                    onClick={() => onRunCase?.(`${node.path}#${testCase.name}`)}
+                  >
+                    ▶
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </li>
     );

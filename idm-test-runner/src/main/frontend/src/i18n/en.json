@@ -400,5 +400,9 @@
   "ui.system.command": "The command {name}",
   "ui.tree.commands": "runs commands: {names}",
   "ui.run.commands": "This run starts commands on this machine: {names}",
-  "ui.lab.chip.commandChanged": "Lab: {system} changed since it was approved on this machine"
+  "ui.lab.chip.commandChanged": "Lab: {system} changed since it was approved on this machine",
+  "ui.tree.showCases": "Show test cases of {name}",
+  "ui.tree.cases": "Test cases of {name}",
+  "ui.tree.runCase": "Run {name}",
+  "ui.run.setupTag": "setup"
 }

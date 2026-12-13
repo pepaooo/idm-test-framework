@@ -15,7 +15,7 @@ import { NewProfileDialog } from './NewProfileDialog';
 import { LabChip } from '../lab/LabChip';
 import { commandsByScenario, deriveLabState } from '../lab/labState';
 import { LabStore } from '../lab/labStore';
-import { isRunFolder, RunButton } from '../run/RunButton';
+import { isRunFolder, RunButton, runScope } from '../run/RunButton';
 import { RunPanel } from '../run/RunPanel';
 import { RunsView } from '../run/RunsView';
 import { readScenarioFile, RunStore } from '../run/runStore';
@@ -447,6 +447,11 @@ export function Workbench({ workspace, warning, lockWait = 300, runPanel, lab, r
               onOpen={(path) => {
                 setRunFolder(null);
                 void store.open(path);
+              }}
+              onRunCase={(key) => {
+                // one test case of a group file; the active file is saved first when it has unsaved edits
+                const file = key.slice(0, key.indexOf('#'));
+                void runScope(workbenchApi, runStore, { kind: 'scenario', path: key }, state.active === file && dirty.has(file));
               }}
               onSelectFolder={setRunFolder}
               onAdded={() => void refreshTree()}

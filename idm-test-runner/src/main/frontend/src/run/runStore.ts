@@ -4,6 +4,7 @@ import {
   interruptedStep,
   isStopped,
   outcomeOf,
+  resultKey,
   scenarioPath,
   type RunFinishedEvent,
   type RunStartedEvent,
@@ -26,7 +27,7 @@ export type ScenarioState = 'waiting' | 'running' | 'passed' | 'finding' | 'setu
 
 /** One scenario of the run, as the events tell it so far. */
 export interface ScenarioRun {
-  /** The path under scenarios/. */
+  /** The test key: the path under scenarios/, or `path#case` for a test case of a group file. */
   name: string;
   state: ScenarioState;
   /** The scenario counts as stopped (`state` is then `stopped`): its cleanup did not run. */
@@ -275,9 +276,10 @@ export class RunStore {
         if (!result) {
           break;
         }
+        const key = resultKey(result);
         const stopped = isStopped(result);
         const outcome = stopped ? 'stopped' : outcomeOf(result);
-        this.updateRow(result.sourceName, () => ({
+        this.updateRow(key, () => ({
           state: outcome,
           stopped,
           step: null,
@@ -286,12 +288,12 @@ export class RunStore {
           result,
           failureLine: typeof event.failureLine === 'string' ? event.failureLine : null,
         }));
-        if (outcome !== 'passed' && !this.state.userSelected && !this.firstFailureBefore(result.sourceName)) {
+        if (outcome !== 'passed' && !this.state.userSelected && !this.firstFailureBefore(key)) {
           // the last failure of its own, not the step the stop interrupted (unless that is all)
           const interrupted = interruptedStep(result);
           const failed =
             [...result.steps].reverse().find((s) => !s.success && s !== interrupted) ?? [...result.steps].reverse().find((s) => !s.success);
-          this.set({ selected: result.sourceName, selectedStep: failed ? failed.index : null });
+          this.set({ selected: key, selectedStep: failed ? failed.index : null });
         }
         this.scheduleTree();
         break;

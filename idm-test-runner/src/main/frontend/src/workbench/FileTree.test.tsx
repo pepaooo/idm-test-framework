@@ -435,4 +435,36 @@ describe('FileTree', () => {
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith('scenarios/slow.yaml'));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
+
+  it('unfolds a group file into its test cases, each with its last result and a run action', async () => {
+    const tree = treeOf(['scenarios/g.yaml', 'scenarios/roles-grant.yaml'], { 'scenarios/g.yaml': 'finding' }, {
+      'scenarios/g.yaml': [
+        { name: 'create', lastResult: 'passed' },
+        { name: 'modify - department', lastResult: 'finding' },
+        { name: 'never run', lastResult: null },
+      ],
+    });
+    const onRunCase = vi.fn();
+    renderTree({ tree, dirty: new Set(), onRunCase });
+    // folded: no case rows, and a single-test file has no unfold control
+    expect(screen.queryByText('modify - department')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /test cases of roles-grant/ })).not.toBeInTheDocument();
+
+    const unfold = screen.getByRole('button', { name: 'Show test cases of g.yaml' });
+    expect(unfold).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(unfold);
+    expect(unfold).toHaveAttribute('aria-expanded', 'true');
+    const cases = within(screen.getByRole('list', { name: 'Test cases of g.yaml' })).getAllByRole('listitem');
+    expect(cases.map((c) => c.textContent)).toEqual([
+      expect.stringContaining('create'),
+      expect.stringContaining('modify - department'),
+      expect.stringContaining('never run'),
+    ]);
+    expect(within(cases[0]).getByRole('img', { name: 'last run passed' })).toBeInTheDocument();
+    expect(within(cases[1]).getByRole('img', { name: 'last run: finding' })).toBeInTheDocument();
+    expect(within(cases[2]).queryByRole('img')).not.toBeInTheDocument();
+
+    await userEvent.click(within(cases[1]).getByRole('button', { name: 'Run modify - department' }));
+    expect(onRunCase).toHaveBeenCalledWith('scenarios/g.yaml#modify - department');
+  });
 });

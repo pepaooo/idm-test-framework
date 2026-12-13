@@ -18,6 +18,14 @@ export interface TreeNode {
   kind: 'scenario' | 'config' | 'secrets' | 'other' | null;
   lastResult: 'passed' | 'finding' | 'setup' | null;
   children: TreeNode[] | null;
+  /** The test cases of a group file, in file order; null (or absent) for any other file. */
+  testCases?: TreeCase[] | null;
+}
+
+/** One test case of a group file; `lastResult` is its latest outcome. */
+export interface TreeCase {
+  name: string;
+  lastResult: string | null;
 }
 
 /** Lines to highlight in a file (Task 14: the step of a finding), 1-based and inclusive. */

@@ -400,5 +400,9 @@
   "ui.system.command": "El comando {name}",
   "ui.tree.commands": "ejecuta comandos: {names}",
   "ui.run.commands": "Esta ejecución inicia comandos en este equipo: {names}",
-  "ui.lab.chip.commandChanged": "Lab: {system} cambió desde que se aprobó en este equipo"
+  "ui.lab.chip.commandChanged": "Lab: {system} cambió desde que se aprobó en este equipo",
+  "ui.tree.showCases": "Mostrar los casos de prueba de {name}",
+  "ui.tree.cases": "Casos de prueba de {name}",
+  "ui.tree.runCase": "Ejecutar {name}",
+  "ui.run.setupTag": "preparación"
 }

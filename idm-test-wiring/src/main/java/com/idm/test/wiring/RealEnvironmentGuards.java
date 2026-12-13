@@ -16,7 +16,9 @@ import com.idm.test.connector.ldap.client.LdapDirectories;
 import com.idm.test.connector.ldap.config.LdapProperties;
 import com.idm.test.connector.rest.config.RestProperties;
 import com.idm.test.connector.soap.config.SoapProperties;
-import com.idm.test.engine.ScenarioLoader;
+import com.idm.test.engine.ScenarioFiles;
+import com.idm.test.engine.ScenarioValidator;
+import com.idm.test.engine.model.TestCase;
 import com.idm.test.engine.i18n.Messages;
 import com.idm.test.engine.model.Scenario;
 import com.idm.test.engine.spi.CommandApproval;
@@ -60,6 +62,19 @@ public final class RealEnvironmentGuards {
                              RestProperties rest, DatabaseProperties databases, SoapProperties soap,
                              DelimitedFileConnector files, CommandConnector commands,
                              CommandApproval approval) {
+        checkSelected(environment, source, loadForGuards(source, selected), locale, rest, databases, soap,
+                files, commands, approval);
+    }
+
+    /**
+     * The same checks, for the scenarios of the selected test cases (a name cannot overload
+     * {@link #check}: both lists erase alike). Needs come from {@code selected} only, so a case that is
+     * not run does not demand its database, folder or command.
+     */
+    public static void checkSelected(Environment environment, ScenarioSource source, List<Scenario> selected,
+                                     Locale locale, RestProperties rest, DatabaseProperties databases,
+                                     SoapProperties soap, DelimitedFileConnector files, CommandConnector commands,
+                                     CommandApproval approval) {
         requireNotEmbedded(environment, locale);
         List<String> all;
         try {
@@ -73,7 +88,7 @@ public final class RealEnvironmentGuards {
             throw refusal(locale, Message.of("runner.guard.noScenariosIn", source.describe()));
         }
         // Everything below checks only what the selected scenarios use.
-        ScenarioNeeds needs = ScenarioNeeds.of(loadForGuards(source, selected));
+        ScenarioNeeds needs = ScenarioNeeds.of(selected);
         requireEndpoints(environment, needs, locale);
         requireRestTargets(needs.restTargets(), rest, locale);
         requireDatabases(needs.databases(), databases, locale);
@@ -714,10 +729,12 @@ public final class RealEnvironmentGuards {
      */
     private static List<Scenario> loadForGuards(ScenarioSource source, List<String> files) {
         List<Scenario> scenarios = new ArrayList<>();
+        ScenarioValidator validator = EngineFactory.validator(StepRegistry.forValidation());
         for (String file : files) {
             try (InputStream in = source.open(file)) {
                 if (in != null) {
-                    scenarios.add(ScenarioLoader.load(in, file));
+                    ScenarioFiles.read(in, file, validator).cases().stream()
+                            .filter(TestCase::valid).forEach(testCase -> scenarios.add(testCase.scenario()));
                 }
             } catch (RuntimeException | IOException e) {
                 // Reported by buildTests; see above.

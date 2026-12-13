@@ -9,6 +9,7 @@ import com.idm.test.runner.ui.RunSessions;
 import com.idm.test.runner.ui.UiSession;
 import com.idm.test.runner.ui.WorkspaceFiles;
 import com.idm.test.wiring.DirectoryScenarioSource;
+import com.idm.test.wiring.ScenarioGlob;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -303,7 +304,7 @@ class RunsController {
         }
         List<String> patterns = new ArrayList<>();
         for (String name : chosen) {
-            patterns.add(escapeGlob(name));
+            patterns.add(ScenarioGlob.escape(name));
         }
         return patterns;
     }
@@ -334,18 +335,6 @@ class RunsController {
         } catch (WorkspaceFiles.FileException e) {
             throw ApiError.badRequest("runner.ui.file.badPath", e.subject());
         }
-    }
-
-    /** {@code name} as a glob that matches only {@code name}. */
-    static String escapeGlob(String name) {
-        StringBuilder out = new StringBuilder();
-        for (char c : name.toCharArray()) {
-            if ("*?[]{}\\".indexOf(c) >= 0) {
-                out.append('\\');
-            }
-            out.append(c);
-        }
-        return out.toString();
     }
 
     // --- helpers ------------------------------------------------------------------------------------

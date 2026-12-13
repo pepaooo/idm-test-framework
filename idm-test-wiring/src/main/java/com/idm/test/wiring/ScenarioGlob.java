@@ -1,6 +1,7 @@
 package com.idm.test.wiring;
 
 import java.nio.file.FileSystems;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
 import java.util.List;
@@ -35,6 +36,36 @@ public final class ScenarioGlob {
         return names.stream()
                 .filter(name -> matcher.matches(Path.of(name)) || matcher.matches(Path.of(stripExtension(name))))
                 .toList();
+    }
+
+    /**
+     * Whether {@code caseGlob} matches {@code caseName} exactly as written: glob syntax, case-sensitive.
+     *
+     * @throws InvalidPatternException when the glob is not valid
+     */
+    public static boolean matchesCase(String caseGlob, String caseName) {
+        try {
+            PathMatcher matcher = FileSystems.getDefault().getPathMatcher("glob:" + caseGlob);
+            try {
+                return matcher.matches(Path.of(caseName));
+            } catch (InvalidPathException e) {
+                return false;
+            }
+        } catch (PatternSyntaxException e) {
+            throw new InvalidPatternException(caseGlob, e.getDescription(), e);
+        }
+    }
+
+    /** {@code text} as a glob that matches only {@code text}. */
+    public static String escape(String text) {
+        StringBuilder out = new StringBuilder();
+        for (char c : text.toCharArray()) {
+            if ("*?[]{}\\#".indexOf(c) >= 0) {
+                out.append('\\');
+            }
+            out.append(c);
+        }
+        return out.toString();
     }
 
     /** The pattern is not a valid glob; the text names {@code -Dscenario}, the JUnit runners' option. */

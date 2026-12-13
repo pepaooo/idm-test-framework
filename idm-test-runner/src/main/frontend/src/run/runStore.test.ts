@@ -30,6 +30,9 @@ describe('test keys', () => {
     expect(scenarioPath('a/app.yaml#modify - department')).toBe('scenarios/a/app.yaml');
     expect(scenarioPath('a/app.yaml')).toBe('scenarios/a/app.yaml');
     expect(keyFile('a/app.yaml#x')).toBe('a/app.yaml');
+    expect(keyFile('a#b/app.yaml#create')).toBe('a#b/app.yaml');
+    expect(scenarioPath('a#b/app.yaml#create')).toBe('scenarios/a#b/app.yaml');
+    expect(keyLabel('a#b/app.yaml#create')).toBe('a#b/app.yaml › create');
     expect(testPath('a/app.yaml#x')).toBe('scenarios/a/app.yaml#x');
   });
 });

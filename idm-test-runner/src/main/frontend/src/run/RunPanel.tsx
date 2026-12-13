@@ -72,7 +72,7 @@ function rowDetail(scenario: ScenarioRun): string {
 function scenarioLabel(key: string): string {
   const file = keyFile(key);
   const name = file.split('/').pop() ?? file;
-  return key === file ? name : keyLabel(`${name}${key.slice(file.length)}`);
+  return key === file ? name : `${name} › ${key.slice(file.length + 1)}`;
 }
 
 function scopeLabel(run: RunState): string {

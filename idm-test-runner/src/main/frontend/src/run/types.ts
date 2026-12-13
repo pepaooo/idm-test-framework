@@ -239,15 +239,15 @@ export function resultLabel(result: Pick<ScenarioResult, 'sourceName' | 'testCas
   return result.testCase == null ? result.sourceName : `${result.sourceName} › ${result.testCase}`;
 }
 
-/** The file part of a test key (`users/a.yaml#create` is in `users/a.yaml`). */
+/** The file part of a test key (`users/a.yaml#create` is in `users/a.yaml`): split at the last `#`, as the server does. */
 export function keyFile(key: string): string {
-  const at = key.indexOf('#');
+  const at = key.lastIndexOf('#');
   return at < 0 ? key : key.slice(0, at);
 }
 
 /** The label of a test key, as `resultLabel` makes it. */
 export function keyLabel(key: string): string {
-  const at = key.indexOf('#');
+  const at = key.lastIndexOf('#');
   return at < 0 ? key : `${key.slice(0, at)} › ${key.slice(at + 1)}`;
 }
 

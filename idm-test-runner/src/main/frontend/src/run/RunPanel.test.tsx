@@ -469,12 +469,14 @@ describe('Run panel', () => {
       testCase: 'create',
     });
     const other = scenario('b/app.yaml', [step(0, 'ldap.create')], { group: 'b', testCase: 'create' });
+    const single = scenario('c.yaml', [step(0, 'ldap.create')]);
     act(() => {
-      emit('runStarted', { runId: RUN_ID, scenarios: ['a/app.yaml#create', 'b/app.yaml#create'], locale: 'en' });
+      emit('runStarted', { runId: RUN_ID, scenarios: ['a/app.yaml#create', 'b/app.yaml#create', 'c.yaml'], locale: 'en' });
       playScenario(inSetup);
       playScenario(other);
+      playScenario(single);
     });
-    expect(rows()).toHaveLength(2);
+    expect(rows()).toHaveLength(3);
     expect(rows()[0]).toHaveTextContent('a/app.yaml › create');
     expect(rows()[1]).toHaveTextContent('b/app.yaml › create');
     await userEvent.click(rows()[0]);
@@ -482,6 +484,10 @@ describe('Run panel', () => {
     expect(within(detail).getAllByText('setup')).toHaveLength(1);
     await userEvent.click(rows()[1]);
     expect(within(within(panel()).getByRole('region', { name: 'Steps of b/app.yaml › create' })).queryByText('setup')).not.toBeInTheDocument();
+    // an ordinary single-test result (no group, case or section) shows no tag either
+    await userEvent.click(rows()[2]);
+    expect(within(panel()).getByRole('region', { name: 'Steps of c.yaml' })).toBeInTheDocument();
+    expect(within(within(panel()).getByRole('region', { name: 'Steps of c.yaml' })).queryByText('setup')).not.toBeInTheDocument();
   });
 
   it('runs one test case from the tree with its test key', async () => {

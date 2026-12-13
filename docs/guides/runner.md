@@ -310,6 +310,10 @@ nothing. A single-test file has no case name, so a pattern with a case part matc
 The checks before the run (drivers, placeholders) look only at the selected test cases. Quote the
 pattern: a shell treats an unquoted `#` as the start of a comment.
 
+**Compatibility:** a `#` in `--scenario` now separates the file from the test case; before test groups
+it was an ordinary character of the file glob. To select a file whose name contains `#`, write `\#`
+(for example `--scenario 'a\#b'` for `scenarios/a#b.yaml`).
+
 Exit codes:
 
 | Code | Meaning |

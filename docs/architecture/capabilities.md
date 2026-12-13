@@ -1,6 +1,6 @@
 # Capability baseline
 
-Reviewed on **2026-09-25** against Git revision `fb35547c76bfecc0c4b4ca1c7fe71b81745d0729` (after ITF-23). The first baseline was taken on 2026-09-15 at `104e388`; rows changed since then say which ticket delivered them.
+Reviewed on **2026-12-13** against Git revision `d92b1d1d06053e1490090636bf295c6305a4d539` (after ITF-79). The first baseline was taken on 2026-09-15 at `104e388`; rows changed since then say which ticket delivered them.
 
 **Implemented** means supported by inspected source; execution evidence is recorded separately below. **Approved target** means described by the approved engine design but absent from the current adapter. **Future** means deferred and not delivered. These labels do not claim readiness for a real IdM deployment.
 

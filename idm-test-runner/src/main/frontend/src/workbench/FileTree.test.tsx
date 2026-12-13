@@ -230,6 +230,33 @@ describe('FileTree', () => {
     }
   });
 
+  it('marks the test cases of a group file that run, and the file itself', async () => {
+    const tree = treeOf(['scenarios/g.yaml'], { 'scenarios/g.yaml': 'passed' }, {
+      'scenarios/g.yaml': [
+        { name: 'create', lastResult: 'passed' },
+        { name: 'modify', lastResult: 'passed' },
+        { name: 'delete', lastResult: null },
+      ],
+    });
+    renderTree({
+      tree,
+      runStates: new Map([
+        ['scenarios/g.yaml', 'running'],
+        ['scenarios/g.yaml#modify', 'running'],
+        ['scenarios/g.yaml#delete', 'waiting'],
+      ]),
+    });
+    const file = screen.getByRole('button', { name: /^g\.yaml/ });
+    expect(within(file).getByRole('img', { name: 'Running' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /g\.yaml/, expanded: false }));
+    const cases = screen.getByRole('list', { name: /g\.yaml/ });
+    const rows = within(cases).getAllByRole('listitem');
+    expect(within(rows[0]).getByRole('img', { name: 'last run passed' })).toBeInTheDocument();
+    expect(within(rows[1]).getByRole('img', { name: 'Running' })).toHaveTextContent('◌');
+    expect(within(rows[1]).queryByRole('img', { name: /last run/ })).not.toBeInTheDocument();
+    expect(within(rows[2]).getByRole('img', { name: 'Waiting' })).toHaveTextContent('○');
+  });
+
   it('scenarios outside the run keep their last-result badge', () => {
     renderTree({ runStates: new Map([['scenarios/users/create-user.yaml', 'running']]) });
     const roles = screen.getByRole('button', { name: /^roles-grant\.yaml/ });

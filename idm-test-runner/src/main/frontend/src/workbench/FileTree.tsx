@@ -412,10 +412,21 @@ export function FileTree({
           <ul role="list" className="tree-cases" aria-label={t('ui.tree.cases', { name: node.name })}>
             {cases.map((testCase) => {
               const outcome = testCase.lastResult === 'passed' || testCase.lastResult === 'finding' || testCase.lastResult === 'setup' ? testCase.lastResult : null;
+              const caseRun = runStates.get(`${node.path}#${testCase.name}`);
               return (
                 <li key={testCase.name} className="tree-case" style={{ paddingLeft: 22 + depth * 12 }}>
                   <span className="tree-case-name">{testCase.name}</span>
-                  {outcome && (
+                  {caseRun === 'running' && (
+                    <span className="tree-badge run-spin" role="img" aria-label={t('ui.run.state.running')}>
+                      ◌
+                    </span>
+                  )}
+                  {caseRun === 'waiting' && (
+                    <span className="tree-badge tree-waiting" role="img" aria-label={t('ui.run.state.waiting')}>
+                      ○
+                    </span>
+                  )}
+                  {outcome && caseRun === undefined && (
                     <span className="tree-badge">
                       <Badge status={RESULT_BADGE[outcome]} label={t(`ui.tree.lastResult.${outcome}`)} />
                     </span>

@@ -23,6 +23,7 @@ import { readScenarioFile, RunStore } from '../run/runStore';
 import type { TreeNode } from './types';
 import { clampPanelLayout, usePanelLayout } from './panelLayout';
 import { PanelSplitter } from './PanelSplitter';
+import { runMarks, type RunMark } from './runMarks';
 import './Workbench.css';
 
 interface Props {
@@ -139,17 +140,13 @@ export function Workbench({ workspace, warning, lockWait = 300, runPanel, lab, r
     return () => runStore.dispose();
   }, [runStore]);
   // while a run goes on, the tree marks each of its scenarios still to finish
-  const runStates = useMemo(() => {
-    const marks = new Map<string, 'running' | 'waiting'>();
-    if (runState.phase === 'starting' || runState.phase === 'running') {
-      for (const row of runState.scenarios) {
-        if (row.state === 'running' || row.state === 'waiting') {
-          marks.set(`scenarios/${row.name}`, row.state);
-        }
-      }
-    }
-    return marks;
-  }, [runState.phase, runState.scenarios]);
+  const runStates = useMemo(
+    () =>
+      runState.phase === 'starting' || runState.phase === 'running'
+        ? runMarks(runState.scenarios)
+        : new Map<string, RunMark>(),
+    [runState.phase, runState.scenarios],
+  );
   const runProgress = useMemo(() => {
     if (runState.phase === 'starting') return '…';
     if (runState.phase !== 'running' || runState.scenarios.length === 0) return null;

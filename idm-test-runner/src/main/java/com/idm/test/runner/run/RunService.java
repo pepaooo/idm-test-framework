@@ -494,14 +494,16 @@ public final class RunService {
 
         /** The engine's result; an unexpected exception becomes a failed result, and the run goes on. */
         private ScenarioResult runOne(ScenarioEngine engine, TestCase testCase, RunListener listener) {
-            String name = testCase.sourceName();
+            String sourceName = testCase.sourceName();
+            // as for an invalid test case: a case of a group is named after the case
+            String name = testCase.name() == null ? sourceName : testCase.name();
             long start = System.nanoTime();
             try {
-                return engine.run(testCase.scenario(), name, listener, stopRequested);
+                return engine.run(testCase.scenario(), sourceName, listener, stopRequested);
             } catch (RuntimeException e) {
                 LOG.error("Scenario {} stopped unexpectedly", testCase.label(), e);
                 long millis = (System.nanoTime() - start) / 1_000_000;
-                return new ScenarioResult(name, name, false, millis, List.of(), List.of(),
+                return new ScenarioResult(name, sourceName, false, millis, List.of(), List.of(),
                         mask.apply(e.toString()), null);
             }
         }

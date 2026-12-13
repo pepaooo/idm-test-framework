@@ -210,6 +210,54 @@ class ValidateCommandTest {
     }
 
     @Test
+    @DisplayName("Should not list the problem of a test case that was not selected, and exit 0")
+    void testUnselectedCaseProblemNotListed() throws Exception {
+        Files.writeString(ws.resolve("scenarios/cases.yaml"), """
+                name: One bad case
+                tests:
+                  - name: good one
+                    steps:
+                      - ldap.delete:
+                          dn: "cn=a,ou=users"
+                  - name: bad one
+                    steps:
+                      - no.such.step:
+                          dn: x
+                """);
+
+        assertThat(validate("--scenario", "cases.yaml#good one")).as(out()).isEqualTo(ExitCodes.OK);
+
+        assertThat(out()).doesNotContain("✖", "no.such.step")
+                .contains("✔ cases.yaml › good one", "1 scenarios: 1 valid, 0 invalid");
+    }
+
+    @Test
+    @DisplayName("Should not list a group setup problem when only a case that overrides the setup is selected")
+    void testGroupSetupProblemNotListedForOverridingCase() throws Exception {
+        Files.writeString(ws.resolve("scenarios/group.yaml"), """
+                name: Group with a bad setup
+                setup:
+                  - no.such.step:
+                      dn: x
+                tests:
+                  - name: first
+                    steps:
+                      - ldap.delete:
+                          dn: "cn=a,ou=users"
+                  - name: own setup
+                    setup: []
+                    steps:
+                      - ldap.delete:
+                          dn: "cn=c,ou=users"
+                """);
+
+        assertThat(validate("--scenario", "group.yaml#own setup")).as(out()).isEqualTo(ExitCodes.OK);
+
+        assertThat(out()).doesNotContain("✖", "no.such.step")
+                .contains("✔ group.yaml › own setup", "1 scenarios: 1 valid, 0 invalid");
+    }
+
+    @Test
     @DisplayName("Should exit 2 for a case pattern that matches no test case")
     void testNoCaseMatch() throws Exception {
         Files.writeString(ws.resolve("scenarios/cases.yaml"), """

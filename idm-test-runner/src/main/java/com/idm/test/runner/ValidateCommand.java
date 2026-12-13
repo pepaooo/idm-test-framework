@@ -103,8 +103,8 @@ public final class ValidateCommand {
     }
 
     /**
-     * One {@code invalid} line per problem of each file (a problem shared by several test cases, such
-     * as one in the group setup, once), then one {@code validated} line per valid test case. The totals
+     * One {@code invalid} line per problem of the selected test cases of each file (a problem shared
+     * by several, such as one in the group setup, once), then one {@code validated} line per valid test case. The totals
      * count test cases, and a file broken as a whole as one.
      */
     private static int validate(DirectoryScenarioSource source, Selection selection, PrintStream out,
@@ -113,10 +113,11 @@ public final class ValidateCommand {
         int total = 0;
         int valid = 0;
         for (ScenarioFile file : selection.files()) {
-            if (!file.problems().isEmpty()) {
+            List<ValidationException> problems = selectedProblems(file);
+            if (!problems.isEmpty()) {
                 // as the workbench does: a value under a secret-looking key is never printed
                 SecretMask mask = SecretMask.ofValues(PlainSecretLint.literals(text(source, file.sourceName())));
-                for (ValidationException problem : file.problems()) {
+                for (ValidationException problem : problems) {
                     progress.invalid(where(file, problem), mask.apply(problem.detail() != null
                             ? Messages.render(problem.detail(), locale) : problem.getMessage()));
                 }
@@ -131,6 +132,19 @@ public final class ValidateCommand {
         }
         progress.summary(total, valid, total - valid, null);
         return valid == total ? ExitCodes.OK : ExitCodes.FAILED;
+    }
+
+    /**
+     * The problems of the selected test cases, each once; a file broken as a whole, which has no
+     * cases, its one problem. A problem of a case that was not selected is not listed.
+     */
+    private static List<ValidationException> selectedProblems(ScenarioFile file) {
+        if (file.cases().isEmpty()) {
+            return file.problems();
+        }
+        return file.problems().stream()
+                .filter(problem -> file.cases().stream().anyMatch(testCase -> testCase.problem() == problem))
+                .toList();
     }
 
     /** The test case a problem belongs to when it is one case's alone; else the file. */

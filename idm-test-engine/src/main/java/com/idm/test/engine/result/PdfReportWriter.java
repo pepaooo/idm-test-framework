@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Renders a finished run as a PDF on request. The summary is the header every PDF opens with: the
@@ -119,13 +120,38 @@ public final class PdfReportWriter {
         }
 
         pages.heading(HtmlReportWriter.label("pdf.scenarios", locale));
-        for (ScenarioResult scenario : results) {
+        for (int i = 0; i < results.size(); i++) {
+            ScenarioResult scenario = results.get(i);
+            if (scenario.group() != null && (i == 0 || !sameGroup(results.get(i - 1), scenario))) {
+                groupHeading(pages, results, i, locale);
+            }
             pages.table(List.of(scenarioRow(scenario, locale)), 0.05f, 0.17f, 0.30f, 0.36f, 0.12f);
             if (!scenario.success()) {
                 // On its own wrapped line: a table row cannot split across pages.
                 pages.muted(scenario.failureSummary(locale));
             }
         }
+    }
+
+    /**
+     * A group file's heading before its test cases, as the HTML report has it: the file, the group's name
+     * and how many of the consecutive results of that file passed and failed.
+     */
+    private static void groupHeading(PdfPages pages, List<ScenarioResult> results, int first, Locale locale) {
+        ScenarioResult head = results.get(first);
+        int end = first + 1;
+        while (end < results.size() && sameGroup(head, results.get(end))) {
+            end++;
+        }
+        List<ScenarioResult> cases = results.subList(first, end);
+        long passed = cases.stream().filter(ScenarioResult::success).count();
+        pages.heading(head.sourceName() + " · " + head.group());
+        pages.muted(HtmlReportWriter.label("report.group.summary", locale, passed, cases.size() - passed,
+                cases.size()));
+    }
+
+    private static boolean sameGroup(ScenarioResult a, ScenarioResult b) {
+        return b.group() != null && a.group() != null && Objects.equals(a.sourceName(), b.sourceName());
     }
 
     private static void scenario(PdfPages pages, ScenarioResult scenario, Locale locale) {

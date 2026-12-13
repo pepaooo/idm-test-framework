@@ -8,7 +8,7 @@
 
 **Tech Stack:** Java 25, Spring Boot 4.1.1, Jackson 3 YAML, JUnit 5/AssertJ, React+TS+Vitest.
 
-**Spec:** `docs/specs/2026-12-13-test-groups-in-one-file-design.md` (ITF-79)
+**Spec:** `docs/specs/2026-12-13-test-groups-in-one-file-design.md` (ITF-79; plan tasks 1–9 are ITF-80 to ITF-88)
 
 ## Global Constraints
 

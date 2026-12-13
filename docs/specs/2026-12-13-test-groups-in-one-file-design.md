@@ -1,6 +1,6 @@
 # Several test cases in one scenario file — design
 
-**Ticket:** to be filed with the plan. **Decided with:** jangulo, 2026-12-13.
+**Ticket:** ITF-79 (tasks ITF-80 to ITF-88). **Decided with:** jangulo, 2026-12-13.
 
 ## Why
 

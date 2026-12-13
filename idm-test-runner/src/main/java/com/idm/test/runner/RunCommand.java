@@ -18,8 +18,9 @@ import java.util.Map;
 
 /**
  * {@code idmtest run}: runs a workspace's scenarios against the systems of a profile, through
- * {@link RunService}, printing one line per scenario and a summary on {@code out} and every problem on
- * {@code err}. This class checks the options, then hands the run to the service and prints what it hears.
+ * {@link RunService}, printing one line per test (a scenario file, or a test case of a group file as
+ * {@code file › case}) and a summary on {@code out} and every problem on {@code err}. This class
+ * checks the options, then hands the run to the service and prints what it hears.
  */
 public final class RunCommand {
 
@@ -109,9 +110,9 @@ public final class RunCommand {
         @Override
         public void scenarioFinished(ScenarioResult result, String failureLine) {
             if (result.success()) {
-                progress.passed(result.sourceName(), result.durationMillis());
+                progress.passed(result.label(), result.durationMillis());
             } else {
-                progress.failed(result.sourceName(), result.durationMillis(), failureLine, result.failureKind());
+                progress.failed(result.label(), result.durationMillis(), failureLine, result.failureKind());
             }
         }
 

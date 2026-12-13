@@ -2,6 +2,7 @@ package com.idm.test.wiring;
 
 import com.idm.test.engine.ScenarioFiles;
 import com.idm.test.engine.ScenarioValidator;
+import com.idm.test.engine.ValidationException;
 import com.idm.test.engine.model.Scenario;
 import com.idm.test.engine.model.ScenarioFile;
 import com.idm.test.engine.model.TestCase;
@@ -115,11 +116,12 @@ public final class ScenarioSelection {
         return new Selection(files, unmatched);
     }
 
+    /** A file that cannot be read is a broken file with that one problem, so the others still run. */
     private static ScenarioFile read(ScenarioSource source, String name, ScenarioValidator validator) {
         try (InputStream in = source.open(name)) {
             return ScenarioFiles.read(in, name, validator);
         } catch (IOException e) {
-            throw new UncheckedIOException("Could not read " + name + " in " + source.describe(), e);
+            return new ScenarioFile(name, null, List.of(), List.of(new ValidationException(name, e.toString(), e)));
         }
     }
 }

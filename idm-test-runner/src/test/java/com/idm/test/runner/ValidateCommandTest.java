@@ -132,6 +132,100 @@ class ValidateCommandTest {
     }
 
     @Test
+    @DisplayName("Should list a group setup problem once, validate the case that overrides the setup, and exit 1")
+    void testGroupProblemsListedOnce() throws Exception {
+        Files.writeString(ws.resolve("scenarios/group.yaml"), """
+                name: Group with a bad setup
+                setup:
+                  - no.such.step:
+                      dn: x
+                tests:
+                  - name: first
+                    steps:
+                      - ldap.delete:
+                          dn: "cn=a,ou=users"
+                  - name: second
+                    steps:
+                      - ldap.delete:
+                          dn: "cn=b,ou=users"
+                  - name: own setup
+                    setup: []
+                    steps:
+                      - ldap.delete:
+                          dn: "cn=c,ou=users"
+                """);
+
+        assertThat(validate("--scenario", "group.yaml")).isEqualTo(ExitCodes.FAILED);
+
+        assertThat(out().lines().filter(line -> line.startsWith("✖ "))).singleElement().asString()
+                .startsWith("✖ group.yaml — ").contains("no.such.step");
+        assertThat(out().lines().filter(line -> line.startsWith("✔ ")))
+                .containsExactly("✔ group.yaml › own setup");
+        assertThat(out()).contains("3 scenarios: 1 valid, 2 invalid");
+    }
+
+    @Test
+    @DisplayName("Should count a group file with a broken structure once")
+    void testValidateBrokenGroupCountsOnce() throws Exception {
+        Files.writeString(ws.resolve("scenarios/twice.yaml"), """
+                name: Twice the same case
+                tests:
+                  - name: same
+                    steps:
+                      - ldap.delete:
+                          dn: "cn=a,ou=users"
+                  - name: same
+                    steps:
+                      - ldap.delete:
+                          dn: "cn=b,ou=users"
+                """);
+
+        assertThat(validate("--scenario", "twice.yaml")).isEqualTo(ExitCodes.FAILED);
+
+        assertThat(out().lines().filter(line -> line.startsWith("✖ "))).singleElement().asString()
+                .startsWith("✖ twice.yaml — ");
+        assertThat(out()).doesNotContain("✔").contains("1 scenarios: 0 valid, 1 invalid");
+    }
+
+    @Test
+    @DisplayName("Should name the test case of an invalid case on its line, and validate the others")
+    void testInvalidCaseNamed() throws Exception {
+        Files.writeString(ws.resolve("scenarios/cases.yaml"), """
+                name: One bad case
+                tests:
+                  - name: good one
+                    steps:
+                      - ldap.delete:
+                          dn: "cn=a,ou=users"
+                  - name: bad one
+                    steps:
+                      - no.such.step:
+                          dn: x
+                """);
+
+        assertThat(validate("--scenario", "cases.yaml#*")).isEqualTo(ExitCodes.FAILED);
+
+        assertThat(out()).contains("✔ cases.yaml › good one", "✖ cases.yaml › bad one — ",
+                "2 scenarios: 1 valid, 1 invalid");
+    }
+
+    @Test
+    @DisplayName("Should exit 2 for a case pattern that matches no test case")
+    void testNoCaseMatch() throws Exception {
+        Files.writeString(ws.resolve("scenarios/cases.yaml"), """
+                name: Cases
+                tests:
+                  - name: only
+                    steps:
+                      - ldap.delete:
+                          dn: "cn=a,ou=users"
+                """);
+
+        assertThat(validate("--scenario", "cases.yaml#other")).isEqualTo(ExitCodes.CANNOT_START);
+        assertThat(err()).contains("no scenario matches 'cases.yaml#other'");
+    }
+
+    @Test
     @DisplayName("Should exit 2 for a profile without a settings file")
     void testMissingProfile() {
         assertThat(validate("--profile", "lab")).isEqualTo(ExitCodes.CANNOT_START);

@@ -110,6 +110,34 @@ class ScenarioSelectionTest {
     }
 
     @Test
+    @DisplayName("A file that cannot be read is a broken file with that one problem, not a failed selection")
+    void testUnreadableFile() {
+        ScenarioSource source = new ScenarioSource() {
+            @Override
+            public List<String> names() {
+                return List.of("locked.yaml");
+            }
+
+            @Override
+            public java.io.InputStream open(String name) throws IOException {
+                throw new java.nio.file.AccessDeniedException(name);
+            }
+
+            @Override
+            public String describe() {
+                return "test source";
+            }
+        };
+
+        var selection = ScenarioSelection.load(source, List.of(), validator);
+
+        assertThat(selection.files()).singleElement().satisfies(file -> {
+            assertThat(file.cases()).isEmpty();
+            assertThat(file.problems()).singleElement().asString().contains("locked.yaml", "AccessDeniedException");
+        });
+    }
+
+    @Test
     @DisplayName("A bad case glob throws even when no file or case could match")
     void testBadCaseGlobAlwaysThrows(@TempDir Path root) throws IOException {
         folder(root);

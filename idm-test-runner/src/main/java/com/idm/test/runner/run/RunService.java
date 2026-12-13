@@ -14,12 +14,12 @@ import com.idm.test.connector.soap.config.SoapProperties;
 import com.idm.test.core.config.TestExecutorProperties;
 import com.idm.test.core.engine.TestExecutor;
 import com.idm.test.engine.ScenarioEngine;
-import com.idm.test.engine.ScenarioLoader;
-import com.idm.test.engine.ScenarioValidator;
 import com.idm.test.engine.ValidationException;
 import com.idm.test.engine.i18n.Messages;
 import com.idm.test.engine.i18n.ReportLocale;
 import com.idm.test.engine.model.Scenario;
+import com.idm.test.engine.model.ScenarioFile;
+import com.idm.test.engine.model.TestCase;
 import com.idm.test.engine.result.CleanupResult;
 import com.idm.test.engine.result.RunInfo;
 import com.idm.test.engine.result.ScenarioResult;
@@ -52,6 +52,7 @@ import com.idm.test.wiring.RealEnvironmentGuards;
 import com.idm.test.wiring.RunInfos;
 import com.idm.test.wiring.RunRecorder;
 import com.idm.test.wiring.ScenarioNeeds;
+import com.idm.test.wiring.ScenarioSelection.Selection;
 import com.idm.test.wiring.StepRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -67,18 +68,14 @@ import org.springframework.core.env.Environment;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
 
-import java.io.IOException;
-import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -354,14 +351,13 @@ public final class RunService {
                 return refusedHere(Message.of("engine.text", text), text, null);
             }
             DirectoryScenarioSource source = new DirectoryScenarioSource(workspace.scenarios());
-            List<String> names;
             Loaded loaded;
             try {
-                names = select(source);
-                loaded = load(source, names);
+                loaded = load(ValidateCommand.select(source, request.scenarios(),
+                        EngineFactory.validator(StepRegistry.forValidation())));
                 checkDrivers(loaded);
                 requireNotEmbedded(environment);
-                RealEnvironmentGuards.check(environment, source, names, locale,
+                RealEnvironmentGuards.checkSelected(environment, source, loaded.runnable(), locale,
                         context.getBean(RestProperties.class), context.getBean(DatabaseProperties.class),
                         soapProperties(environment), context.getBean(DelimitedFileConnector.class),
                         context.getBean(CommandConnector.class), commandApproval());
@@ -374,7 +370,7 @@ public final class RunService {
                 LOG.error("Refused: {}", message);
                 Message reason = e.detail() == null ? Message.of("engine.text", message) : mask.message(e.detail());
                 return refusedHere(reason, message, null);
-            } catch (IOException | RuntimeException e) {
+            } catch (RuntimeException e) {
                 return startFailed(e, locale);
             }
 
@@ -389,9 +385,9 @@ public final class RunService {
             } catch (RuntimeException e) {
                 return startFailed(e, locale);
             }
-            Tally tally = new Tally(names.size());
+            Tally tally = new Tally(loaded.keys().size());
             try {
-                return runAll(names, loaded, engine, runInfo, locale, tally);
+                return runAll(loaded, engine, runInfo, locale, tally);
             } catch (RuntimeException e) {
                 // Scenarios have run: what was written so far stays, and the run counts as failed.
                 LOG.error("The run stopped", e);
@@ -399,18 +395,6 @@ public final class RunService {
                 events.refused(reason, Messages.render(reason, locale), mask.stackTrace(e));
                 return tally.outcome(ExitCodes.FAILED);
             }
-        }
-
-        /** The scenarios the request's patterns select, each once, in order; all of them for none. */
-        private List<String> select(DirectoryScenarioSource source) throws IOException {
-            if (request.scenarios().isEmpty()) {
-                return ValidateCommand.select(source, null);
-            }
-            Set<String> names = new LinkedHashSet<>();
-            for (String pattern : request.scenarios()) {
-                names.addAll(ValidateCommand.select(source, pattern));
-            }
-            return List.copyOf(names);
         }
 
         /**
@@ -435,35 +419,35 @@ public final class RunService {
                     .bind("idm.test.soap", SoapProperties.class).orElseGet(SoapProperties::new));
         }
 
-        /** Every database the selected scenarios use must have a JDBC driver, before any scenario runs. */
+        /** Every database the selected test cases use must have a JDBC driver, before any of them runs. */
         private void checkDrivers(Loaded loaded) {
-            ScenarioNeeds needs = ScenarioNeeds.of(List.copyOf(loaded.scenarios().values()));
+            ScenarioNeeds needs = ScenarioNeeds.of(loaded.runnable());
             DriverCheck.check(context.getBean(DatabaseProperties.class), needs.databases(), workspace.drivers());
         }
 
-        private RunOutcome runAll(List<String> names, Loaded loaded, ScenarioEngine engine, RunInfo runInfo,
-                                  Locale locale, Tally tally) {
-            events.runStarted(runId, names, locale);
-            RunListener listener = masked(events);
+        /** Runs every selected test, by its test key: each valid test case, and a failed result for the rest. */
+        private RunOutcome runAll(Loaded loaded, ScenarioEngine engine, RunInfo runInfo, Locale locale, Tally tally) {
+            List<String> keys = loaded.keys();
+            events.runStarted(runId, keys, locale);
             List<ScenarioResult> results = new ArrayList<>();
-            for (String name : names) {
+            for (String key : keys) {
                 if (stopRequested.getAsBoolean()) {
                     tally.stopped = true;
                     break;
                 }
                 ScenarioResult result;
                 String failureLine;
-                Scenario scenario = loaded.scenarios().get(name);
-                if (scenario == null) {
-                    result = mask.result(loaded.failures().get(name));
+                TestCase testCase = loaded.cases().get(key);
+                if (testCase == null) {
+                    result = mask.result(loaded.failures().get(key));
                     Message detail = result.failureDetailMessage();
                     failureLine = mask.apply(detail != null ? Messages.render(detail, locale) : result.failureDetail());
                 } else {
-                    events.scenarioStarted(name);
-                    result = mask.result(runOne(engine, scenario, name, listener));
+                    events.scenarioStarted(key);
+                    result = mask.result(testCase.label(runOne(engine, testCase, masked(events, testCase))));
                     failureLine = result.success() ? null : mask.apply(result.failureSummary(locale));
                 }
-                LOG.info("{} {}", result.success() ? "passed" : "failed", name);
+                LOG.info("{} {}", result.success() ? "passed" : "failed", result.label());
                 tally.count(result);
                 // Each result is masked like the events: the reports are the files people share. Written
                 // before the listener hears it, so what it does then cannot keep a result out of them.
@@ -475,13 +459,16 @@ public final class RunService {
                     break;
                 }
             }
-            RunOutcome outcome = tally.outcome(tally.passed == names.size() ? ExitCodes.OK : ExitCodes.FAILED);
+            RunOutcome outcome = tally.outcome(tally.passed == keys.size() ? ExitCodes.OK : ExitCodes.FAILED);
             events.runFinished(outcome);
             return outcome;
         }
 
-        /** The engine's events, every text in them masked before {@code events} hears it. */
-        private RunListener masked(RunEvents target) {
+        /**
+         * The engine's events while {@code testCase} runs, every text in them masked before
+         * {@code events} hears it, and each finished step in the section it came from.
+         */
+        private RunListener masked(RunEvents target, TestCase testCase) {
             return new RunListener() {
                 @Override
                 public void stepStarted(int index, String type, String description) {
@@ -495,7 +482,7 @@ public final class RunService {
 
                 @Override
                 public void stepFinished(StepResult result) {
-                    target.stepFinished(mask.step(result));
+                    target.stepFinished(mask.step(testCase.label(result)));
                 }
 
                 @Override
@@ -506,36 +493,54 @@ public final class RunService {
         }
 
         /** The engine's result; an unexpected exception becomes a failed result, and the run goes on. */
-        private ScenarioResult runOne(ScenarioEngine engine, Scenario scenario, String name, RunListener listener) {
+        private ScenarioResult runOne(ScenarioEngine engine, TestCase testCase, RunListener listener) {
+            String name = testCase.sourceName();
             long start = System.nanoTime();
             try {
-                return engine.run(scenario, name, listener, stopRequested);
+                return engine.run(testCase.scenario(), name, listener, stopRequested);
             } catch (RuntimeException e) {
-                LOG.error("Scenario {} stopped unexpectedly", name, e);
+                LOG.error("Scenario {} stopped unexpectedly", testCase.label(), e);
                 long millis = (System.nanoTime() - start) / 1_000_000;
                 return new ScenarioResult(name, name, false, millis, List.of(), List.of(),
                         mask.apply(e.toString()), null);
             }
         }
 
-        /** Loads and validates each scenario; a failure becomes a failed result, as the JUnit runners do. */
-        private Loaded load(DirectoryScenarioSource source, List<String> names) {
-            ScenarioValidator validator = EngineFactory.validator(StepRegistry.forValidation());
-            Map<String, Scenario> scenarios = new LinkedHashMap<>();
+        /**
+         * The selected tests by test key, in order: each valid test case runs; an invalid test case, or
+         * a file that could not be read or is broken as a whole, becomes one failed result, as in the
+         * JUnit runners. A failed test case of a group carries its group and name; a broken file neither.
+         */
+        private Loaded load(Selection selection) {
+            Map<String, TestCase> cases = new LinkedHashMap<>();
             Map<String, ScenarioResult> failures = new LinkedHashMap<>();
-            for (String name : names) {
-                try (InputStream in = source.open(name)) {
-                    Scenario scenario = ScenarioLoader.load(in, name);
-                    validator.validate(scenario, name);
-                    scenarios.put(name, scenario);
-                } catch (IOException | RuntimeException e) {
-                    Message detail = e instanceof ValidationException validation ? validation.detail() : null;
-                    String message = e instanceof IOException ? e.toString() : e.getMessage();
-                    failures.put(name, new ScenarioResult(name, name, false, 0L, List.of(), List.of(), message,
-                            null, detail == null ? null : detail.key(), detail == null ? null : detail.args()));
+            List<String> keys = new ArrayList<>();
+            for (ScenarioFile file : selection.files()) {
+                if (file.cases().isEmpty()) {
+                    keys.add(file.sourceName());
+                    failures.put(file.sourceName(), failed(file.sourceName(), file.sourceName(),
+                            file.problems().getFirst()));
+                    continue;
+                }
+                for (TestCase testCase : file.cases()) {
+                    keys.add(testCase.key());
+                    if (testCase.valid()) {
+                        cases.put(testCase.key(), testCase);
+                    } else {
+                        String name = testCase.name() == null ? testCase.sourceName() : testCase.name();
+                        ScenarioResult result = failed(name, testCase.sourceName(), testCase.problem());
+                        failures.put(testCase.key(), testCase.name() == null ? result
+                                : result.withTestCase(testCase.group(), testCase.name()));
+                    }
                 }
             }
-            return new Loaded(scenarios, failures);
+            return new Loaded(keys, cases, failures);
+        }
+
+        private static ScenarioResult failed(String name, String sourceName, ValidationException problem) {
+            Message detail = problem.detail();
+            return new ScenarioResult(name, sourceName, false, 0L, List.of(), List.of(), problem.getMessage(),
+                    null, detail == null ? null : detail.key(), detail == null ? null : detail.args());
         }
 
         /** The approvals of this machine for this workspace and profile (ADR 0008). */
@@ -568,7 +573,7 @@ public final class RunService {
 
         /** The report header, its filter being the request's patterns rather than the JUnit runners' property. */
         private RunInfo runInfo(Environment environment, Loaded loaded) {
-            RunInfo base = RunInfos.of("runner.name.workspace", environment, List.copyOf(loaded.scenarios().values()));
+            RunInfo base = RunInfos.of("runner.name.workspace", environment, loaded.runnable());
             String filter = request.scenarios().isEmpty() ? null : String.join(", ", request.scenarios());
             return new RunInfo(base.runner(), base.startedAt(), base.profiles(), filter, base.endpoints(),
                     base.locale());
@@ -684,7 +689,16 @@ public final class RunService {
         }
     }
 
-    private record Loaded(Map<String, Scenario> scenarios, Map<String, ScenarioResult> failures) {
+    /**
+     * The selected tests: their keys in run order, the valid test cases by key, and a failed result
+     * for each of the other keys.
+     */
+    private record Loaded(List<String> keys, Map<String, TestCase> cases, Map<String, ScenarioResult> failures) {
+
+        /** The scenarios of the valid test cases, for the guards, the driver check and the report header. */
+        List<Scenario> runnable() {
+            return cases.values().stream().map(TestCase::scenario).toList();
+        }
     }
 
     /** The secret values the last run met (generated passwords and the like); for tests. */

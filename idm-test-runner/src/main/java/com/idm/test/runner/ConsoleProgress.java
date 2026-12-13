@@ -8,7 +8,10 @@ import com.idm.test.engine.spi.Message;
 import java.io.PrintStream;
 import java.util.Locale;
 
-/** One console line per scenario and a closing summary, shared by {@code validate} and {@code run}. */
+/**
+ * One console line per test (a scenario file, or a test case of a group) and a closing summary,
+ * shared by {@code validate} and {@code run}.
+ */
 public final class ConsoleProgress {
 
     private final PrintStream out;

@@ -1,0 +1,86 @@
+name: User lifecycle in the directory
+description: Four independent test cases that share one way of creating a user in the directory
+
+fixtures:
+  user:
+    generate: random-user
+    values:
+      department: Engineering
+
+setup:
+  - ldap.create:
+      description: "Create ${user.userId} in the directory"
+      dn: "cn=${user.userId},ou=users"
+      as: createdDn
+      attributes:
+        cn: "${user.userId}"
+        sn: "${user.lastName}"
+        givenName: "${user.firstName}"
+        mail: "${user.email}"
+        ou: "${user.department}"
+  - ldap.verify:
+      description: Wait until the entry exists
+      dn: "cn=${user.userId},ou=users"
+      exists: true
+      wait: true
+
+cleanup:
+  - ldap.delete:
+      description: Remove the shared test entry
+      dn: "${createdDn}"
+
+tests:
+  - name: create - attributes
+    description: The entry carries the generated attributes
+    steps:
+      - ldap.verify:
+          dn: "cn=${user.userId},ou=users"
+          expect:
+            givenName: "${user.firstName}"
+            sn: "${user.lastName}"
+            mail: "${user.email}"
+            ou: Engineering
+
+  - name: modify - department
+    description: A department change is stored
+    steps:
+      - ldap.update:
+          dn: "cn=${user.userId},ou=users"
+          attributes:
+            ou: Product Management
+      - ldap.verify:
+          dn: "cn=${user.userId},ou=users"
+          expect:
+            ou: Product Management
+          wait: true
+
+  - name: override - no setup
+    description: A case can replace the shared setup with its own, here with a second entry
+    setup: []
+    steps:
+      - ldap.create:
+          dn: "cn=${user.userId}-2,ou=users"
+          as: secondDn
+          attributes:
+            cn: "${user.userId}-2"
+            sn: "${user.lastName}"
+            givenName: "${user.firstName}"
+      - ldap.verify:
+          dn: "${secondDn}"
+          exists: true
+    cleanup:
+      - ldap.delete:
+          dn: "${secondDn}"
+
+  - name: fixture override
+    description: A case fixture replaces the shared fixture of the same name
+    fixtures:
+      user:
+        generate: random-user
+        values:
+          department: Finance
+    steps:
+      - ldap.verify:
+          dn: "cn=${user.userId},ou=users"
+          expect:
+            ou: Finance

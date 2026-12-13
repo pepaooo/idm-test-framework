@@ -663,6 +663,53 @@ class RunCommandTest {
         assertThat(out()).doesNotContain("✔");
     }
 
+    // --- test groups --------------------------------------------------------------------------
+
+    private static final String GROUP = "group-user-lifecycle-in-ldap.yaml";
+
+    @Test
+    @DisplayName("Should print one line per test case of a group, labelled file › case, and count the cases")
+    void testGroupRunPrintsOneLinePerCase() throws Exception {
+        Path ws = workspace("ws");
+        corpusScenario(ws, GROUP);
+
+        int exit = run(ws, "--profile", "lab");
+
+        assertThat(exit).as(out() + err()).isEqualTo(ExitCodes.OK);
+        assertThat(out()).contains("✔ " + GROUP + " › create - attributes  ",
+                "✔ " + GROUP + " › modify - department  ", "✔ " + GROUP + " › override - no setup  ",
+                "✔ " + GROUP + " › fixture override  ", "4 scenarios: 4 passed, 0 failed");
+        assertThat(out().lines().filter(line -> line.startsWith("✔ "))).hasSize(4);
+        assertThat(Files.readString(runFolder(ws).resolve("results.json")))
+                .contains("\"testCase\" : \"modify - department\"");
+    }
+
+    @Test
+    @DisplayName("Should run only the test case a file#case pattern selects")
+    void testRunOneCase() throws Exception {
+        Path ws = workspace("ws");
+        corpusScenario(ws, GROUP);
+        corpusScenario(ws);
+
+        int exit = run(ws, "--profile", "lab", "--scenario", GROUP + "#modify*");
+
+        assertThat(exit).as(out() + err()).isEqualTo(ExitCodes.OK);
+        assertThat(out().lines().filter(line -> line.startsWith("✔ ") || line.startsWith("✖ ")))
+                .singleElement().asString().startsWith("✔ " + GROUP + " › modify - department  ");
+        assertThat(out()).contains("1 scenarios: 1 passed, 0 failed");
+    }
+
+    @Test
+    @DisplayName("Should stop when a case pattern matches no test case of the file, and exit 2")
+    void testNoMatchingCase() throws Exception {
+        Path ws = workspace("ws");
+        corpusScenario(ws, GROUP);
+
+        assertThat(run(ws, "--profile", "lab", "--scenario", GROUP + "#nothing*"))
+                .isEqualTo(ExitCodes.CANNOT_START);
+        assertThat(err()).contains("no scenario matches '" + GROUP + "#nothing*'");
+    }
+
     @Test
     @DisplayName("Should warn when secrets.env is tracked by Git and still run")
     void testGitTrackedWarning() throws Exception {

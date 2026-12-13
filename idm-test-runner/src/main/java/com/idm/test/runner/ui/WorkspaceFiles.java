@@ -1,5 +1,10 @@
 package com.idm.test.runner.ui;
 
+import com.idm.test.engine.ScenarioLoader;
+import com.idm.test.engine.model.ScenarioDocument;
+import com.idm.test.engine.model.ScenarioGroup;
+
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
@@ -126,9 +131,16 @@ public final class WorkspaceFiles {
     /**
      * A tree entry. {@code kind} is {@code scenario}, {@code config}, {@code secrets} or {@code other}
      * for files and null for folders; {@code lastResult} ({@code passed}, {@code finding},
-     * {@code setup}) only for scenarios that ran; {@code children} only for folders.
+     * {@code setup}) only for scenarios that ran; {@code children} only for folders. {@code testCases}
+     * only for a group file that loads, its test cases in file order; for a group file, {@code lastResult}
+     * is the worst of its cases in the newest run that ran any of them.
      */
-    public record Node(String name, String path, boolean dir, String kind, String lastResult, List<Node> children) {
+    public record Node(String name, String path, boolean dir, String kind, String lastResult, List<Node> children,
+                       List<CaseNode> testCases) {
+    }
+
+    /** A test case of a group file: its name and its {@code lastResult}, as a scenario's. */
+    public record CaseNode(String name, String lastResult) {
     }
 
     public record Content(String content, String version) {
@@ -163,7 +175,8 @@ public final class WorkspaceFiles {
             }
         }
         Path name = root.getFileName();
-        Node tree = new Node(name == null ? root.toString() : name.toString(), "", true, null, null, sorted(children));
+        Node tree = new Node(name == null ? root.toString() : name.toString(), "", true, null, null, sorted(children),
+                null);
         Set<String> scenarios = new HashSet<>();
         collectScenarios(tree, scenarios);
         return withResults(tree, LastRuns.lastOutcomes(root, scenarios));
@@ -177,10 +190,10 @@ public final class WorkspaceFiles {
             if (Files.isDirectory(entry, LinkOption.NOFOLLOW_LINKS)) {
                 children.add(folder(entry, childPath));
             } else if (Files.isRegularFile(entry)) {
-                children.add(file(name, childPath));
+                children.add(withCases(file(name, childPath)));
             }
         }
-        return new Node(folder.getFileName().toString(), path, true, null, null, sorted(children));
+        return new Node(folder.getFileName().toString(), path, true, null, null, sorted(children), null);
     }
 
     private static Node file(String name, String path) {
@@ -194,13 +207,43 @@ public final class WorkspaceFiles {
         } else {
             kind = "other";
         }
-        return new Node(name, path, false, kind, null, null);
+        return new Node(name, path, false, kind, null, null, null);
     }
 
-    /** The source names (path under {@code scenarios/}) of the tree's scenarios. */
+    /**
+     * A scenario node with its test cases when it is a group file that loads (read as the editor reads
+     * it, not validated); any other node, or a file that cannot be read or loaded, as it is.
+     */
+    private Node withCases(Node node) {
+        if (!SCENARIO_KIND.equals(node.kind())) {
+            return node;
+        }
+        try {
+            String text = read(node.path()).content();
+            ScenarioDocument document = ScenarioLoader.loadDocument(
+                    new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)), sourceName(node));
+            if (!(document instanceof ScenarioGroup group)) {
+                return node;
+            }
+            List<CaseNode> cases = group.tests().stream().map(test -> new CaseNode(test.name(), null)).toList();
+            return new Node(node.name(), node.path(), false, node.kind(), null, null, cases);
+        } catch (RuntimeException unreadable) {
+            // broken, too large, not text, outside the workspace: the editor shows why; the tree lists no cases
+            return node;
+        }
+    }
+
+    private static String sourceName(Node scenario) {
+        return scenario.path().substring(SCENARIOS.length() + 1);
+    }
+
+    /** The test keys of the tree's scenarios: each file's source name, and each test case's key. */
     private static void collectScenarios(Node node, Set<String> into) {
         if (SCENARIO_KIND.equals(node.kind())) {
-            into.add(node.path().substring(SCENARIOS.length() + 1));
+            into.add(sourceName(node));
+            if (node.testCases() != null) {
+                node.testCases().forEach(test -> into.add(sourceName(node) + "#" + test.name()));
+            }
         }
         if (node.children() != null) {
             node.children().forEach(child -> collectScenarios(child, into));
@@ -210,14 +253,20 @@ public final class WorkspaceFiles {
     private static Node withResults(Node node, Map<String, LastRuns.Outcome> outcomes) {
         if (node.children() != null) {
             return new Node(node.name(), node.path(), true, null, null,
-                    node.children().stream().map(child -> withResults(child, outcomes)).toList());
+                    node.children().stream().map(child -> withResults(child, outcomes)).toList(), null);
         }
         if (!SCENARIO_KIND.equals(node.kind())) {
             return node;
         }
-        LastRuns.Outcome outcome = outcomes.get(node.path().substring(SCENARIOS.length() + 1));
-        return outcome == null ? node
-                : new Node(node.name(), node.path(), false, node.kind(), outcome.json(), null);
+        LastRuns.Outcome outcome = outcomes.get(sourceName(node));
+        List<CaseNode> cases = node.testCases() == null ? null : node.testCases().stream()
+                .map(test -> new CaseNode(test.name(), json(outcomes.get(sourceName(node) + "#" + test.name()))))
+                .toList();
+        return new Node(node.name(), node.path(), false, node.kind(), json(outcome), null, cases);
+    }
+
+    private static String json(LastRuns.Outcome outcome) {
+        return outcome == null ? null : outcome.json();
     }
 
     /** The entries of {@code folder} whose names do not start with a dot; none when it cannot be read. */

@@ -326,7 +326,8 @@ class RunSessionsTest {
             events.runFolder("20261024-101530-lab");
             try {
                 named.await(10, TimeUnit.SECONDS);
-                events.runStarted("20261024-101530-lab", List.of("users/a.yaml", "b.yml"), Locale.ENGLISH);
+                events.runStarted("20261024-101530-lab", List.of("users/a.yaml", "b.yml", "g.yaml#create [admin]"),
+                        Locale.ENGLISH);
                 release.await(10, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -346,6 +347,7 @@ class RunSessionsTest {
         assertThat(sessions.includes("scenarios/other.yaml")).isFalse();
         assertThat(sessions.includes("scenarios/users/a.yaml")).isTrue();
         assertThat(sessions.includes("scenarios/b.yml")).isTrue();
+        assertThat(sessions.includes("scenarios/g.yaml")).as("a group file one of whose cases runs").isTrue();
         assertThat(sessions.includes("users/a.yaml")).as("workspace-relative paths only").isFalse();
         assertThat(sessions.includes("config/b.yml")).isFalse();
         release.countDown();

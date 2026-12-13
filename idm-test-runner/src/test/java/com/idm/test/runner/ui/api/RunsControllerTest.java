@@ -472,6 +472,53 @@ class RunsControllerTest {
         assertThat(key(profile)).isEqualTo("ui.lab.badProfile");
     }
 
+    private static final String GROUP = """
+            name: Group
+            tests:
+              - name: create [admin]
+                steps:
+                  - ldap.verify:
+                      dn: "cn=nobody,ou=users"
+                      exists: false
+              - name: other
+                steps:
+                  - ldap.verify:
+                      dn: "cn=nobody,ou=users"
+                      exists: false
+            """;
+
+    @Test
+    @DisplayName("Should run one test case of a group by its path and name; an unknown case is not found")
+    void testRunOneCase() throws Exception {
+        Path ws = workspace();
+        scenario(ws, "g.yaml", GROUP);
+
+        startRun(Map.of("profile", "lab", "scenarios", List.of("scenarios/g.yaml#create [admin]")));
+        List<Sse> events = runToEnd();
+        assertThat(events.getFirst().name()).isEqualTo("runStarted");
+        assertThat(events.getFirst().data().get("scenarios").toString()).isEqualTo("[\"g.yaml#create [admin]\"]");
+
+        Response unknown = post("/api/runs", Map.of("profile", "lab", "scenarios", List.of("scenarios/g.yaml#nope")));
+        assertThat(unknown.status()).isEqualTo(404);
+        assertThat(key(unknown)).isEqualTo("ui.run.noSuchScenario");
+        Response notGroup = post("/api/runs", Map.of("profile", "lab",
+                "scenarios", List.of("scenarios/g.yaml#create [admin]#x")));
+        assertThat(notGroup.status()).isEqualTo(404);
+
+        // only the case whose last result was a finding runs again
+        results(ws, "20261001-090000-lab", Instant.parse("2026-10-01T09:00:00Z"), "["
+                + passed("g.yaml").replace("\"name\":\"g.yaml\"", "\"name\":\"create [admin]\",\"testCase\":\"create [admin]\"")
+                + "," + finding("g.yaml").replace("\"name\":\"g.yaml\"", "\"name\":\"other\",\"testCase\":\"other\"")
+                + "]");
+        startRun(Map.of("profile", "lab", "scenarios", List.of("scenarios/g.yaml"), "onlyFindings", true));
+        assertThat(runToEnd().getFirst().data().get("scenarios").toString()).isEqualTo("[\"g.yaml#other\"]");
+
+        JsonNode history = JSON.readTree(UiHttp.get(server,
+                "/api/runs/history?scenario=" + java.net.URLEncoder.encode("scenarios/g.yaml#other",
+                        java.nio.charset.StandardCharsets.UTF_8)).body());
+        assertThat(history.get(0).get("result").asString()).isIn("finding", "passed");
+    }
+
     @Test
     @DisplayName("Should list the workspace's runs, newest first, and the newest 10 of one scenario")
     void testHistoryNewestFirst() throws Exception {

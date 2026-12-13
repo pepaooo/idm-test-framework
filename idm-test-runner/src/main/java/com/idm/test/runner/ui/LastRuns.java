@@ -17,7 +17,6 @@ import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -89,11 +88,13 @@ public final class LastRuns {
     }
 
     /**
-     * Each of the {@code wanted} scenarios' outcome in the newest results file that ran it to its end,
-     * by source name (the path under {@code scenarios/}, with {@code /}): a run of one scenario does not
-     * hide the others', and a stopped run hides none — never {@link Outcome#STOPPED}; no entry when every
-     * run of it was stopped. Results files are read newest first, and no more once every wanted scenario
-     * has one.
+     * Each of the {@code wanted} tests' outcome in the newest results file that ran it to its end, by
+     * test key: the source name (the path under {@code scenarios/}, with {@code /}) of a single-test file,
+     * {@code <source name>#<case name>} for a test case of a group. A run of one test does not hide the
+     * others', and a stopped run hides none — never {@link Outcome#STOPPED}; no entry when every run of
+     * it was stopped. A wanted source name of a group file gets the worst outcome ({@link #worst}) of its
+     * cases in the newest results file that ran any of them to its end. Results files are read newest
+     * first, and no more once every wanted test has one.
      */
     public static Map<String, Outcome> lastOutcomes(Path workspace, Set<String> wanted) {
         Map<String, Outcome> outcomes = new HashMap<>();
@@ -101,13 +102,37 @@ public final class LastRuns {
             if (outcomes.size() == wanted.size()) {
                 break;
             }
-            scenarios(file).ifPresent(list -> list.forEach(s -> {
-                if (s.sourceName() != null && wanted.contains(s.sourceName()) && s.outcome() != Outcome.STOPPED) {
-                    outcomes.putIfAbsent(s.sourceName(), s.outcome());
+            scenarios(file).ifPresent(list -> {
+                Map<String, Outcome> files = new HashMap<>();
+                for (ScenarioOutcome s : list) {
+                    if (s.sourceName() == null || s.outcome() == Outcome.STOPPED) {
+                        continue;
+                    }
+                    if (wanted.contains(s.key())) {
+                        outcomes.putIfAbsent(s.key(), s.outcome());
+                    }
+                    if (!s.key().equals(s.sourceName()) && wanted.contains(s.sourceName())) {
+                        files.merge(s.sourceName(), s.outcome(), LastRuns::worst);
+                    }
                 }
-            }));
+                files.forEach(outcomes::putIfAbsent);
+            });
         }
         return outcomes;
+    }
+
+    /** The worse of two outcomes: {@code setup}, then {@code finding}, then {@code stopped}, then {@code passed}. */
+    static Outcome worst(Outcome a, Outcome b) {
+        return rank(a) >= rank(b) ? a : b;
+    }
+
+    private static int rank(Outcome outcome) {
+        return switch (outcome) {
+            case PASSED -> 0;
+            case STOPPED -> 1;
+            case FINDING -> 2;
+            case SETUP -> 3;
+        };
     }
 
     /**
@@ -125,7 +150,8 @@ public final class LastRuns {
 
     /**
      * The newest {@code limit} runs, newest first: every run, or only those that ran {@code scenario}
-     * (a source name, the path under {@code scenarios/}) when it is not null. A run whose results file
+     * (a test key, as {@link #lastOutcomes} takes it) when it is not null. For the source name of a group
+     * file, a run that ran any of its cases, with the worst of their outcomes. A run whose results file
      * cannot be read is listed with a null result when {@code scenario} is null, and passed over otherwise.
      */
     public static List<HistoryEntry> history(Path workspace, String scenario, int limit) {
@@ -142,13 +168,13 @@ public final class LastRuns {
             if (scenarios.isEmpty()) {
                 result = null;
             } else if (scenario == null) {
-                Set<Outcome> outcomes = EnumSet.noneOf(Outcome.class);
-                scenarios.get().forEach(s -> outcomes.add(s.outcome()));
-                result = (outcomes.contains(Outcome.SETUP) ? Outcome.SETUP
-                        : outcomes.contains(Outcome.FINDING) ? Outcome.FINDING
-                        : outcomes.contains(Outcome.STOPPED) ? Outcome.STOPPED : Outcome.PASSED).json();
+                result = scenarios.get().stream().map(ScenarioOutcome::outcome).reduce(LastRuns::worst)
+                        .orElse(Outcome.PASSED).json();
             } else {
-                result = scenarios.get().stream().filter(s -> scenario.equals(s.sourceName())).findFirst()
+                result = scenarios.get().stream().filter(s -> scenario.equals(s.key())).findFirst()
+                        .or(() -> scenarios.get().stream()
+                                .filter(s -> scenario.equals(s.sourceName()) && !scenario.equals(s.key()))
+                                .reduce((a, b) -> worst(a.outcome(), b.outcome()) == a.outcome() ? a : b))
                         .map(s -> s.outcome().json()).orElse(null);
                 if (result == null) {
                     continue;
@@ -182,7 +208,8 @@ public final class LastRuns {
         });
     }
 
-    private record ScenarioOutcome(String sourceName, Outcome outcome) {
+    /** One result of a results file: its test key, its file and how it ended. */
+    private record ScenarioOutcome(String key, String sourceName, Outcome outcome) {
     }
 
     /** Every {@code reports/*}{@code /results.json}, the last written first; empty when there are none. */
@@ -216,7 +243,7 @@ public final class LastRuns {
                 ScenarioResult result = outline(scenario);
                 Outcome outcome = result.stoppedOnly() ? Outcome.STOPPED : result.success() ? Outcome.PASSED
                         : result.failureKind() == FailureKind.FINDING ? Outcome.FINDING : Outcome.SETUP;
-                list.add(new ScenarioOutcome(result.sourceName(), outcome));
+                list.add(new ScenarioOutcome(result.key(), result.sourceName(), outcome));
             }
             return Optional.of(list);
         } catch (IOException | JacksonException | IllegalArgumentException | SecurityException e) {

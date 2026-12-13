@@ -156,6 +156,46 @@ class LastRunsTest {
         assertThat(LastRuns.lastOutcomes(ws, Set.of("a.yaml"))).isEmpty();
     }
 
+    @Test
+    @DisplayName("Should key a test case's outcome by its test key; the file gets the worst of its cases")
+    void testKeysByCase() throws Exception {
+        writeResults("20261021-090000-lab", Instant.parse("2026-10-21T07:00:00Z"), "["
+                + inCase(finding("a/app.yaml"), "create") + "," + inCase(passed("a/app.yaml"), "modify") + ","
+                + inCase(passed("b/app.yaml"), "create") + "]");
+
+        assertThat(LastRuns.lastOutcomes(ws, Set.of("a/app.yaml#create", "b/app.yaml#create", "a/app.yaml",
+                "a/app.yaml#modify"))).containsOnly(
+                Map.entry("a/app.yaml#create", Outcome.FINDING), Map.entry("b/app.yaml#create", Outcome.PASSED),
+                Map.entry("a/app.yaml#modify", Outcome.PASSED), Map.entry("a/app.yaml", Outcome.FINDING));
+        assertThat(LastRuns.history(ws, "b/app.yaml#create", 10)).extracting(HistoryEntry::result)
+                .containsExactly("passed");
+        assertThat(LastRuns.history(ws, "a/app.yaml", 10)).extracting(HistoryEntry::result)
+                .containsExactly("finding");
+    }
+
+    @Test
+    @DisplayName("Should take a group file's result from the newest run that ran any of its cases")
+    void testFileResultFromNewestRunOfAnyCase() throws Exception {
+        writeResults("20261020-090000-lab", Instant.parse("2026-10-20T07:00:00Z"), "["
+                + inCase(finding("a/app.yaml"), "create") + "," + inCase(passed("a/app.yaml"), "modify") + "]");
+        writeResults("20261021-090000-lab", Instant.parse("2026-10-21T07:00:00Z"), "["
+                + inCase(passed("a/app.yaml"), "modify") + "," + inCase(stopped("a/app.yaml"), "create") + "]");
+
+        assertThat(LastRuns.lastOutcomes(ws, Set.of("a/app.yaml", "a/app.yaml#create"))).containsOnly(
+                Map.entry("a/app.yaml", Outcome.PASSED), Map.entry("a/app.yaml#create", Outcome.FINDING));
+    }
+
+    @Test
+    @DisplayName("Should read a results file written before test groups, without group or testCase")
+    void testOldResultsFile() throws Exception {
+        writeResults("20261018-091000-lab", Instant.parse("2026-10-18T07:10:00Z"),
+                "[" + passed("a/app.yaml") + "," + finding("b.yaml") + "]");
+
+        assertThat(LastRuns.lastOutcomes(ws, Set.of("a/app.yaml", "b.yaml", "a/app.yaml#create"))).containsOnly(
+                Map.entry("a/app.yaml", Outcome.PASSED), Map.entry("b.yaml", Outcome.FINDING));
+        assertThat(LastRuns.history(ws, "b.yaml", 10)).extracting(HistoryEntry::result).containsExactly("finding");
+    }
+
     // --- helpers --------------------------------------------------------------------------------
 
     private void writeResults(String runId, Instant at, String json) throws IOException {
@@ -191,6 +231,12 @@ class LastRunsTest {
         return record(name, false,
                 "{\"index\":0,\"type\":\"ldap.verify\",\"success\":false,\"failureKind\":\"FINDING\"}",
                 ",\"stopped\":true,\"skippedCleanup\":[{\"index\":0,\"type\":\"ldap.delete\",\"status\":\"SKIPPED\"}]");
+    }
+
+    /** {@code record} as a test case of a group: its name is the case's, with group and testCase. */
+    private static String inCase(String record, String testCase) {
+        return record.replaceFirst("\\{\"name\":\"[^\"]*\"",
+                "{\"name\":\"" + testCase + "\",\"group\":\"g\",\"testCase\":\"" + testCase + "\"");
     }
 
     private static String record(String name, boolean success, String step, String extra) {

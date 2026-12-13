@@ -7,7 +7,12 @@ import com.idm.test.connector.ldap.client.DirectoryType;
 import com.idm.test.connector.ldap.client.LdapDirectories;
 import com.idm.test.engine.ScenarioLoader;
 import com.idm.test.engine.i18n.Messages;
+import com.idm.test.engine.model.FixtureSpec;
 import com.idm.test.engine.model.Scenario;
+import com.idm.test.engine.model.ScenarioDocument;
+import com.idm.test.engine.model.ScenarioGroup;
+import com.idm.test.engine.model.StepSpec;
+import com.idm.test.engine.model.TestCaseSpec;
 import com.idm.test.engine.result.Secrets;
 import com.idm.test.engine.spi.Message;
 import com.idm.test.runner.SecretMask;
@@ -438,9 +443,9 @@ public final class LabSettings {
         boolean[] soapUse = new boolean[2];
         Map<String, Set<String>> unresolved = new LinkedHashMap<>();
         List<String> unreadable = new ArrayList<>();
-        for (Map.Entry<String, Scenario> entry : scenarios(snapshot, unreadable).entrySet()) {
-            ScenarioNeeds needs = ScenarioNeeds.of(List.of(entry.getValue()));
-            unresolved.put(entry.getKey(), ScenarioNeeds.unresolvedKinds(List.of(entry.getValue())));
+        for (Map.Entry<String, List<Scenario>> entry : scenarios(snapshot, unreadable).entrySet()) {
+            ScenarioNeeds needs = ScenarioNeeds.of(entry.getValue());
+            unresolved.put(entry.getKey(), ScenarioNeeds.unresolvedKinds(entry.getValue()));
             if (!needs.directories().isEmpty()) {
                 ldapUsers.add(entry.getKey());
             }
@@ -877,9 +882,14 @@ public final class LabSettings {
         };
     }
 
-    /** Each scenario that loads, by its name; the names of those that do not are added to {@code unreadable}. */
-    private static Map<String, Scenario> scenarios(Snapshot snapshot, List<String> unreadable) {
-        Map<String, Scenario> scenarios = new LinkedHashMap<>();
+    /**
+     * Each scenario file that loads, by its name, with its tests: a single-test file's one scenario, or
+     * each test case of a group file as a run would expand it. Not validated, as before groups: a broken
+     * step still names the systems it would use. The names of the files that do not load are added to
+     * {@code unreadable}.
+     */
+    private static Map<String, List<Scenario>> scenarios(Snapshot snapshot, List<String> unreadable) {
+        Map<String, List<Scenario>> scenarios = new LinkedHashMap<>();
         DirectoryScenarioSource source = new DirectoryScenarioSource(snapshot.workspace().scenarios());
         List<String> names;
         try {
@@ -893,7 +903,10 @@ public final class LabSettings {
                 if (in == null) {
                     unreadable.add(name);
                 } else {
-                    scenarios.put(name, ScenarioLoader.load(in, name));
+                    scenarios.put(name, switch (ScenarioLoader.loadDocument(in, name)) {
+                        case ScenarioDocument.Single single -> List.of(single.scenario());
+                        case ScenarioGroup group -> testCases(group);
+                    });
                 }
             } catch (RuntimeException | IOException e) {
                 // the lab panel shows nothing it needs (the editor reports it); Delete treats it as a possible user
@@ -901,6 +914,24 @@ public final class LabSettings {
             }
         }
         return scenarios;
+    }
+
+    /**
+     * A group's test cases as a run expands them, for what they use: the group fixtures and the case's
+     * own, its own setup or else the group's, its steps, its own cleanup and then the group's.
+     */
+    private static List<Scenario> testCases(ScenarioGroup group) {
+        List<Scenario> cases = new ArrayList<>();
+        for (TestCaseSpec test : group.tests()) {
+            Map<String, FixtureSpec> fixtures = new LinkedHashMap<>(group.fixtures());
+            fixtures.putAll(test.fixtures());
+            List<StepSpec> steps = new ArrayList<>(test.setup() != null ? test.setup() : group.setup());
+            steps.addAll(test.steps());
+            List<StepSpec> cleanup = new ArrayList<>(test.cleanup());
+            cleanup.addAll(group.cleanup());
+            cases.add(new Scenario(test.name(), test.description(), fixtures, steps, cleanup));
+        }
+        return cases;
     }
 
     /** The system an ldap.* step's named directory is: {@code default} is the old block unless one is named so. */

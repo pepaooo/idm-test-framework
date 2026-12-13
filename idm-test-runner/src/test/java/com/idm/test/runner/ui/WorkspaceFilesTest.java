@@ -427,6 +427,39 @@ class WorkspaceFilesTest {
         assertThat(child(child(files.tree(), "scenarios"), "scenarios/c.yaml").lastResult()).isEqualTo("passed");
     }
 
+    @Test
+    @DisplayName("A group file's node lists its test cases in order, each with its last result")
+    void testGroupNodeListsCases() throws Exception {
+        Files.writeString(ws.resolve("scenarios/g.yaml"), """
+                name: g
+                tests:
+                  - name: create
+                    steps:
+                      - ldap.verify: {dn: "cn=a"}
+                  - name: modify
+                    steps:
+                      - ldap.verify: {dn: "cn=a"}
+                  - name: delete
+                    steps:
+                      - ldap.verify: {dn: "cn=a"}
+                """);
+        Files.writeString(ws.resolve("scenarios/broken.yaml"), "name: [unclosed\n");
+        writeResults("20261018-091000-lab", Instant.parse("2026-10-18T07:10:00Z"),
+                "[" + caseResult("g.yaml", "create", true, null) + "," + caseResult("g.yaml", "modify", false, "FINDING")
+                        + "]");
+
+        Node scenarios = child(files.tree(), "scenarios");
+
+        Node group = child(scenarios, "scenarios/g.yaml");
+        assertThat(group.testCases()).extracting(WorkspaceFiles.CaseNode::name, WorkspaceFiles.CaseNode::lastResult)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("create", "passed"),
+                        org.assertj.core.groups.Tuple.tuple("modify", "finding"),
+                        org.assertj.core.groups.Tuple.tuple("delete", null));
+        assertThat(group.lastResult()).isEqualTo("finding");
+        assertThat(child(scenarios, "scenarios/a.yaml").testCases()).isNull();
+        assertThat(child(scenarios, "scenarios/broken.yaml").testCases()).isNull();
+    }
+
     // --- delete ---------------------------------------------------------------------------------
 
     @Test
@@ -560,6 +593,11 @@ class WorkspaceFilesTest {
         Path file = Files.createDirectories(ws.resolve("reports").resolve(runId)).resolve("results.json");
         Files.writeString(file, json);
         Files.setLastModifiedTime(file, FileTime.from(at));
+    }
+
+    private static String caseResult(String sourceName, String testCase, boolean success, String kind) {
+        return result(sourceName, success, kind).replaceFirst("\\{\"name\":\"[^\"]*\"",
+                "{\"name\":\"" + testCase + "\",\"group\":\"g\",\"testCase\":\"" + testCase + "\"");
     }
 
     private static String result(String sourceName, boolean success, String kind) {

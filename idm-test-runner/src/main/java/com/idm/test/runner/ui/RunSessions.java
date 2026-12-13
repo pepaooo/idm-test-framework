@@ -232,17 +232,18 @@ public final class RunSessions {
 
     /**
      * Whether the active run includes the scenario at the workspace-relative {@code scenarioPath}
-     * ({@code scenarios/users/a.yaml}): true for every scenario while the run is starting and its
-     * scenarios are not known yet, false when no run is active or the path is not under
-     * {@code scenarios/}.
+     * ({@code scenarios/users/a.yaml}), whole or by one of its test cases: true for every scenario while
+     * the run is starting and its tests are not known yet, false when no run is active or the path is not
+     * under {@code scenarios/}.
      */
     public boolean includes(String scenarioPath) {
         Run run = active.get();
         if (run == null || scenarioPath == null || !scenarioPath.startsWith(SCENARIOS)) {
             return false;
         }
-        List<String> names = run.scenarios;
-        return names == null || names.contains(scenarioPath.substring(SCENARIOS.length()));
+        List<String> keys = run.scenarios;
+        String name = scenarioPath.substring(SCENARIOS.length());
+        return keys == null || keys.stream().anyMatch(key -> key.equals(name) || key.startsWith(name + "#"));
     }
 
     /** The active run's workspace (its real path), or null when no run is active. */
@@ -397,7 +398,10 @@ public final class RunSessions {
         /** The workspace the run was started for, as a real path. */
         final Path workspace;
         volatile String runId;
-        /** The run's scenarios (relative to {@code scenarios/}) once it said them; null while it starts. */
+        /**
+         * The run's test keys (a path relative to {@code scenarios/}, {@code #<case>} for a test case) once
+         * it said them; null while it starts.
+         */
         volatile List<String> scenarios;
         private final List<Event> events = new ArrayList<>();
         private boolean finished;

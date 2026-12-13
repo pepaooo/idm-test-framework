@@ -656,6 +656,36 @@ class LabControllerTest {
     }
 
     @Test
+    @DisplayName("A group file's test cases count as the file: a system one case uses names the file once")
+    void testGroupFileUsesSystems() throws IOException {
+        Path ws = openWorkspace(server);
+        Files.writeString(ws.resolve("scenarios/group.yaml"), """
+                name: Group
+                tests:
+                  - name: one
+                    steps:
+                      - db.verify:
+                          database: hr
+                          sql: select 1
+                  - name: two
+                    steps:
+                      - db.verify:
+                          database: hr
+                          sql: select 2
+                  - name: three
+                    steps:
+                      - db.verify:
+                          database: payroll
+                          sql: select 3
+                """);
+
+        JsonNode view = lab(server, "lab");
+
+        assertThat(system(view, "database:hr").get("usedByScenarios").toString()).isEqualTo("[\"group.yaml\"]");
+        assertThat(system(view, "database:payroll").get("usedByScenarios").toString()).isEqualTo("[\"group.yaml\"]");
+    }
+
+    @Test
     @DisplayName("A new system can be added; its secret is named as the runner documents and referenced from the profile")
     void testAddDatabase() throws IOException {
         Path ws = openWorkspace(server);

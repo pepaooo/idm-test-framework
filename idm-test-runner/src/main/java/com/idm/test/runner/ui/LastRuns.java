@@ -18,6 +18,7 @@ import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -94,13 +95,18 @@ public final class LastRuns {
      * others', and a stopped run hides none — never {@link Outcome#STOPPED}; no entry when every run of
      * it was stopped. A wanted source name of a group file gets the worst ({@link #worst}) of its test
      * cases' own latest outcomes — every case the results files name, so all of them are read — unless a
-     * result of the file as a whole (a file that did not load) is newer than any of its cases'. Otherwise
-     * results files are read newest first, and no more once every wanted test has one.
+     * result of the file as a whole (a file that did not load) is newer than any of its cases'. Such a
+     * newer whole-file result also leaves the file's test cases without an entry: their older results no
+     * longer tell how the file fares. Otherwise results files are read newest first, and no more once
+     * every wanted test has one.
      */
     public static Map<String, Outcome> lastOutcomes(Path workspace, Set<String> wanted) {
         Map<String, Outcome> outcomes = new HashMap<>();
         // a wanted group file: each of its cases' latest outcome, by test key
         Map<String, Map<String, Outcome>> cases = new HashMap<>();
+        // files with a case result seen, and files whose whole-file result came before any case result
+        Set<String> withCases = new HashSet<>();
+        Set<String> wholeFileNewest = new HashSet<>();
         for (Path file : resultFiles(workspace)) {
             if (outcomes.size() == wanted.size() && cases.isEmpty()) {
                 break;
@@ -111,6 +117,15 @@ public final class LastRuns {
                         continue;
                     }
                     boolean testCase = !s.key().equals(s.sourceName());
+                    if (!testCase && !withCases.contains(s.sourceName())) {
+                        wholeFileNewest.add(s.sourceName());
+                    }
+                    if (testCase) {
+                        withCases.add(s.sourceName());
+                        if (wholeFileNewest.contains(s.sourceName())) {
+                            continue;
+                        }
+                    }
                     if (wanted.contains(s.key()) && (testCase || !cases.containsKey(s.key()))) {
                         outcomes.putIfAbsent(s.key(), s.outcome());
                     }

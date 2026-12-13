@@ -468,6 +468,45 @@ class WorkspaceFilesTest {
         assertThat(child(scenarios, "scenarios/broken.yaml").testCases()).isNull();
     }
 
+    @Test
+    @DisplayName("A newer failure of a group file as a whole wins: the file shows it, its cases show nothing")
+    void testGroupWholeFileFailureWins() throws Exception {
+        Files.writeString(ws.resolve("scenarios/g.yaml"), """
+                name: g
+                fixtures:
+                  user:
+                    generate: nope
+                tests:
+                  - name: create
+                    steps:
+                      - ldap.verify: {dn: "cn=a"}
+                  - name: modify
+                    steps:
+                      - ldap.verify: {dn: "cn=a"}
+                """);
+        writeResults("20261018-091000-lab", Instant.parse("2026-10-18T07:10:00Z"),
+                "[" + caseResult("g.yaml", "create", true, null) + "," + caseResult("g.yaml", "modify", true, null)
+                        + "]");
+        String wholeFile = "{\"name\":\"g.yaml\",\"sourceName\":\"g.yaml\",\"success\":false,\"durationMillis\":0,"
+                + "\"steps\":[],\"cleanup\":[],\"failureDetail\":\"g.yaml: unknown generator\"}";
+        writeResults("20261019-091000-lab", Instant.parse("2026-10-19T07:10:00Z"), "[" + wholeFile + "]");
+
+        Node group = child(child(files.tree(), "scenarios"), "scenarios/g.yaml");
+
+        assertThat(group.lastResult()).isEqualTo("setup");
+        assertThat(group.testCases()).extracting(WorkspaceFiles.CaseNode::name, WorkspaceFiles.CaseNode::lastResult)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("create", null),
+                        org.assertj.core.groups.Tuple.tuple("modify", null));
+
+        // a newer run of one case: the cases' results count again, the whole-file failure is older
+        writeResults("20261020-091000-lab", Instant.parse("2026-10-20T07:10:00Z"),
+                "[" + caseResult("g.yaml", "create", false, "FINDING") + "]");
+        Node again = child(child(files.tree(), "scenarios"), "scenarios/g.yaml");
+        assertThat(again.lastResult()).isEqualTo("finding");
+        assertThat(again.testCases()).extracting(WorkspaceFiles.CaseNode::lastResult)
+                .containsExactly("finding", "passed");
+    }
+
     // --- delete ---------------------------------------------------------------------------------
 
     @Test

@@ -133,7 +133,8 @@ public final class WorkspaceFiles {
      * for files and null for folders; {@code lastResult} ({@code passed}, {@code finding},
      * {@code setup}) only for scenarios that ran; {@code children} only for folders. {@code testCases}
      * only for a group file that loads, its test cases in file order; for a group file, {@code lastResult}
-     * is the worst of its test cases' own last results.
+     * is the worst of its test cases' own last results, or, when none has one, the last result of the
+     * file as a whole (one that did not load), which also blanks older case results when it is newer.
      */
     public record Node(String name, String path, boolean dir, String kind, String lastResult, List<Node> children,
                        List<CaseNode> testCases) {
@@ -237,13 +238,15 @@ public final class WorkspaceFiles {
         return scenario.path().substring(SCENARIOS.length() + 1);
     }
 
-    /** The test keys of the tree's scenarios: each file's source name, and each test case's key. */
+    /**
+     * The test keys of the tree's scenarios: each file's source name (a group file's too, for a result of
+     * the file as a whole), and each test case's key.
+     */
     private static void collectScenarios(Node node, Set<String> into) {
         if (SCENARIO_KIND.equals(node.kind())) {
+            into.add(sourceName(node));
             if (node.testCases() != null) {
                 node.testCases().forEach(test -> into.add(sourceName(node) + "#" + test.name()));
-            } else {
-                into.add(sourceName(node));
             }
         }
         if (node.children() != null) {
@@ -263,13 +266,17 @@ public final class WorkspaceFiles {
             return new Node(node.name(), node.path(), false, node.kind(), json(outcomes.get(sourceName(node))),
                     null, null);
         }
-        // a group file's status is its worst test case, of the outcomes its case rows show
+        // a group file's status is its worst test case, of the outcomes its case rows show; when none
+        // shows one (none ran, or a newer result of the file as a whole hides theirs), that whole-file result
         LastRuns.Outcome worst = null;
         List<CaseNode> cases = new ArrayList<>();
         for (CaseNode test : node.testCases()) {
             LastRuns.Outcome outcome = outcomes.get(sourceName(node) + "#" + test.name());
             worst = outcome == null ? worst : worst == null ? outcome : LastRuns.worst(worst, outcome);
             cases.add(new CaseNode(test.name(), json(outcome)));
+        }
+        if (worst == null) {
+            worst = outcomes.get(sourceName(node));
         }
         return new Node(node.name(), node.path(), false, node.kind(), json(worst), null, List.copyOf(cases));
     }

@@ -189,6 +189,24 @@ class LastRunsTest {
     }
 
     @Test
+    @DisplayName("Should leave a group's cases without a result when a whole-file failure is newer than all of them")
+    void testWholeFileFailureHidesOlderCases() throws Exception {
+        writeResults("20261020-090000-lab", Instant.parse("2026-10-20T07:00:00Z"), "["
+                + inCase(passed("a/app.yaml"), "create") + "," + inCase(passed("a/app.yaml"), "modify") + "]");
+        writeResults("20261021-090000-lab", Instant.parse("2026-10-21T07:00:00Z"), "[" + setup("a/app.yaml") + "]");
+
+        assertThat(LastRuns.lastOutcomes(ws, Set.of("a/app.yaml", "a/app.yaml#create", "a/app.yaml#modify")))
+                .containsOnly(Map.entry("a/app.yaml", Outcome.SETUP));
+        assertThat(LastRuns.lastOutcomes(ws, Set.of("a/app.yaml#create"))).isEmpty();
+
+        writeResults("20261022-090000-lab", Instant.parse("2026-10-22T07:00:00Z"), "["
+                + inCase(finding("a/app.yaml"), "create") + "]");
+        assertThat(LastRuns.lastOutcomes(ws, Set.of("a/app.yaml", "a/app.yaml#create", "a/app.yaml#modify")))
+                .containsOnly(Map.entry("a/app.yaml", Outcome.FINDING), Map.entry("a/app.yaml#create", Outcome.FINDING),
+                        Map.entry("a/app.yaml#modify", Outcome.PASSED));
+    }
+
+    @Test
     @DisplayName("Should take a stopped case's result from its last finished run when ranking its file")
     void testFileResultSkipsStoppedCase() throws Exception {
         writeResults("20261020-090000-lab", Instant.parse("2026-10-20T07:00:00Z"), "["

@@ -41,13 +41,14 @@ import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 /**
  * Runs from the workbench, one at a time ({@link RunSessions}):
@@ -263,7 +264,8 @@ class RunsController {
      * The scenario patterns for the run: none for all of them, else each chosen test's pattern — its
      * file's name, and for one test case {@code #} and the case's name — with glob characters escaped so
      * that it matches only itself. With {@code onlyFindings}, a chosen group file stands for its test
-     * cases, and each test is kept by its own last result.
+     * cases, and each test is kept by its own last result; a group file whose cases have no result, and
+     * whose newest result of the file as a whole is a finding or setup problem, is kept as the whole file.
      */
     private static List<String> select(Path workspace, JsonNode scenarios, boolean onlyFindings) {
         List<String> names = names(workspace);
@@ -297,19 +299,30 @@ class RunsController {
             throw ApiError.badRequest("runner.ui.request.invalid", "scenarios");
         }
         if (onlyFindings) {
-            List<Chosen> tests = new ArrayList<>();
+            // each chosen test, and for a group file its file too: its cases' keys
+            Map<Chosen, List<Chosen>> tests = new LinkedHashMap<>();
+            Set<String> keys = new HashSet<>();
             for (Chosen one : chosen) {
                 List<String> cases = one.testCase() == null ? testCases(workspace, one.file()) : List.of();
-                if (cases.isEmpty()) {
-                    tests.add(one);
-                } else {
-                    cases.forEach(name -> tests.add(new Chosen(one.file(), name)));
-                }
+                List<Chosen> of = cases.stream().map(name -> new Chosen(one.file(), name)).toList();
+                tests.put(one, of);
+                keys.add(one.key());
+                of.forEach(test -> keys.add(test.key()));
             }
-            Map<String, LastRuns.Outcome> last = LastRuns.lastOutcomes(workspace,
-                    tests.stream().map(Chosen::key).collect(Collectors.toSet()));
-            chosen = tests.stream().filter(test -> last.get(test.key()) == LastRuns.Outcome.FINDING
-                    || last.get(test.key()) == LastRuns.Outcome.SETUP).toList();
+            Map<String, LastRuns.Outcome> last = LastRuns.lastOutcomes(workspace, keys);
+            List<Chosen> kept = new ArrayList<>();
+            tests.forEach((one, cases) -> {
+                List<Chosen> found = cases.stream().filter(test -> foundSomething(last.get(test.key()))).toList();
+                boolean noCaseResult = cases.stream().allMatch(test -> last.get(test.key()) == null);
+                if (!found.isEmpty()) {
+                    kept.addAll(found);
+                } else if ((cases.isEmpty() || noCaseResult) && foundSomething(last.get(one.key()))) {
+                    // a single test, or a group file whose newest result is a failure of the file as a
+                    // whole (newer than any case's): it runs as the whole file
+                    kept.add(one);
+                }
+            });
+            chosen = kept;
             if (chosen.isEmpty()) {
                 throw ApiError.badRequest("runner.ui.run.noFindings");
             }
@@ -322,6 +335,10 @@ class RunsController {
             return List.of();
         }
         return chosen.stream().map(Chosen::pattern).toList();
+    }
+
+    private static boolean foundSomething(LastRuns.Outcome outcome) {
+        return outcome == LastRuns.Outcome.FINDING || outcome == LastRuns.Outcome.SETUP;
     }
 
     /** A chosen test: a whole file ({@code testCase} null) or one test case of a group file. */

@@ -531,6 +531,27 @@ class RunsControllerTest {
     }
 
     @Test
+    @DisplayName("Should run a group file as a whole when its newest result is a failure of the whole file")
+    void testOnlyFindingsWholeFileFailure() throws Exception {
+        Path ws = workspace();
+        scenario(ws, "g.yaml", "name: Group\nfixtures:\n  user:\n    generate: nope\n"
+                + GROUP.substring(GROUP.indexOf("tests:")));
+        scenario(ws, "wrong-sn.yaml", WRONG_SN);
+        String create = "\"name\":\"create [admin]\",\"testCase\":\"create [admin]\"";
+        String other = "\"name\":\"other\",\"testCase\":\"other\"";
+        results(ws, "20261001-090000-lab", Instant.parse("2026-10-01T09:00:00Z"), "["
+                + passed("g.yaml").replace("\"name\":\"g.yaml\"", create) + ","
+                + passed("g.yaml").replace("\"name\":\"g.yaml\"", other) + "," + passed("wrong-sn.yaml") + "]");
+        results(ws, "20261002-090000-lab", Instant.parse("2026-10-02T09:00:00Z"), "[" + setup("g.yaml") + "]");
+
+        startRun(Map.of("profile", "lab", "scenarios", List.of("scenarios/g.yaml"), "onlyFindings", true));
+        assertThat(runToEnd().getFirst().data().get("scenarios").toString()).isEqualTo("[\"g.yaml\"]");
+
+        startRun(Map.of("profile", "lab", "scenarios", "all", "onlyFindings", true));
+        assertThat(runToEnd().getFirst().data().get("scenarios").toString()).isEqualTo("[\"g.yaml\"]");
+    }
+
+    @Test
     @DisplayName("Should list the workspace's runs, newest first, and the newest 10 of one scenario")
     void testHistoryNewestFirst() throws Exception {
         Path ws = workspace();

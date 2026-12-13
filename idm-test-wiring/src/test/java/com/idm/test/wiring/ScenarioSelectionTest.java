@@ -108,4 +108,51 @@ class ScenarioSelectionTest {
         assertThat(selection.files().getFirst().problems()).hasSize(1);
         assertThat(selection.unmatched()).isEmpty();
     }
+
+    @Test
+    @DisplayName("A bad case glob throws even when no file or case could match")
+    void testBadCaseGlobAlwaysThrows(@TempDir Path root) throws IOException {
+        folder(root);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> load(root, "missing.yaml#["))
+                .isInstanceOf(ScenarioGlob.InvalidPatternException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> load(root, "single.yaml#["))
+                .isInstanceOf(ScenarioGlob.InvalidPatternException.class);
+    }
+
+    @Test
+    @DisplayName("A single-test file selected with a case part is unmatched")
+    void testSingleFileWithCasePart(@TempDir Path root) throws IOException {
+        var selection = load(folder(root), "single.yaml#anything");
+
+        assertThat(selection.cases()).isEmpty();
+        assertThat(selection.unmatched()).containsExactly("single.yaml#anything");
+    }
+
+    @Test
+    @DisplayName("An escaped case name with spaces and brackets selects exactly that case")
+    void testEscapedCaseNameEndToEnd(@TempDir Path root) throws IOException {
+        write(root, "odd.yaml", """
+                name: grp
+                tests:
+                  - name: "create [admin]: a/b"
+                    steps:
+                      - ldap.verify: { dn: "cn=a,ou=users", expect: { sn: A } }
+                  - name: "create a"
+                    steps:
+                      - ldap.verify: { dn: "cn=b,ou=users", expect: { sn: B } }
+                """);
+        var selection = load(root, "odd.yaml#" + ScenarioGlob.escape("create [admin]: a/b"));
+
+        assertThat(selection.cases()).extracting(TestCase::key).containsExactly("odd.yaml#create [admin]: a/b");
+        assertThat(selection.unmatched()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A file with # in its name is selected by its escaped name")
+    void testEscapedFileName(@TempDir Path root) throws IOException {
+        write(root, "a#b.yaml", "name: s\nsteps:\n  - ldap.verify: { dn: \"cn=s\", expect: { sn: S } }\n");
+        var selection = load(root, ScenarioGlob.escape("a#b.yaml"));
+
+        assertThat(selection.cases()).extracting(TestCase::key).containsExactly("a#b.yaml");
+    }
 }

@@ -17,8 +17,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Renders a run's results as one self-contained HTML page: inline CSS and JavaScript, nothing
@@ -133,12 +136,30 @@ public final class HtmlReportWriter {
                 .append(label("report.onlyFailed", locale)).append("</button>")
                 .append("</div>\n</header>\n<main>\n");
 
-        for (ScenarioResult scenario : results) {
-            appendScenario(html, scenario, locale);
-        }
+        // Results of one file sit together, in run order; a group file gets a header of its own.
+        Map<String, List<ScenarioResult>> byFile = new LinkedHashMap<>();
+        results.forEach(result -> byFile.computeIfAbsent(result.sourceName(), file -> new ArrayList<>()).add(result));
+        byFile.forEach((file, ofFile) -> {
+            if (ofFile.getFirst().group() == null) {
+                ofFile.forEach(scenario -> appendScenario(html, scenario, locale));
+            } else {
+                appendGroup(html, file, ofFile, locale);
+            }
+        });
 
         html.append("</main>\n<script>").append(JS).append("</script>\n</body>\n</html>\n");
         return html.toString();
+    }
+
+    private static void appendGroup(StringBuilder html, String file, List<ScenarioResult> cases, Locale locale) {
+        long passed = cases.stream().filter(ScenarioResult::success).count();
+        html.append("<section class=\"group\">\n<h2><span class=\"file\">").append(esc(file)).append("</span> ")
+                .append("<span class=\"group-name\">").append(esc(cases.getFirst().group())).append("</span> ")
+                .append("<span class=\"counts\">")
+                .append(esc(label("report.group.summary", locale, passed, cases.size() - passed, cases.size())))
+                .append("</span></h2>\n");
+        cases.forEach(scenario -> appendScenario(html, scenario, locale));
+        html.append("</section>\n");
     }
 
     private static void appendScenario(StringBuilder html, ScenarioResult scenario, Locale locale) {
@@ -147,8 +168,10 @@ public final class HtmlReportWriter {
                 .append(scenario.success() ? "" : " open").append(">\n<summary>")
                 .append(icon(scenario.success()))
                 .append(scenario.stoppedOnly() ? stoppedBadge(locale) : kind(scenario.failureKind(), locale))
-                .append(" <span class=\"file\">").append(esc(scenario.sourceName())).append("</span>");
-        if (scenario.name() != null && !scenario.name().equals(scenario.sourceName())) {
+                .append(scenario.testCase() != null ? "" : " <span class=\"file\">" + esc(scenario.sourceName()) + "</span>");
+        if (scenario.testCase() != null) {
+            html.append(" <span class=\"name\">").append(esc(scenario.testCase())).append("</span>");
+        } else if (scenario.name() != null && !scenario.name().equals(scenario.sourceName())) {
             html.append(" <span class=\"name\">").append(esc(scenario.name())).append("</span>");
         }
         if (scenario.description() != null) {
@@ -213,6 +236,8 @@ public final class HtmlReportWriter {
                 .append("<div class=\"row\">").append(icon(step.success()))
                 .append(interrupted ? stoppedBadge(locale) : kind(kind, locale))
                 .append(" <span class=\"num\">").append(step.index() + 1).append("</span>")
+                .append("setup".equals(step.section())
+                        ? " <span class=\"section\">" + label("report.step.setup", locale) + "</span>" : "")
                 .append(" <span class=\"type\">").append(esc(step.type())).append("</span>");
         if (step.description() != null) {
             html.append(" <span class=\"desc\">").append(esc(step.description())).append("</span>");
@@ -340,6 +365,8 @@ public final class HtmlReportWriter {
             details.scenario{border:1px solid var(--line);border-radius:8px;margin:8px 0;padding:0 12px}
             details.scenario.failed{border-color:var(--ko)}details.scenario>summary{padding:8px 0;cursor:pointer}
             details.scenario.failed>summary{color:var(--ko)}
+            section.group{margin:16px 0}section.group>h2{font-size:16px;margin:0 0 4px}.group-name{font-weight:400}\
+            .counts{color:var(--muted);font-size:13px;font-weight:400}.section{color:var(--muted);font-size:11px}
             .file{font-weight:600}.desc{font-style:italic}.time{float:right}
             .icon.ok{color:var(--ok)}.icon.ko{color:var(--ko)}
             .failure{background:var(--kobg);color:var(--ko);padding:6px 8px;border-radius:6px;white-space:pre-wrap}

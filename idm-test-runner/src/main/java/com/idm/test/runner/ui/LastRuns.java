@@ -239,7 +239,8 @@ public final class LastRuns {
             }
             String messageKey = step.path("messageKey").isString() ? step.path("messageKey").asString() : null;
             steps.add(new StepResult(step.path("index").asInt(), step.path("type").asString(null), null,
-                    step.path("success").asBoolean(), 0, null, null, null, null, null, messageKey, null, kind));
+                    step.path("success").asBoolean(), 0, null, null, null, null, null, messageKey, null, kind,
+                    null, null, step.path("section").asString(null)));
         }
         List<CleanupResult> cleanup = new ArrayList<>();
         for (JsonNode entry : scenario.path("cleanup")) {
@@ -253,7 +254,8 @@ public final class LastRuns {
                 ? scenario.path("failureDetailKey").asString() : null;
         return new ScenarioResult(scenario.path("name").asString(null), scenario.path("sourceName").asString(null),
                 scenario.path("success").asBoolean(), 0, steps, cleanup, detail, null, detailKey, null,
-                scenario.path("stopped").asBoolean(false), List.of());
+                scenario.path("stopped").asBoolean(false), List.of(),
+                scenario.path("group").asString(null), scenario.path("testCase").asString(null));
     }
 
     /**

@@ -661,4 +661,39 @@ class HtmlReportWriterTest {
                 .as("both scenarios' summaries say Finding").hasSize(3);
         assertThat(html).doesNotContainPattern("<summary>[^\\n]*kind stopped");
     }
+
+    private static ScenarioResult groupCase(String name, boolean success) {
+        return new ScenarioResult(name, "app.yaml", success, 5,
+                List.of(new StepResult(0, "ldap.create", Map.of(), true, 1, "from setup", null, null, null,
+                                null, null, null, null, null, null, "setup"),
+                        new StepResult(1, "ldap.verify", Map.of(), success, 1, "own step", null, null, null,
+                                null, null, null, null, null, null, "steps")),
+                List.of(), success ? null : "x", null, null, null, false, List.of(), "App", name);
+    }
+
+    @Test
+    @DisplayName("The cases of a group file sit under a header with the group name and its counts")
+    void testGroupHeaderAndCases() {
+        String html = render(passed(), groupCase("add", true), failed(), groupCase("modify", false));
+
+        assertThat(html).contains("<section class=\"group\">")
+                .contains("<span class=\"name\">add</span>")
+                .contains("<span class=\"name\">modify</span>")
+                .contains("App")
+                .contains("1 passed, 1 failed, 2 total");
+        assertThat(html.indexOf("<span class=\"name\">add</span>"))
+                .isLessThan(html.indexOf("<span class=\"name\">modify</span>"));
+        // both cases are inside the one group, which is before the second single file
+        assertThat(html.split("<section class=\"group\">", -1)).hasSize(2);
+        assertThat(html).contains("<span class=\"section\">setup</span>");
+        assertThat(html.split("<span class=\"section\">setup</span>", -1)).hasSize(3);
+    }
+
+    @Test
+    @DisplayName("A single-test file renders without a group section or setup markers")
+    void testSingleFileHasNoGroup() {
+        String html = render(passed(), failed());
+
+        assertThat(html).doesNotContain("<section class=\"group\">").doesNotContain("class=\"section\"");
+    }
 }

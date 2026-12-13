@@ -1,6 +1,10 @@
 package com.idm.test.engine.model;
 
 import com.idm.test.engine.ValidationException;
+import com.idm.test.engine.result.ScenarioResult;
+import com.idm.test.engine.result.StepResult;
+
+import java.util.List;
 
 /**
  * One test of a scenario file: the whole file for a single-test file, or one expanded test case of a
@@ -34,6 +38,25 @@ public record TestCase(
     /** For people: the file name, or {@code file › case}. */
     public String label() {
         return name == null ? sourceName : sourceName + " › " + name;
+    }
+
+    /**
+     * {@code result} as this test case's: for a case of a group, its group and case name, and each step
+     * in the section it came from ({@code setup} while the index is below {@link #setupSize}, else
+     * {@code steps}). A single-test file's result is returned unchanged.
+     */
+    public ScenarioResult label(ScenarioResult result) {
+        if (name == null) {
+            return result;
+        }
+        List<StepResult> steps = result.steps() == null ? null
+                : result.steps().stream().map(this::label).toList();
+        return result.withSteps(steps).withTestCase(group, name);
+    }
+
+    /** {@code step}, as a live event, in the section it came from; unchanged for a single-test file. */
+    public StepResult label(StepResult step) {
+        return name == null ? step : step.withSection(step.index() < setupSize ? "setup" : "steps");
     }
 
     public boolean valid() {

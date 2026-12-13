@@ -52,7 +52,8 @@ public final class ResultText {
         List<CleanupResult> skipped = result.skippedCleanup().stream().map(this::cleanup).toList();
         return new ScenarioResult(result.name(), result.sourceName(), result.success(), result.durationMillis(),
                 steps, cleanup, apply(result.failureDetail()), apply(result.description()),
-                result.failureDetailKey(), list(result.failureDetailArgs()), result.stopped(), skipped);
+                result.failureDetailKey(), list(result.failureDetailArgs()), result.stopped(), skipped,
+                result.group(), result.testCase());
     }
 
     /** {@code run} with its endpoint URLs masked. */
@@ -76,7 +77,7 @@ public final class ResultText {
         return new StepResult(step.index(), step.type(), map(step.resolvedParams()), step.success(),
                 step.durationMillis(), apply(step.message()), step.attempts(), step.waitedMillis(),
                 apply(step.description()), evidence(step.evidence()), step.messageKey(), list(step.messageArgs()),
-                step.failureKind(), history(step.waitHistory()), checks(step.checks()));
+                step.failureKind(), history(step.waitHistory()), checks(step.checks()), step.section());
     }
 
     /** Each check's name, expected and found text masked; whether it matched kept. */

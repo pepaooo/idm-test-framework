@@ -331,4 +331,17 @@ class PdfReportWriterTest {
         assertThat(text).contains("broken.yaml").contains("NOSTEPS-CAUSE").contains("plain.yaml")
                 .contains("ldap.create");
     }
+
+    @Test
+    @DisplayName("a case's title in the detailed report is file · group › case")
+    void caseTitle() throws IOException {
+        ScenarioResult one = new ScenarioResult("modify", "app.yaml", true, 5,
+                List.of(new StepResult(0, "ldap.verify", Map.of(), true, 1, "ok", null, null)), List.of(), null,
+                null, null, null, false, List.of(), "App", "modify");
+        RunFolder folder = new RunFolder(RUN_ID, RUN, STARTED.plusSeconds(102), List.of(one, passed()), true);
+
+        String text = text(PdfReportWriter.render(folder, PdfReportWriter.Kind.DETAILED, "idmtest test"));
+
+        assertThat(text).contains("app.yaml · App › modify").contains("provisioning-resources.yaml");
+    }
 }

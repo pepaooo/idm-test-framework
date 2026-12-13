@@ -380,4 +380,53 @@ class JsonResultWriterTest {
         JsonResultWriter.write(List.of(ordinary), target);
         assertThat(Files.readString(target)).doesNotContain("stopped").doesNotContain("skippedCleanup");
     }
+
+    @Test
+    @DisplayName("A single-test result is written exactly as before groups existed")
+    void testSingleResultJsonUnchanged(@TempDir Path dir) throws Exception {
+        ScenarioResult scenario = new ScenarioResult("n", "a.yaml", true, 5,
+                List.of(new StepResult(0, "ldap.create", Map.of("dn", "cn=u"), true, 3, "created", null, null)),
+                null);
+        Path target = dir.resolve("results.json");
+        JsonResultWriter.write(List.of(scenario), target);
+
+        assertThat(Files.readString(target).replace("\r\n", "\n")).isEqualTo("""
+                [ {
+                  "name" : "n",
+                  "sourceName" : "a.yaml",
+                  "success" : true,
+                  "durationMillis" : 5,
+                  "steps" : [ {
+                    "index" : 0,
+                    "type" : "ldap.create",
+                    "resolvedParams" : {
+                      "dn" : "cn=u"
+                    },
+                    "success" : true,
+                    "durationMillis" : 3,
+                    "message" : "created",
+                    "attempts" : null,
+                    "waitedMillis" : null,
+                    "description" : null
+                  } ],
+                  "cleanup" : [ ],
+                  "failureDetail" : null,
+                  "description" : null
+                } ]""");
+    }
+
+    @Test
+    @DisplayName("A test case's result is written with its group, case and step sections")
+    void testCaseResultJson(@TempDir Path dir) throws Exception {
+        ScenarioResult scenario = new ScenarioResult("n", "app.yaml", true, 5,
+                List.of(new StepResult(0, "ldap.create", Map.of(), true, 3, "created", null, null)), null)
+                .withSteps(List.of(new StepResult(0, "ldap.create", Map.of(), true, 3, "created", null, null)
+                        .withSection("setup")))
+                .withTestCase("App", "add");
+        Path target = dir.resolve("results.json");
+        JsonResultWriter.write(List.of(scenario), target);
+
+        assertThat(Files.readString(target)).contains("\"group\" : \"App\"")
+                .contains("\"testCase\" : \"add\"").contains("\"section\" : \"setup\"");
+    }
 }

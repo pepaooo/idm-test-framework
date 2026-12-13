@@ -197,7 +197,7 @@ class ValidationControllerTest {
                 + "      - ldap.verify: {dn: a, exists: true}\n      - just text\n";
         problem = problems(validate("scenarios/g.yaml", shape)).getFirst();
         assertThat(problem.get("line").asInt()).isEqualTo(8);
-        assertThat(problem.get("key").asString()).isEqualTo("validation.load.stepShape");
+        assertThat(problem.get("key").asString()).isEqualTo("validation.load.entryShape");
 
         String params = "name: g\ntests:\n  - name: one\n    steps:\n      - ldap.verify: {dn: a, exists: true}\n"
                 + "  - name: two\n    steps:\n      - ldap.verify: {dn: a, exists: true}\n      - ldap.verify: text\n";
@@ -215,6 +215,50 @@ class ValidationControllerTest {
         problem = problems(validate("scenarios/g.yaml", noSteps)).getFirst();
         assertThat(problem.get("line").asInt()).isEqualTo(4);
         assertThat(problem.get("key").asString()).isEqualTo("validation.noSteps");
+    }
+
+    @Test
+    @DisplayName("A misshapen entry lands on the reported case's part, not another section's entry at that index")
+    void testGroupLoaderEntryBySection() throws Exception {
+        String ok = "      - ldap.verify: {dn: a, exists: true}\n";
+        String twoBad = "name: g\nsetup:\n  - ldap.verify: {dn: a, exists: true}\n  - just text\ntests:\n"
+                + "  - name: one\n    steps:\n" + ok + ok
+                + "  - name: two\n    steps:\n" + ok + "      - just text\n";
+        JsonNode problem = problems(validate("scenarios/g.yaml", twoBad)).getFirst();
+        assertThat(problem.get("key").asString()).isEqualTo("validation.load.entryShape");
+        assertThat(problem.get("message").asString()).contains("test case \"two\", steps step 2");
+        assertThat(problem.get("line").asInt()).isEqualTo(13);
+
+        String groupSetup = "name: g\nsetup:\n  - ldap.verify: {dn: a, exists: true}\n  - just text\ntests:\n"
+                + "  - name: one\n    setup: []\n    steps:\n" + ok + "      - just text\n";
+        problem = problems(validate("scenarios/g.yaml", groupSetup)).getFirst();
+        assertThat(problem.get("message").asString()).contains("test case \"one\", steps step 2");
+        assertThat(problem.get("line").asInt()).isEqualTo(10);
+
+        String caseSetup = "name: g\nsetup:\n  - ldap.verify: {dn: a, exists: true}\ntests:\n"
+                + "  - name: one\n    setup:\n      - ldap.verify: text\n    steps:\n" + ok;
+        problem = problems(validate("scenarios/g.yaml", caseSetup)).getFirst();
+        assertThat(problem.get("key").asString()).isEqualTo("validation.load.paramsNotMap");
+        assertThat(problem.get("message").asString()).contains("test case \"one\", setup step 1");
+        assertThat(problem.get("line").asInt()).isEqualTo(7);
+
+        String groupOnly = "name: g\nsetup:\n  - ldap.verify: {dn: a, exists: true}\n  - just text\ntests:\n"
+                + "  - name: one\n    steps:\n" + ok + "      - ldap.verify: {dn: a, exists: true}\n";
+        problem = problems(validate("scenarios/g.yaml", groupOnly)).getFirst();
+        assertThat(problem.get("message").asString()).contains("group setup step 2");
+        assertThat(problem.get("line").asInt()).isEqualTo(4);
+
+        String cleanups = "name: g\ncleanup:\n  - just text\ntests:\n  - name: one\n    steps:\n" + ok
+                + "    cleanup:\n      - ldap.delete: {dn: a}\n";
+        problem = problems(validate("scenarios/g.yaml", cleanups)).getFirst();
+        assertThat(problem.get("message").asString()).contains("group cleanup entry 1");
+        assertThat(problem.get("line").asInt()).isEqualTo(3);
+
+        String caseCleanup = "name: g\ncleanup:\n  - ldap.delete: {dn: a}\ntests:\n  - name: one\n    steps:\n" + ok
+                + "    cleanup:\n      - ldap.delete: text\n";
+        problem = problems(validate("scenarios/g.yaml", caseCleanup)).getFirst();
+        assertThat(problem.get("message").asString()).contains("test case \"one\", cleanup step 1");
+        assertThat(problem.get("line").asInt()).isEqualTo(9);
     }
 
     @Test

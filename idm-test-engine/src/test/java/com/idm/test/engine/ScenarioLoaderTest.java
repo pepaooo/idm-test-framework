@@ -556,6 +556,95 @@ class ScenarioLoaderTest {
         assertThat(topLevel.args()).containsExactly("owner");
     }
 
+    private static final String CASE_OK = "  - name: a\n    steps:\n      - ldap.verify: { dn: \"cn=a\" }\n";
+
+    @Test
+    @DisplayName("A misshapen entry in a test case names the case and its part (ITF-79)")
+    void testGroupCaseShapeErrorsNameTheCase() {
+        ValidationException steps = groupError("name: g\ntests:\n" + CASE_OK
+                + "  - name: b\n    steps:\n      - ldap.verify: { dn: x }\n      - just text\n");
+        assertThat(steps).hasMessage("g.yaml, test case \"b\", steps step 2: must be a map with exactly one "
+                + "step type, for example '- ldap.create:'");
+        assertThat(spanish(steps)).isEqualTo("g.yaml, caso de prueba \"b\", pasos, paso 2: debe ser un mapa con "
+                + "exactamente un tipo de paso, por ejemplo '- ldap.create:'");
+        assertThat(steps.where()).get().satisfies(where -> {
+            assertThat(where.section()).isEqualTo(ValidationException.Section.STEP);
+            assertThat(where.index()).isEqualTo(1);
+        });
+
+        ValidationException setup = groupError("name: g\ntests:\n"
+                + "  - name: b\n    setup:\n      - just text\n    steps:\n      - ldap.verify: { dn: x }\n");
+        assertThat(setup).hasMessageStartingWith("g.yaml, test case \"b\", setup step 1: must be a map");
+
+        ValidationException cleanup = groupError("name: g\ntests:\n"
+                + "  - name: b\n    steps:\n      - ldap.verify: { dn: x }\n    cleanup:\n      - ldap.delete: 5\n");
+        assertThat(cleanup).hasMessage("g.yaml, test case \"b\", cleanup step 1 (ldap.delete): "
+                + "parameters must be a map, not a Integer");
+        assertThat(cleanup.where()).get().extracting(ValidationException.Where::section)
+                .isEqualTo(ValidationException.Section.CLEANUP);
+
+        ValidationException params = groupError("name: g\ntests:\n"
+                + "  - name: b\n    steps:\n      - ldap.verify: 5\n");
+        assertThat(params).hasMessage("g.yaml, test case \"b\", steps step 1 (ldap.verify): "
+                + "parameters must be a map, not a Integer");
+    }
+
+    @Test
+    @DisplayName("A misshapen entry in the group setup or cleanup names the group part (ITF-79)")
+    void testGroupShapeErrorsNameTheGroupPart() {
+        ValidationException setup = groupError("name: g\nsetup:\n  - ldap.create: { dn: x }\n  - [a, b]\ntests:\n"
+                + CASE_OK);
+        assertThat(setup).hasMessage("g.yaml, group setup step 2: must be a map with exactly one step type, "
+                + "for example '- ldap.create:'");
+        assertThat(spanish(setup)).isEqualTo("g.yaml, preparación del grupo, paso 2: debe ser un mapa con "
+                + "exactamente un tipo de paso, por ejemplo '- ldap.create:'");
+
+        ValidationException setupParams = groupError("name: g\nsetup:\n  - ldap.create: 5\ntests:\n" + CASE_OK);
+        assertThat(setupParams).hasMessage("g.yaml, group setup step 1 (ldap.create): "
+                + "parameters must be a map, not a Integer");
+
+        ValidationException cleanup = groupError("name: g\ncleanup:\n  - just text\ntests:\n" + CASE_OK);
+        assertThat(cleanup).hasMessage("g.yaml, group cleanup entry 1: must be a map with exactly one step type, "
+                + "for example '- ldap.create:'");
+        assertThat(spanish(cleanup)).isEqualTo("g.yaml, entrada de limpieza del grupo 1: debe ser un mapa con "
+                + "exactamente un tipo de paso, por ejemplo '- ldap.create:'");
+
+        ValidationException cleanupParams = groupError("name: g\ncleanup:\n  - ldap.delete: 5\ntests:\n" + CASE_OK);
+        assertThat(cleanupParams).hasMessage("g.yaml, group cleanup entry 1 (ldap.delete): "
+                + "parameters must be a map, not a Integer");
+    }
+
+    @Test
+    @DisplayName("A single-test file keeps its shape messages (ITF-79)")
+    void testSingleFileShapeMessagesUnchanged() {
+        assertThatThrownBy(() -> ScenarioLoader.load(text("name: X\nsteps:\n  - just text\n"), "s.yaml"))
+                .hasMessage("s.yaml: step 1 must be a map with exactly one step type, for example '- ldap.create:'");
+        assertThatThrownBy(() -> ScenarioLoader.load(text("name: X\ncleanup:\n  - just text\n"), "s.yaml"))
+                .hasMessage("s.yaml: cleanup entry 1 must be a map with exactly one step type, "
+                        + "for example '- ldap.create:'");
+    }
+
+    @Test
+    @DisplayName("A test case's setup: with no value means no setup, like [] (ITF-79)")
+    void testCaseNullSetupMeansNoSetup() {
+        ScenarioGroup group = (ScenarioGroup) ScenarioLoader.loadDocument(stream("""
+                name: g
+                setup:
+                  - ldap.create: { dn: "cn=a" }
+                tests:
+                  - name: empty
+                    setup:
+                    steps:
+                      - ldap.verify: { dn: "cn=a" }
+                  - name: inherits
+                    steps:
+                      - ldap.verify: { dn: "cn=a" }
+                """), "g.yaml");
+
+        assertThat(group.tests().get(0).setup()).isNotNull().isEmpty();
+        assertThat(group.tests().get(1).setup()).isNull();
+    }
+
     @Test
     @DisplayName("load refuses a group file")
     void testLoadRefusesGroup() {

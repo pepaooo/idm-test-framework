@@ -73,10 +73,11 @@ public final class ScenarioProblems {
             case "validation.frame.cleanup" -> paramsNotMap
                     ? loaderStep(locations, true, number(args.get(1)) - 1)
                     : stepPosition(locations, "cleanup", number(args.get(1)) - 1, problem);
-            case "validation.frame.groupStep" -> stepPosition(locations, "setup", number(args.get(2)) - 1, problem);
-            case "validation.frame.groupCleanup" ->
+            case "validation.frame.groupStep", "validation.frame.groupEntry" ->
+                    stepPosition(locations, "setup", number(args.get(2)) - 1, problem);
+            case "validation.frame.groupCleanup", "validation.frame.groupCleanupEntry" ->
                     stepPosition(locations, "cleanup", number(args.get(1)) - 1, problem);
-            case "validation.frame.caseStep" -> caseStepPosition(locations, args, problem);
+            case "validation.frame.caseStep", "validation.frame.caseEntry" -> caseStepPosition(locations, args, problem);
             case "validation.frame.case" -> casePosition(locations, locations.caseIndex(text(framed, 1), 1), problem);
             default -> filePosition(locations, problem);
         };
@@ -87,7 +88,10 @@ public final class ScenarioProblems {
         return new Problem(Problem.Severity.ERROR, position.line(), position.column(), key, message);
     }
 
-    /** A step of a test case: {@code {0}, test case "{1}", {2} step {3} ({4}): {5}}. */
+    /**
+     * A step of a test case: {@code {0}, test case "{1}", {2} step {3} ({4}): {5}}, or the same without
+     * the step type for an entry the loader refused for its shape.
+     */
     private static Position caseStepPosition(Locations locations, List<Object> args, Message problem) {
         int test = locations.caseIndex(String.valueOf(args.get(1)), 1);
         String part = args.get(2) instanceof Message word ? switch (word.key()) {
@@ -137,30 +141,13 @@ public final class ScenarioProblems {
     }
 
     /**
-     * A step the loader refused (not a one-key map, or parameters that are not a map). The loader names
-     * only its number, so the section is the first, in the loader's reading order, whose entry at
-     * {@code index} has that shape: a group's test cases' sections in order, then the group's own.
+     * A step of a single-test file the loader refused (not a one-key map, or parameters that are not a
+     * map). In a group file the loader frames these by their test case and part, so they are located
+     * like any other step of that part.
      */
     private static Position loaderStep(Locations locations, boolean cleanup, int index) {
-        List<String> sections = new ArrayList<>();
-        if (locations.find(TESTS).isPresent()) {
-            for (int test = 0; test < locations.caseNames().size(); test++) {
-                String testPath = TESTS + "[" + test + "]";
-                if (cleanup) {
-                    sections.add(testPath + ".cleanup");
-                } else {
-                    sections.add(testPath + ".setup");
-                    sections.add(testPath + ".steps");
-                }
-            }
-            sections.add(cleanup ? "cleanup" : "setup");
-        } else {
-            sections.add(cleanup ? "cleanup" : "steps");
-        }
-        String step = "[" + index + "]";
-        return sections.stream().filter(section -> locations.bad().contains(section + step)).findFirst()
-                .or(() -> sections.stream().filter(section -> locations.find(section + step).isPresent()).findFirst())
-                .flatMap(section -> locations.find(section + step))
+        String section = cleanup ? "cleanup" : "steps";
+        return locations.find(section + "[" + index + "]").or(() -> locations.find(section))
                 .orElse(Position.START);
     }
 

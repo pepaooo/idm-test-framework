@@ -271,8 +271,11 @@ tests:
   its result does not depend on whether another case ran. The setup runs again for every case.
 - **Fixtures.** The group's fixtures first, then the case's. A case fixture replaces the group fixture
   of the same name as a whole; `values` are not merged.
-- **Setup.** A case with its own `setup:` replaces the group setup; `setup: []` means no setup. Setup
-  entries are ordinary steps (same step types, `as:`, `wait:`), and the first failure stops the case.
+- **Setup.** A case with its own `setup:` replaces the group setup; `setup: []`, or `setup:` with no
+  value, means no setup. Setup entries are ordinary steps (same step types, `as:`, `wait:`), and the
+  first failure stops the case. The group setup is checked against the group's own fixtures, so a
+  fixture it uses must be declared at group level; a case fixture of the same name then replaces it for
+  that case.
 - **Cleanup.** The case's cleanup entries run first, then the group's. The group cleanup stays even
   when the case overrides the setup. If the case never bound a name the group cleanup uses (above,
   `createdDn`, because the setup was replaced), that entry is SKIPPED as described in

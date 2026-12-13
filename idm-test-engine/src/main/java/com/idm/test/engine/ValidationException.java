@@ -90,17 +90,27 @@ public class ValidationException extends RuntimeException {
      */
     public static ValidationException inTestCase(String sourceName, String testCase, String part, Where where) {
         int number = where.index() + 1;
+        // An entry the loader refused for its shape has no step type: framed without one.
+        boolean typed = where.stepType() != null;
         Message framed = switch (part) {
             case "group-setup" -> where.section() == Section.FILE
                     ? Message.of("validation.frame.file", sourceName, where.problem())
-                    : Message.of("validation.frame.groupStep", sourceName, Message.of("validation.part.setup"),
-                            number, where.stepType(), where.problem());
-            case "group-cleanup" -> Message.of("validation.frame.groupCleanup", sourceName, number,
-                    where.stepType(), where.problem());
+                    : typed
+                    ? Message.of("validation.frame.groupStep", sourceName, Message.of("validation.part.setup"),
+                            number, where.stepType(), where.problem())
+                    : Message.of("validation.frame.groupEntry", sourceName, Message.of("validation.part.setup"),
+                            number, where.problem());
+            case "group-cleanup" -> typed
+                    ? Message.of("validation.frame.groupCleanup", sourceName, number, where.stepType(),
+                            where.problem())
+                    : Message.of("validation.frame.groupCleanupEntry", sourceName, number, where.problem());
             case "setup", "steps", "cleanup" -> where.section() == Section.FILE
                     ? Message.of("validation.frame.case", sourceName, testCase, where.problem())
-                    : Message.of("validation.frame.caseStep", sourceName, testCase, partInWords(part), number,
-                            where.stepType(), where.problem());
+                    : typed
+                    ? Message.of("validation.frame.caseStep", sourceName, testCase, partInWords(part), number,
+                            where.stepType(), where.problem())
+                    : Message.of("validation.frame.caseEntry", sourceName, testCase, partInWords(part), number,
+                            where.problem());
             case "fixtures" -> Message.of("validation.frame.case", sourceName, testCase, where.problem());
             default -> throw new IllegalArgumentException("unknown part of a test case: " + part);
         };

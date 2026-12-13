@@ -100,8 +100,8 @@ public final class ScenarioLoader {
                 name,
                 asString(root.get("description")),
                 readFixtures(root.get("fixtures"), sourceName),
-                readSteps(root.get("steps"), sourceName, "steps"),
-                readSteps(root.get("cleanup"), sourceName, "cleanup")));
+                readSteps(root.get("steps"), sourceName, "steps", null, null),
+                readSteps(root.get("cleanup"), sourceName, "cleanup", null, null)));
     }
 
     private static ScenarioGroup readGroup(Map<String, Object> root, String name, String sourceName) {
@@ -129,8 +129,8 @@ public final class ScenarioLoader {
                 name,
                 asString(root.get("description")),
                 readFixtures(root.get("fixtures"), sourceName),
-                readSteps(root.get("setup"), sourceName, "setup"),
-                readSteps(root.get("cleanup"), sourceName, "cleanup"),
+                readSteps(root.get("setup"), sourceName, "setup", null, "group-setup"),
+                readSteps(root.get("cleanup"), sourceName, "cleanup", null, "group-cleanup"),
                 cases);
     }
 
@@ -158,9 +158,11 @@ public final class ScenarioLoader {
                 name,
                 asString(test.get("description")),
                 readFixtures(test.get("fixtures"), sourceName),
-                test.get("setup") == null ? null : readSteps(test.get("setup"), sourceName, path + "setup"),
-                readSteps(test.get("steps"), sourceName, path + "steps"),
-                readSteps(test.get("cleanup"), sourceName, path + "cleanup"));
+                // setup: present with no value means no setup, like []; absent means the group's
+                test.containsKey("setup") ? readSteps(test.get("setup"), sourceName, path + "setup", name, "setup")
+                        : null,
+                readSteps(test.get("steps"), sourceName, path + "steps", name, "steps"),
+                readSteps(test.get("cleanup"), sourceName, path + "cleanup", name, "cleanup"));
     }
 
     @SuppressWarnings("unchecked")
@@ -201,8 +203,14 @@ public final class ScenarioLoader {
         return result;
     }
 
+    /**
+     * Reads one section. {@code part} is null for a single-test file, else the part of the group it is
+     * ({@code group-setup}, {@code group-cleanup}, or a test case's {@code setup}, {@code steps},
+     * {@code cleanup}, with {@code testCase} its name), so a misshapen entry is framed by that part.
+     */
     @SuppressWarnings("unchecked")
-    private static List<StepSpec> readSteps(Object raw, String sourceName, String section) {
+    private static List<StepSpec> readSteps(Object raw, String sourceName, String section, String testCase,
+                                            String part) {
         if (raw == null) {
             return List.of();
         }
@@ -213,8 +221,14 @@ public final class ScenarioLoader {
         List<StepSpec> result = new ArrayList<>();
         for (int i = 0; i < steps.size(); i++) {
             Object element = steps.get(i);
+            boolean cleanup = section.endsWith("cleanup");
             if (!(element instanceof Map<?, ?> step) || step.size() != 1) {
-                throw new ValidationException(sourceName, Message.of(!section.endsWith("cleanup")
+                if (part != null) {
+                    throw ValidationException.inTestCase(sourceName, testCase, part, new ValidationException.Where(
+                            cleanup ? ValidationException.Section.CLEANUP : ValidationException.Section.STEP,
+                            i, null, Message.of("validation.load.entryShape")));
+                }
+                throw new ValidationException(sourceName, Message.of(!cleanup
                         ? "validation.load.stepShape" : "validation.load.cleanupShape", i + 1));
             }
 
@@ -228,7 +242,12 @@ public final class ScenarioLoader {
                 paramsMap = (Map<String, Object>) params;
             } else {
                 Message message = Message.of("validation.load.paramsNotMap", params.getClass().getSimpleName());
-                throw !section.endsWith("cleanup")
+                if (part != null) {
+                    throw ValidationException.inTestCase(sourceName, testCase, part, new ValidationException.Where(
+                            cleanup ? ValidationException.Section.CLEANUP : ValidationException.Section.STEP,
+                            i, stepType, message));
+                }
+                throw !cleanup
                         ? new ValidationException(sourceName, i, stepType, message)
                         : ValidationException.forCleanup(sourceName, i, stepType, message);
             }

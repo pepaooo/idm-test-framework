@@ -24,8 +24,8 @@ as its own result.
    test cases. A file has one or the other, never both. Existing files are unchanged.
 2. **Groups expand when the file is read (approach A).** The loader turns each test case into an
    ordinary `Scenario`: effective fixtures (the case's replace the group's by name), effective setup
-   (the case's own `setup:` replaces the group's; `[]` means none) plus the case's steps, and the
-   case's cleanup followed by the group's. The engine, the 19 step types, retry, cleanup and stop
+   (the case's own `setup:` replaces the group's; `[]`, or `setup:` with no value, means none) plus
+   the case's steps, and the case's cleanup followed by the group's. The engine, the 19 step types, retry, cleanup and stop
    rules, evidence and masking are untouched.
 3. **Test cases are independent.** Fresh fixtures and a fresh setup for every case; nothing is passed
    from one case to the next; a case's result never depends on another case.

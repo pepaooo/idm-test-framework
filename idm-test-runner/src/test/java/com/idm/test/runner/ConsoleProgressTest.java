@@ -109,7 +109,7 @@ class ConsoleProgressTest {
         assertThat(bytes.toString(StandardCharsets.UTF_8).lines().toList()).containsExactly(
                 "0 tests: 0 valid, 0 invalid",
                 "1 test: 1 valid, 0 invalid",
-                "1 prueba: 1 válidos, 0 no válidos",
-                "3 pruebas: 2 válidos, 1 no válidos");
+                "1 prueba: 1 válidas, 0 no válidas",
+                "3 pruebas: 2 válidas, 1 no válidas");
     }
 }

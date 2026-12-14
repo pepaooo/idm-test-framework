@@ -312,8 +312,8 @@ of a comment.
 
 **Compatibility:** a `#` in `--scenario` now separates the file from the test case; before test groups
 it was an ordinary character of the file glob. A scenario file's path may not contain `#`: such a file
-is reported as invalid. Rename it. Until you do, a run lists it split at its last `#`, as if it were a
-test case: `a#b.yaml` appears as `a › b.yaml`.
+is reported as invalid. Rename it. Until you do, the workbench's run panel lists it split at its last
+`#`, as if it were a test case: `a#b.yaml` appears as `a › b.yaml`.
 
 Exit codes:
 

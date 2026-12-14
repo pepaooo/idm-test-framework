@@ -189,7 +189,7 @@ describe('Run panel', () => {
     expect(rows()[4]).toHaveTextContent('not run');
 
     act(() => setLanguage('es', false));
-    expect(within(panel()).getByText('5 pruebas: 2 correctos, 1 hallazgo, 1 detenido, 1 no ejecutado', VISIBLE)).toBeInTheDocument();
+    expect(within(panel()).getByText('5 pruebas: 2 correctas, 1 hallazgo, 1 detenida, 1 no ejecutada', VISIBLE)).toBeInTheDocument();
   });
 
   it('stopped keeps the tree badge: a scenario that last passed still shows ✓ after a stop', async () => {
@@ -323,7 +323,7 @@ describe('Run panel', () => {
     });
     expect(within(panel()).getByText('2 tests: 1 passed, 1 not run · stopped', VISIBLE)).toBeInTheDocument();
     act(() => setLanguage('es', false));
-    expect(within(panel()).getByText('2 pruebas: 1 correcto, 1 no ejecutado · detenida', VISIBLE)).toBeInTheDocument();
+    expect(within(panel()).getByText('2 pruebas: 1 correcta, 1 no ejecutada · detenida', VISIBLE)).toBeInTheDocument();
   });
 
   it('counts "not run" from the rows, even when the server counts do not add up', async () => {

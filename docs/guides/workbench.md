@@ -439,10 +439,10 @@ profiles. Not offered in a read-only tab.
   folder. A folder without scenarios shows it disabled with (0), and the selection is not kept after a
   reload. Selecting a folder never changes what **▶ Run** runs: the scenario in the active tab.
 - In the run panel and in the results a group's case reads `file › case`. A file whose name still
-  holds `#` (it no longer loads; rename it) is split the same way: `a#b.yaml` reads `a › b.yaml`. Steps that came from the
-  group's (or the case's own) setup carry a "setup" tag, so you see where the case's own steps start.
-  Each case is its own result and counts on its own in the end line: a group of five cases is five
-  results. Copy finding labels the case the same way.
+  holds `#` (it no longer loads; rename it) is split the same way: `a#b.yaml` reads `a › b.yaml`.
+  Steps that came from the group's (or the case's own) setup carry a "setup" tag, so you see where
+  the case's own steps start. Each case is its own result and counts on its own in the end line: a
+  group of five cases is five results. Copy finding labels the case the same way.
 - During a run the panel shows "Running all · 3 of 5", each scenario's state (passed, finding, setup
   problem, running "step 2 of 4…", waiting), and **■ Stop**. The tree marks every scenario of the
   run: ◌ running, ○ waiting, then its result badge as it finishes. One run at a time: a second start

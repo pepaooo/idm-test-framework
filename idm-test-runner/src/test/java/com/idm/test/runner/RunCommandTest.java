@@ -282,7 +282,7 @@ class RunCommandTest {
 
         assertThat(exit).as(out() + err()).isEqualTo(ExitCodes.FAILED);
         assertThat(out()).contains("✖ wrong-sn.yaml  ",
-                "1 prueba: 0 superados, 1 fallidos · informe: reports/" + RUN_ID + "/report.html");
+                "1 prueba: 0 superadas, 1 fallidas · informe: reports/" + RUN_ID + "/report.html");
         String failureLine = out().lines().filter(l -> l.startsWith("✖ ")).findFirst().orElseThrow();
         assertThat(failureLine).doesNotContain("expected").doesNotContain("Step ").endsWith(" · hallazgo");
         assertThat(Files.readString(runFolder(ws).resolve("report.html"))).contains("lang=\"es\"");
@@ -416,7 +416,7 @@ class RunCommandTest {
         int exit = run(ws, "--profile", "lab", "--locale", "es");
 
         assertThat(exit).as(out() + err()).isEqualTo(ExitCodes.OK);
-        assertThat(out()).contains("1 prueba: 1 superados, 0 fallidos · informe: reports/" + RUN_ID + "/report.html");
+        assertThat(out()).contains("1 prueba: 1 superadas, 0 fallidas · informe: reports/" + RUN_ID + "/report.html");
         assertThat(Files.readString(runFolder(ws).resolve("report.html"))).contains("lang=\"es\"");
     }
 

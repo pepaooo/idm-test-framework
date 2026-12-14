@@ -74,7 +74,7 @@ class ValidateCommandTest {
     @DisplayName("Should print the summary and validator message in Spanish with --locale es")
     void testSpanish() {
         assertThat(validate("--locale", "es")).isEqualTo(ExitCodes.FAILED);
-        assertThat(out()).contains("2 pruebas: 1 válidos, 1 no válidos", "✖ bad.yaml — ");
+        assertThat(out()).contains("2 pruebas: 1 válidas, 1 no válidas", "✖ bad.yaml — ");
         assertThat(out()).doesNotContain("unknown step type");
     }
 

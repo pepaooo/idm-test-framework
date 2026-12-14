@@ -111,9 +111,9 @@ export function headline(run: RunState): string {
 }
 
 /**
- * "5 scenarios: 2 passed, 1 finding, 1 stopped, 1 not run": setup problems and stopped scenarios
- * counted on their own, and the rows a stop or refusal kept from starting as "not run"; a run stopped
- * between scenarios ends with "· stopped".
+ * "5 tests: 2 passed, 1 finding, 1 stopped, 1 not run": setup problems and stopped tests counted on
+ * their own, and the rows a stop or refusal kept from starting as "not run"; a run stopped between
+ * tests ends with "· stopped".
  */
 export function endLine(run: RunState): string | null {
   const outcome = run.outcome;

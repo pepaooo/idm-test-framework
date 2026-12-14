@@ -13,6 +13,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -157,7 +159,7 @@ class LastRunsTest {
     }
 
     @Test
-    @DisplayName("Should key a test case's outcome by its test key; the file gets the worst of its cases")
+    @DisplayName("Should key a test case's outcome by its test key; the file gets no entry of its own")
     void testKeysByCase() throws Exception {
         writeResults("20261021-090000-lab", Instant.parse("2026-10-21T07:00:00Z"), "["
                 + inCase(finding("a/app.yaml"), "create") + "," + inCase(passed("a/app.yaml"), "modify") + ","
@@ -166,7 +168,7 @@ class LastRunsTest {
         assertThat(LastRuns.lastOutcomes(ws, Set.of("a/app.yaml#create", "b/app.yaml#create", "a/app.yaml",
                 "a/app.yaml#modify"))).containsOnly(
                 Map.entry("a/app.yaml#create", Outcome.FINDING), Map.entry("b/app.yaml#create", Outcome.PASSED),
-                Map.entry("a/app.yaml#modify", Outcome.PASSED), Map.entry("a/app.yaml", Outcome.FINDING));
+                Map.entry("a/app.yaml#modify", Outcome.PASSED));
         assertThat(LastRuns.history(ws, "b/app.yaml#create", 10)).extracting(HistoryEntry::result)
                 .containsExactly("passed");
         assertThat(LastRuns.history(ws, "a/app.yaml", 10)).extracting(HistoryEntry::result)
@@ -174,18 +176,17 @@ class LastRunsTest {
     }
 
     @Test
-    @DisplayName("Should give a group file the worst of its cases' own latest results, over a newer run of one case")
-    void testFileResultIsWorstCase() throws Exception {
+    @DisplayName("Should give a group file no entry of its own when its cases ran")
+    void testNoFileEntryWhenCasesRan() throws Exception {
         writeResults("20261020-090000-lab", Instant.parse("2026-10-20T07:00:00Z"), "["
                 + inCase(passed("a/app.yaml"), "create") + "," + inCase(finding("a/app.yaml"), "modify") + "]");
         writeResults("20261021-090000-lab", Instant.parse("2026-10-21T07:00:00Z"), "["
                 + inCase(passed("a/app.yaml"), "create") + "]");
 
         assertThat(LastRuns.lastOutcomes(ws, Set.of("a/app.yaml", "a/app.yaml#create", "a/app.yaml#modify")))
-                .containsOnly(Map.entry("a/app.yaml", Outcome.FINDING), Map.entry("a/app.yaml#create", Outcome.PASSED),
+                .containsOnly(Map.entry("a/app.yaml#create", Outcome.PASSED),
                         Map.entry("a/app.yaml#modify", Outcome.FINDING));
-        assertThat(LastRuns.lastOutcomes(ws, Set.of("a/app.yaml")))
-                .containsOnly(Map.entry("a/app.yaml", Outcome.FINDING));
+        assertThat(LastRuns.lastOutcomes(ws, Set.of("a/app.yaml"))).isEmpty();
     }
 
     @Test
@@ -202,12 +203,12 @@ class LastRunsTest {
         writeResults("20261022-090000-lab", Instant.parse("2026-10-22T07:00:00Z"), "["
                 + inCase(finding("a/app.yaml"), "create") + "]");
         assertThat(LastRuns.lastOutcomes(ws, Set.of("a/app.yaml", "a/app.yaml#create", "a/app.yaml#modify")))
-                .containsOnly(Map.entry("a/app.yaml", Outcome.FINDING), Map.entry("a/app.yaml#create", Outcome.FINDING),
+                .containsOnly(Map.entry("a/app.yaml#create", Outcome.FINDING),
                         Map.entry("a/app.yaml#modify", Outcome.PASSED));
     }
 
     @Test
-    @DisplayName("Should take a stopped case's result from its last finished run when ranking its file")
+    @DisplayName("Should take a stopped case's result from its last finished run")
     void testFileResultSkipsStoppedCase() throws Exception {
         writeResults("20261020-090000-lab", Instant.parse("2026-10-20T07:00:00Z"), "["
                 + inCase(finding("a/app.yaml"), "create") + "," + inCase(passed("a/app.yaml"), "modify") + "]");
@@ -215,7 +216,7 @@ class LastRunsTest {
                 + inCase(passed("a/app.yaml"), "modify") + "," + inCase(stopped("a/app.yaml"), "create") + "]");
 
         assertThat(LastRuns.lastOutcomes(ws, Set.of("a/app.yaml", "a/app.yaml#create"))).containsOnly(
-                Map.entry("a/app.yaml", Outcome.FINDING), Map.entry("a/app.yaml#create", Outcome.FINDING));
+                Map.entry("a/app.yaml#create", Outcome.FINDING));
     }
 
     @Test
@@ -227,6 +228,60 @@ class LastRunsTest {
         assertThat(LastRuns.lastOutcomes(ws, Set.of("a/app.yaml", "b.yaml", "a/app.yaml#create"))).containsOnly(
                 Map.entry("a/app.yaml", Outcome.PASSED), Map.entry("b.yaml", Outcome.FINDING));
         assertThat(LastRuns.history(ws, "b.yaml", 10)).extracting(HistoryEntry::result).containsExactly("finding");
+    }
+
+    @Test
+    @DisplayName("Should not give a group file the result of a case that is no longer wanted")
+    void testRenamedCaseDoesNotMarkFile() throws Exception {
+        writeResults("20261020-090000-lab", Instant.parse("2026-10-20T07:00:00Z"), "["
+                + inCase(finding("a/app.yaml"), "old") + "]");
+        assertThat(LastRuns.lastOutcomes(ws, Set.of("a/app.yaml", "a/app.yaml#create"))).isEmpty();
+        assertThat(LastRuns.lastOutcomes(ws, Set.of("a/app.yaml"))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Should not bring back an older whole-file failure over a newer run of a case since renamed")
+    void testNewerRenamedCaseHidesOlderWholeFile() throws Exception {
+        writeResults("20261020-090000-lab", Instant.parse("2026-10-20T07:00:00Z"), "[" + setup("a/app.yaml") + "]");
+        writeResults("20261021-090000-lab", Instant.parse("2026-10-21T07:00:00Z"), "["
+                + inCase(passed("a/app.yaml"), "old") + "]");
+        assertThat(LastRuns.lastOutcomes(ws, Set.of("a/app.yaml", "a/app.yaml#create"))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Should stop reading results files once every wanted test is settled")
+    void testStopsReadingOnceSettled() throws Exception {
+        writeResults("20261019-090000-lab", Instant.parse("2026-10-19T07:00:00Z"), "[" + finding("b.yaml") + "]");
+        writeResults("20261020-090000-lab", Instant.parse("2026-10-20T07:00:00Z"), "[" + setup("a/app.yaml") + "]");
+        writeResults("20261021-090000-lab", Instant.parse("2026-10-21T07:00:00Z"), "["
+                + inCase(passed("a/app.yaml"), "create") + "," + passed("b.yaml") + "]");
+        List<Path> read = new ArrayList<>();
+        assertThat(LastRuns.lastOutcomes(ws, Set.of("a/app.yaml", "a/app.yaml#create", "b.yaml"), read::add))
+                .containsOnly(Map.entry("a/app.yaml#create", Outcome.PASSED), Map.entry("b.yaml", Outcome.PASSED));
+        assertThat(read).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("Should stop reading once a newer whole-file result settles a group file and its cases")
+    void testStopsAfterWholeFileResult() throws Exception {
+        writeResults("20261020-090000-lab", Instant.parse("2026-10-20T07:00:00Z"), "["
+                + inCase(passed("a/app.yaml"), "create") + "]");
+        writeResults("20261021-090000-lab", Instant.parse("2026-10-21T07:00:00Z"), "[" + setup("a/app.yaml") + "]");
+        List<Path> read = new ArrayList<>();
+        assertThat(LastRuns.lastOutcomes(ws, Set.of("a/app.yaml", "a/app.yaml#create"), read::add))
+                .containsOnly(Map.entry("a/app.yaml", Outcome.SETUP));
+        assertThat(read).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("Should not let a stopped record settle a test")
+    void testStoppedDoesNotSettle() throws Exception {
+        writeResults("20261020-090000-lab", Instant.parse("2026-10-20T07:00:00Z"), "["
+                + inCase(finding("a/app.yaml"), "create") + "]");
+        writeResults("20261021-090000-lab", Instant.parse("2026-10-21T07:00:00Z"), "["
+                + inCase(stopped("a/app.yaml"), "create") + "]");
+        assertThat(LastRuns.lastOutcomes(ws, Set.of("a/app.yaml", "a/app.yaml#create")))
+                .containsOnly(Map.entry("a/app.yaml#create", Outcome.FINDING));
     }
 
     // --- helpers --------------------------------------------------------------------------------

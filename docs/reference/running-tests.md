@@ -61,7 +61,7 @@ A group file (several named test cases in one file, see the
 [authoring guide](../guides/scenario-authoring.md#test-groups-several-test-cases-in-one-file)) runs
 each test case as its own JUnit test, named after the case, inside a container named after the
 file. Without a `#`, the pattern selects every case of the matching files. The part after the
-first `#` is a glob on the case name; write `\#` for a `#` that is part of a file name.
+first `#` is a glob on the case name. A scenario file's path may not contain `#`.
 
 ### Skipping the upstream build
 

@@ -66,13 +66,18 @@ public final class ScenarioLoader {
     }
 
     /**
-     * Loads a single-test file or a group file (one with top-level {@code tests:}).
+     * Loads a single-test file or a group file (one with top-level {@code tests:}). A source name that
+     * holds {@code #} is refused with {@code validation.load.hashInName}: {@code #} selects a test case.
      *
      * @param yaml       the scenario file's contents; closed by this method
      * @param sourceName the file name, used in error messages
      */
     @SuppressWarnings("unchecked")
     public static ScenarioDocument loadDocument(InputStream yaml, String sourceName) {
+        if (sourceName != null && sourceName.indexOf('#') >= 0) {
+            // '#' separates a file from a test case in selections and test keys
+            throw new ValidationException(sourceName, Message.of("validation.load.hashInName"));
+        }
         if (yaml == null) {
             throw new ValidationException(sourceName, Message.of("validation.load.notFound"));
         }

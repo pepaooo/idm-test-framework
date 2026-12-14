@@ -246,6 +246,8 @@ class WorkspaceFilesTest {
         assertThat(files.add(List.of(upload("../../evil.yaml", "e: 1\n")))).containsExactly("scenarios/evil.yaml");
         assertThat(files.add(List.of(upload("C:\\Users\\me\\win.YAML", "w: 1\n")))).containsExactly("scenarios/win.yaml");
         assertThat(files.add(List.of(upload("..hidden.yaml", "h: 1\n")))).containsExactly("scenarios/hidden.yaml");
+        assertThat(files.add(List.of(upload("report#1.yaml", "r: 1\n")))).as("# selects a test case")
+                .containsExactly("scenarios/report_1.yaml");
         assertThat(temp.resolve("evil.yaml")).doesNotExist();
         assertProblem(() -> files.add(List.of(upload("notes.txt", "x"))), Problem.NOT_YAML);
         assertProblem(() -> files.add(List.of(upload("secrets.env", "x"))), Problem.NOT_YAML);
@@ -344,7 +346,7 @@ class WorkspaceFilesTest {
                 "scenarios/Com9.yaml", "scenarios/lpt1.yaml", "scenarios/LPT9.yaml", "scenarios/con.backup.yaml",
                 "scenarios/a*b.yaml", "scenarios/a?b.yaml", "scenarios/a\"b.yaml", "scenarios/a<b.yaml",
                 "scenarios/a>b.yaml", "scenarios/a|b.yaml", "scenarios/a .yaml", "scenarios/a..yaml",
-                "scenarios/a.b..yaml"}) {
+                "scenarios/a.b..yaml", "scenarios/a#b.yaml"}) {
             assertProblem(() -> files.createScenario(path, "x: 1\n"), Problem.BAD_NAME);
         }
         for (String path : new String[] {"../x.yaml", "scenarios/../config/a.yaml", "config/a.yaml", "a.yaml",
@@ -359,6 +361,10 @@ class WorkspaceFilesTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThat(listing()).isEqualTo(before);
         assertThat(temp.resolve("x.yaml")).doesNotExist();
+        // a folder whose name holds '#' (made outside the workbench): a scenario there could not load
+        Files.createDirectories(ws.resolve("scenarios/x#y"));
+        assertProblem(() -> files.createScenario("scenarios/x#y/new.yaml", "x: 1\n"), Problem.BAD_NAME);
+        assertThat(ws.resolve("scenarios/x#y/new.yaml")).doesNotExist();
     }
 
     private List<String> listing() throws IOException {
@@ -505,6 +511,28 @@ class WorkspaceFilesTest {
         assertThat(again.lastResult()).isEqualTo("finding");
         assertThat(again.testCases()).extracting(WorkspaceFiles.CaseNode::lastResult)
                 .containsExactly("finding", "passed");
+    }
+
+    @Test
+    @DisplayName("Should show no result on a group file whose only results belong to a renamed case")
+    void testRenamedCaseLeavesNoBadge() throws Exception {
+        Files.writeString(ws.resolve("scenarios/g.yaml"), """
+                name: g
+                tests:
+                  - name: create
+                    steps:
+                      - ldap.verify: {dn: "cn=a"}
+                  - name: modify
+                    steps:
+                      - ldap.verify: {dn: "cn=a"}
+                """);
+        writeResults("20261018-091000-lab", Instant.parse("2026-10-18T07:10:00Z"),
+                "[" + caseResult("g.yaml", "old", false, "FINDING") + "]");
+
+        Node group = child(child(files.tree(), "scenarios"), "scenarios/g.yaml");
+
+        assertThat(group.lastResult()).isNull();
+        assertThat(group.testCases()).extracting(WorkspaceFiles.CaseNode::lastResult).containsExactly(null, null);
     }
 
     // --- delete ---------------------------------------------------------------------------------

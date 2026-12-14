@@ -137,7 +137,7 @@ this computer only".
   problem); a scenario counted as stopped never changes it (a stop after a real finding shows that
   finding), and a scenario with no finished run has no badge; files
   with unsaved edits show ●; `secrets.env` shows a lock and never opens. **Add files**, or dropping
-  `.yaml`/`.yml` files on the tree, copies them into `scenarios/` (up to 2 MB each); a file of the same
+  `.yaml`/`.yml` files on the tree, copies them into `scenarios/` (up to 2 MB each; a `#` in a name becomes `_`); a file of the same
   name is never overwritten: the copy becomes `name (2).yaml`. **New scenario** and **Duplicate**
   create a scenario from scratch or from another one (see [Create and duplicate
   scenarios](#create-and-duplicate-scenarios)); **Delete** removes one (see [Delete a
@@ -146,6 +146,9 @@ this computer only".
   groups](scenario-authoring.md#test-groups-several-test-cases-in-one-file)) unfolds to one row per
   test case, each with the badge of its own last result and a ▶ button that runs that case alone. The
   file's own badge is the worst of its cases' latest results, so one failing case shows on the file.
+  When none of its cases has a result, the badge is the file's own: a run where the file did not load,
+  if that is newer than any run of its cases. A result of a case that was since renamed or removed is
+  never shown.
   A file that does not load as a group (a YAML error, a broken group structure) has no case rows.
 - **Middle, the editor**: one tab per open file, with YAML highlighting, autocomplete and hover help for
   the step vocabulary, and errors marked inline. The **Problems** panel underneath lists what
@@ -377,8 +380,8 @@ profiles. Not offered in a read-only tab.
   It copies **what the editor shows**, unsaved edits included; the original is neither saved nor
   changed, and keeps its unsaved edits in its tab. The copy is exact: its `name:` is not changed, and
   a password written in plain text in the original is in the copy too, with the same warning.
-- **Names.** An empty name (`.yaml` alone too), one starting with a dot, one with `/`, `\`, `..`, `:`
-  or any of `* ? " < > |`, one ending in a dot or space, and the names Windows keeps for devices (`con`,
+- **Names.** An empty name (`.yaml` alone too), one starting with a dot, one with `/`, `\`, `..`, `:`,
+  `#` (it selects a test case) or any of `* ? " < > |`, one ending in a dot or space, and the names Windows keeps for devices (`con`,
   `prn`, `aux`, `nul`, `com1`–`com9`, `lpt1`–`lpt9`, in any case and with any extension) are refused
   before anything is sent, on every system, so the workspace stays usable on Windows too. A name that
   YAML would read as something else (`null`, `yes`, `1.50`, a date…) is written in quotes in the

@@ -431,7 +431,7 @@ public final class WorkspaceFiles {
 
     /**
      * Copies {@code uploads} into {@code scenarios/}, each under its base name (control characters
-     * dropped, {@code < > : " | ? *} replaced by {@code _}, leading dots and spaces removed, the
+     * dropped, {@code < > : " | ? *} and {@code #} (it selects a test case) replaced by {@code _}, leading dots and spaces removed, the
      * extension in lower case) or, when that is taken, {@code name (2).yaml}, {@code name (3).yaml}, ….
      * Every upload is checked first (a {@code .yaml}/{@code .yml} name, at most 2 MB, UTF-8 text):
      * when one is refused, none is added.
@@ -485,7 +485,7 @@ public final class WorkspaceFiles {
             if (Character.isISOControl(c)) {
                 return;
             }
-            clean.appendCodePoint("<>:\"|?*".indexOf(c) >= 0 ? '_' : c);
+            clean.appendCodePoint("<>:\"|?*#".indexOf(c) >= 0 ? '_' : c);
         });
         name = clean.toString().strip();
         String lower = name.toLowerCase(Locale.ROOT);
@@ -513,7 +513,7 @@ public final class WorkspaceFiles {
      * name (after the last {@code /}) must not be empty, start with a dot or contain {@code \},
      * {@code ..} or {@code :}, nor be a name Windows refuses: a device name such as {@code con} or
      * {@code lpt1} before its first dot, any of {@code * ? " < > |}, or an end in a dot or space before
-     * the extension ({@link Problem#BAD_NAME}); {@code path} must end in {@code .yaml} or
+     * the extension, nor contain {@code #}, which selects a test case ({@link Problem#BAD_NAME}); {@code path} must end in {@code .yaml} or
      * {@code .yml} and pass the checks of every path, under {@code scenarios/}, in a folder that exists
      * ({@link Problem#BAD_PATH}; folders are not created). At most {@link #MAX_BYTES}.
      *
@@ -531,13 +531,17 @@ public final class WorkspaceFiles {
         String stem = name.endsWith(".yaml") ? name.substring(0, name.length() - 5)
                 : name.endsWith(".yml") ? name.substring(0, name.length() - 4) : name;
         if (stem.isEmpty() || name.startsWith(".") || name.contains("\\") || name.contains("..")
-                || name.contains(":") || NOT_ON_WINDOWS.matcher(stem).find()
+                || name.contains(":") || name.contains("#") || NOT_ON_WINDOWS.matcher(stem).find()
                 || WINDOWS_DEVICE.matcher(stem.substring(0, stem.contains(".") ? stem.indexOf('.') : stem.length())
                         .strip()).matches()) {
             throw new FileException(Problem.BAD_NAME, name);
         }
         if (stem.equals(name)) {
             throw new FileException(Problem.BAD_PATH, path);
+        }
+        if (path.contains("#")) {
+            // a folder whose name holds '#': a scenario there could not load
+            throw new FileException(Problem.BAD_NAME, path.substring(path.indexOf('/') + 1));
         }
         underScenarios(path);
         Path file = resolve(path);

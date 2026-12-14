@@ -115,6 +115,19 @@ class ScenarioLoaderTest {
                 .hasMessageContaining("bad.yaml");
     }
 
+    @Test
+    @DisplayName("Should refuse a scenario file whose path contains #")
+    void testHashInPathRejected() {
+        String yaml = "name: x\nsteps:\n  - ldap.verify: {dn: cn=a}\n";
+        for (String source : List.of("a#b.yaml", "x#y/app.yaml")) {
+            ValidationException e = catchThrowableOfType(ValidationException.class,
+                    () -> ScenarioLoader.loadDocument(stream(yaml), source));
+            assertThat(((Message) e.detail().args().getLast()).key()).isEqualTo("validation.load.hashInName");
+            assertThat(e.getMessage()).contains(source).contains("may not contain \"#\"");
+            assertThat(Messages.render(e.detail(), Locale.forLanguageTag("es"))).contains("no puede contener \"#\"");
+        }
+    }
+
     private static final String PASSWORD = "s3cret-probe";
 
     @Test

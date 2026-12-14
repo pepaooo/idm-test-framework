@@ -507,6 +507,28 @@ class WorkspaceFilesTest {
                 .containsExactly("finding", "passed");
     }
 
+    @Test
+    @DisplayName("Should show no result on a group file whose only results belong to a renamed case")
+    void testRenamedCaseLeavesNoBadge() throws Exception {
+        Files.writeString(ws.resolve("scenarios/g.yaml"), """
+                name: g
+                tests:
+                  - name: create
+                    steps:
+                      - ldap.verify: {dn: "cn=a"}
+                  - name: modify
+                    steps:
+                      - ldap.verify: {dn: "cn=a"}
+                """);
+        writeResults("20261018-091000-lab", Instant.parse("2026-10-18T07:10:00Z"),
+                "[" + caseResult("g.yaml", "old", false, "FINDING") + "]");
+
+        Node group = child(child(files.tree(), "scenarios"), "scenarios/g.yaml");
+
+        assertThat(group.lastResult()).isNull();
+        assertThat(group.testCases()).extracting(WorkspaceFiles.CaseNode::lastResult).containsExactly(null, null);
+    }
+
     // --- delete ---------------------------------------------------------------------------------
 
     @Test

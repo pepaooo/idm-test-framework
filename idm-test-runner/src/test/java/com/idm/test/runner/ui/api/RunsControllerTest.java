@@ -552,6 +552,20 @@ class RunsControllerTest {
     }
 
     @Test
+    @DisplayName("Should find nothing to run in a group file whose only finding belongs to a renamed case")
+    void testOnlyFindingsIgnoresRenamedCase() throws Exception {
+        Path ws = workspace();
+        scenario(ws, "g.yaml", GROUP);
+        results(ws, "20261001-090000-lab", Instant.parse("2026-10-01T09:00:00Z"), "["
+                + finding("g.yaml").replace("\"name\":\"g.yaml\"", "\"name\":\"old\",\"testCase\":\"old\"") + "]");
+
+        Response none = post("/api/runs", Map.of("profile", "lab",
+                "scenarios", List.of("scenarios/g.yaml"), "onlyFindings", true));
+        assertThat(none.status()).as(none.body()).isEqualTo(400);
+        assertThat(key(none)).isEqualTo("ui.run.noFindings");
+    }
+
+    @Test
     @DisplayName("Should list the workspace's runs, newest first, and the newest 10 of one scenario")
     void testHistoryNewestFirst() throws Exception {
         Path ws = workspace();

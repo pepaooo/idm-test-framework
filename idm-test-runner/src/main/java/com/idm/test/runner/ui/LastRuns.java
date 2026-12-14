@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -93,50 +94,57 @@ public final class LastRuns {
      * test key: the source name (the path under {@code scenarios/}, with {@code /}) of a single-test file,
      * {@code <source name>#<case name>} for a test case of a group. A run of one test does not hide the
      * others', and a stopped run hides none — never {@link Outcome#STOPPED}; no entry when every run of
-     * it was stopped. A wanted source name of a group file gets the worst ({@link #worst}) of its test
-     * cases' own latest outcomes — every case the results files name, so all of them are read — unless a
-     * result of the file as a whole (a file that did not load) is newer than any of its cases'. Such a
-     * newer whole-file result also leaves the file's test cases without an entry: their older results no
-     * longer tell how the file fares. Otherwise results files are read newest first, and no more once
-     * every wanted test has one.
+     * it was stopped.
+     *
+     * <p>A source name's own key means a result of the file as a whole: a single test's, or a group file's
+     * that did not load. For a group file it counts only when it is newer than every result of the file's
+     * wanted cases, and then those cases get no entry: their older results no longer tell how the file
+     * fares. When a wanted case's result is newer, the file's own key gets no entry, and each wanted case
+     * keeps its own latest result. Results of cases that are not wanted (renamed or removed ones) count
+     * for nothing. Results files are read newest first, and no more once every wanted test is settled.
      */
     public static Map<String, Outcome> lastOutcomes(Path workspace, Set<String> wanted) {
+        return lastOutcomes(workspace, wanted, path -> { });
+    }
+
+    /** As {@link #lastOutcomes(Path, Set)}; {@code onRead} is told of each results file before it is read. */
+    static Map<String, Outcome> lastOutcomes(Path workspace, Set<String> wanted, Consumer<Path> onRead) {
         Map<String, Outcome> outcomes = new HashMap<>();
-        // a wanted group file: each of its cases' latest outcome, by test key
-        Map<String, Map<String, Outcome>> cases = new HashMap<>();
-        // files with a case result seen, and files whose whole-file result came before any case result
-        Set<String> withCases = new HashSet<>();
-        Set<String> wholeFileNewest = new HashSet<>();
+        Set<String> settled = new HashSet<>();
+        // per source name, whether its newest deciding result was of the file as a whole (true) or a case
+        Map<String, Boolean> wholeFirst = new HashMap<>();
         for (Path file : resultFiles(workspace)) {
-            if (outcomes.size() == wanted.size() && cases.isEmpty()) {
+            if (settled.size() == wanted.size()) {
                 break;
             }
+            onRead.accept(file);
             scenarios(file).ifPresent(list -> {
                 for (ScenarioOutcome s : list) {
-                    if (s.sourceName() == null || s.outcome() == Outcome.STOPPED) {
+                    String source = s.sourceName();
+                    boolean testCase = source != null && !s.key().equals(source);
+                    if (source == null || s.outcome() == Outcome.STOPPED || testCase && !wanted.contains(s.key())) {
                         continue;
                     }
-                    boolean testCase = !s.key().equals(s.sourceName());
-                    if (!testCase && !withCases.contains(s.sourceName())) {
-                        wholeFileNewest.add(s.sourceName());
-                    }
-                    if (testCase) {
-                        withCases.add(s.sourceName());
-                        if (wholeFileNewest.contains(s.sourceName())) {
-                            continue;
+                    Boolean whole = wholeFirst.putIfAbsent(source, !testCase);
+                    if (whole == null && !testCase) {
+                        // newer than every wanted case's result: the file's own result, and its cases get none
+                        if (wanted.contains(source)) {
+                            outcomes.put(source, s.outcome());
+                            settled.add(source);
                         }
-                    }
-                    if (wanted.contains(s.key()) && (testCase || !cases.containsKey(s.key()))) {
-                        outcomes.putIfAbsent(s.key(), s.outcome());
-                    }
-                    if (testCase && wanted.contains(s.sourceName()) && !outcomes.containsKey(s.sourceName())) {
-                        cases.computeIfAbsent(s.sourceName(), k -> new HashMap<>()).putIfAbsent(s.key(), s.outcome());
+                        wanted.stream().filter(key -> key.startsWith(source + "#")).forEach(settled::add);
+                    } else if (whole == null || !whole && testCase) {
+                        // a wanted case's result came first: the file has no result of its own
+                        if (whole == null && wanted.contains(source)) {
+                            settled.add(source);
+                        }
+                        if (outcomes.putIfAbsent(s.key(), s.outcome()) == null) {
+                            settled.add(s.key());
+                        }
                     }
                 }
             });
         }
-        cases.forEach((file, latest) -> outcomes.put(file,
-                latest.values().stream().reduce(LastRuns::worst).orElseThrow()));
         return outcomes;
     }
 

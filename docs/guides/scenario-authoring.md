@@ -283,6 +283,8 @@ tests:
 - **Name checks.** The group cleanup is validated once, against the group fixtures and the names the
   group setup binds. A case's own cleanup is checked against everything that case can bind.
 - **A fixture-only group** (no `setup`, no `cleanup`) is valid.
+- **File names.** A scenario file's path (its name and its folders under `scenarios/`) may not contain
+  `#`, because `#` selects a test case. Such a file is reported as invalid; rename it.
 
 ### Mistakes are reported per test case
 
@@ -307,7 +309,7 @@ A test is identified by file plus case name. Select with `file-glob#case-glob`:
 - A pattern without `#` selects every case of the matching files, as before.
 - The text after the first unescaped `#` is a glob matched against the case name as plain text,
   case-sensitive. `*` and `?` match any character, including `/`. It supports `[...]`, `[!...]`,
-  `{a,b}` and `\` escapes. Write `\#` for a literal `#` in a file name.
+  `{a,b}` and `\` escapes.
 - A pattern that matches no case fails the run; it never passes by running nothing. A single-test
   file has no case name, so a pattern with a case part matches nothing in it.
 - The pre-run checks (for example that a JDBC driver exists) cover only the selected cases, so running

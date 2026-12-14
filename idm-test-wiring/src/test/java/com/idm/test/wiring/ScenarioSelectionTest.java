@@ -176,11 +176,16 @@ class ScenarioSelectionTest {
     }
 
     @Test
-    @DisplayName("A file with # in its name is selected by its escaped name")
+    @DisplayName("A file with # in its name is selected by its escaped name, and is a problem of the whole file")
     void testEscapedFileName(@TempDir Path root) throws IOException {
         write(root, "a#b.yaml", "name: s\nsteps:\n  - ldap.verify: { dn: \"cn=s\", expect: { sn: S } }\n");
         var selection = load(root, ScenarioGlob.escape("a#b.yaml"));
 
-        assertThat(selection.cases()).extracting(TestCase::key).containsExactly("a#b.yaml");
+        assertThat(selection.files()).singleElement().satisfies(file -> {
+            assertThat(file.sourceName()).isEqualTo("a#b.yaml");
+            assertThat(file.cases()).isEmpty();
+            assertThat(file.problems()).singleElement()
+                    .satisfies(problem -> assertThat(problem.getMessage()).contains("may not contain \"#\""));
+        });
     }
 }

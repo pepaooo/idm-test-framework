@@ -54,6 +54,23 @@ class ScenarioFilesTest {
     }
 
     @Test
+    @DisplayName("Should make a file whose path contains # a problem of the whole file")
+    void testHashInPathIsFileProblem() {
+        ScenarioFile file = ScenarioFiles.read(new ByteArrayInputStream("""
+                name: g
+                tests:
+                  - name: create
+                    steps:
+                      - ldap.verify: { dn: "cn=a" }
+                """.getBytes(StandardCharsets.UTF_8)), "g#1.yaml", validator);
+
+        assertThat(file.cases()).isEmpty();
+        assertThat(file.problems()).singleElement()
+                .satisfies(problem -> assertThat(((Message) problem.detail().args().getLast()).key())
+                        .isEqualTo("validation.load.hashInName"));
+    }
+
+    @Test
     @DisplayName("Should read a single-test file as one case keyed by the file name")
     void testSingleFileIsOneCase() {
         ScenarioFile file = read("""

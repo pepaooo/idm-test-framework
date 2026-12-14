@@ -332,6 +332,15 @@ class ValidationControllerTest {
     }
 
     @Test
+    @DisplayName("A scenario file whose name contains # is one problem: rename the file")
+    void testHashInFileName() throws Exception {
+        List<JsonNode> problems = problems(validate("scenarios/a#b.yaml", "name: x\nsteps:\n  - ldap.delete: {dn: a}\n"));
+
+        assertThat(problems).singleElement()
+                .satisfies(problem -> assertThat(problem.get("message").asString()).contains("may not contain \"#\""));
+    }
+
+    @Test
     @DisplayName("A YAML error is placed where the YAML parser found it")
     void testParseErrorPosition() throws Exception {
         JsonNode error = problems(validate("scenarios/x.yaml", "name: x\nsteps:\n\t- ldap.delete: {dn: a}\n")).getFirst();

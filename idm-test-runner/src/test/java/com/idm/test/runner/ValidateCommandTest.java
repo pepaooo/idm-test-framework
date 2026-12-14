@@ -165,6 +165,21 @@ class ValidateCommandTest {
     }
 
     @Test
+    @DisplayName("Should report a scenario file whose name contains # as invalid")
+    void testHashInFileName() throws Exception {
+        Files.writeString(ws.resolve("scenarios/a#b.yaml"), """
+                name: Hash in the name
+                steps:
+                  - ldap.delete:
+                      dn: "cn=a,ou=users"
+                """);
+
+        assertThat(validate()).isEqualTo(ExitCodes.FAILED);
+
+        assertThat(out()).contains("a#b.yaml").contains("may not contain \"#\"");
+    }
+
+    @Test
     @DisplayName("Should count a group file with a broken structure once")
     void testValidateBrokenGroupCountsOnce() throws Exception {
         Files.writeString(ws.resolve("scenarios/twice.yaml"), """

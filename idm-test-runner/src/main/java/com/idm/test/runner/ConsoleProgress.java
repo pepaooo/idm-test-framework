@@ -55,7 +55,9 @@ public final class ConsoleProgress {
     /** @param reportPath the report's path for a run, or null for {@code validate} (which has none) */
     public void summary(int total, int passed, int failed, String reportPath) {
         String key = reportPath == null ? "runner.console.validated" : "runner.console.summary";
-        String line = Messages.render(Message.of(key, total, passed, failed), locale);
+        String tests = Messages.render(
+                Message.of(total == 1 ? "runner.console.tests.one" : "runner.console.tests.other", total), locale);
+        String line = Messages.render(Message.of(key, tests, passed, failed), locale);
         if (reportPath != null) {
             line += Messages.render(Message.of("runner.console.report", reportPath), locale);
         }

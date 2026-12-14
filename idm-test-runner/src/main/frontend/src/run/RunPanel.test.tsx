@@ -76,7 +76,7 @@ describe('Run panel', () => {
     expect(within(panel()).getByRole('button', { name: 'Stopping…' })).toBeDisabled();
   });
 
-  it('ends with "5 scenarios: 3 passed, 2 findings · Open full report", closes the stream, and the tree badges follow', async () => {
+  it('ends with "5 tests: 3 passed, 2 findings · Open full report", closes the stream, and the tree badges follow', async () => {
     const server = runServer();
     render(<Workbench workspace={WORKSPACE} lockWait={10} />);
     await runAll(server);
@@ -96,8 +96,8 @@ describe('Run panel', () => {
       playScenario(passed(NAMES[4]));
       emit('runFinished', { runId: RUN_ID, total: 5, passed: 3, findings: 2, setupProblems: 0, stopped: false, exitCode: 1, reportUrl: `/reports/${RUN_ID}/report.html` });
     });
-    const end = within(panel()).getByText(/5 scenarios: 3 passed, 2 findings/, VISIBLE);
-    expect(end).toHaveTextContent('5 scenarios: 3 passed, 2 findings · Open full report');
+    const end = within(panel()).getByText(/5 tests: 3 passed, 2 findings/, VISIBLE);
+    expect(end).toHaveTextContent('5 tests: 3 passed, 2 findings · Open full report');
     const link = within(end).getByRole('link', { name: 'Open full report' });
     // a link cannot send a header: it names the workspace it is for
     expect(link).toHaveAttribute('href', `/reports/${RUN_ID}/report.html?workspace=${encodeURIComponent(WORKSPACE.path)}`);
@@ -146,7 +146,7 @@ describe('Run panel', () => {
       playScenario(scenario(NAMES[2], [step(0, 'ldap.create', { success: false, failureKind: 'SETUP', message: 'could not reach edir.lab:636: Connection refused' })]));
       emit('runFinished', { runId: RUN_ID, total: 3, passed: 1, findings: 1, setupProblems: 1, stopped: false, exitCode: 1, reportUrl: null });
     });
-    expect(within(panel()).getByText('3 scenarios: 1 passed, 1 finding, 1 setup problem', VISIBLE)).toBeInTheDocument();
+    expect(within(panel()).getByText('3 tests: 1 passed, 1 finding, 1 setup problem', VISIBLE)).toBeInTheDocument();
     expect(within(rows()[2]).getByRole('img', { name: 'Setup problem' })).toHaveClass('badge-error');
   });
 
@@ -168,7 +168,7 @@ describe('Run panel', () => {
     expect(within(panel()).getByText('The lab did not do what this step expects')).toBeInTheDocument();
   });
 
-  it('end line counts stopped: "5 scenarios: 2 passed, 1 finding, 1 stopped, 1 not run", never a setup problem', async () => {
+  it('end line counts stopped: "5 tests: 2 passed, 1 finding, 1 stopped, 1 not run", never a setup problem', async () => {
     const server = runServer();
     render(<Workbench workspace={WORKSPACE} lockWait={10} />);
     await runAll(server);
@@ -180,7 +180,7 @@ describe('Run panel', () => {
       playScenario(stoppedIn(NAMES[3]));
       emit('runFinished', { runId: RUN_ID, total: 5, passed: 2, findings: 1, setupProblems: 0, stoppedScenarios: 1, stopped: true, exitCode: 1, reportUrl: null });
     });
-    expect(within(panel()).getByText('5 scenarios: 2 passed, 1 finding, 1 stopped, 1 not run', VISIBLE)).toBeInTheDocument();
+    expect(within(panel()).getByText('5 tests: 2 passed, 1 finding, 1 stopped, 1 not run', VISIBLE)).toBeInTheDocument();
     expect(panel()).not.toHaveTextContent(/setup problem/i);
     const marker = within(rows()[3]).getByRole('img', { name: 'Stopped' });
     expect(marker).toHaveTextContent('!');
@@ -189,7 +189,7 @@ describe('Run panel', () => {
     expect(rows()[4]).toHaveTextContent('not run');
 
     act(() => setLanguage('es', false));
-    expect(within(panel()).getByText('5 escenarios: 2 correctos, 1 hallazgo, 1 detenido, 1 no ejecutado', VISIBLE)).toBeInTheDocument();
+    expect(within(panel()).getByText('5 pruebas: 2 correctos, 1 hallazgo, 1 detenido, 1 no ejecutado', VISIBLE)).toBeInTheDocument();
   });
 
   it('stopped keeps the tree badge: a scenario that last passed still shows ✓ after a stop', async () => {
@@ -234,7 +234,7 @@ describe('Run panel', () => {
     expect(within(first).queryByRole('img', { name: 'Stopped' })).not.toBeInTheDocument();
     expect(first).toHaveTextContent('finding');
     expect(first).not.toHaveTextContent('stopped');
-    expect(within(panel()).getByText('2 scenarios: 0 passed, 1 finding, 1 not run · stopped', VISIBLE)).toBeInTheDocument();
+    expect(within(panel()).getByText('2 tests: 0 passed, 1 finding, 1 not run · stopped', VISIBLE)).toBeInTheDocument();
     // the failed step is the finding, not a stop; the skipped cleanup is still listed
     await userEvent.click(first);
     expect(within(within(panel()).getByRole('button', { name: /2 ldap.verify/ })).getByRole('img', { name: 'Finding' })).toBeInTheDocument();
@@ -321,9 +321,9 @@ describe('Run panel', () => {
       playScenario(passed(NAMES[0]));
       emit('runFinished', { runId: RUN_ID, total: 2, passed: 1, findings: 0, setupProblems: 0, stoppedScenarios: 0, stopped: true, exitCode: 1, reportUrl: null });
     });
-    expect(within(panel()).getByText('2 scenarios: 1 passed, 1 not run · stopped', VISIBLE)).toBeInTheDocument();
+    expect(within(panel()).getByText('2 tests: 1 passed, 1 not run · stopped', VISIBLE)).toBeInTheDocument();
     act(() => setLanguage('es', false));
-    expect(within(panel()).getByText('2 escenarios: 1 correcto, 1 no ejecutado · detenida', VISIBLE)).toBeInTheDocument();
+    expect(within(panel()).getByText('2 pruebas: 1 correcto, 1 no ejecutado · detenida', VISIBLE)).toBeInTheDocument();
   });
 
   it('counts "not run" from the rows, even when the server counts do not add up', async () => {
@@ -337,7 +337,7 @@ describe('Run panel', () => {
       // total says 9 although the run had 5 scenarios, 3 of them never reached
       emit('runFinished', { runId: RUN_ID, total: 9, passed: 1, findings: 0, setupProblems: 0, stoppedScenarios: 1, stopped: true, exitCode: 1, reportUrl: null });
     });
-    expect(within(panel()).getByText('9 scenarios: 1 passed, 1 stopped, 3 not run', VISIBLE)).toBeInTheDocument();
+    expect(within(panel()).getByText('9 tests: 1 passed, 1 stopped, 3 not run', VISIBLE)).toBeInTheDocument();
   });
 
   it('a stopped scenario says "Stopped — cleanup did not run" with the skipped entries and their values', async () => {
@@ -369,7 +369,7 @@ describe('Run panel', () => {
     expect(within(within(panel()).getByRole('button', { name: /2 ldap.verify/ })).getByRole('img', { name: 'Stopped' })).toBeInTheDocument();
     expect(rows()[0]).toHaveTextContent('stopped');
     expect(within(rows()[0]).getByRole('img', { name: 'Stopped' })).toHaveTextContent('!');
-    expect(within(panel()).getByText('2 scenarios: 0 passed, 1 stopped, 1 not run', VISIBLE)).toBeInTheDocument();
+    expect(within(panel()).getByText('2 tests: 0 passed, 1 stopped, 1 not run', VISIBLE)).toBeInTheDocument();
   });
 
   it('scenarios a stopped or refused run never reached read "not run", not "waiting"', async () => {

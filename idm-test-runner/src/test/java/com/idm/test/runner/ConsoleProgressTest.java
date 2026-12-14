@@ -62,7 +62,7 @@ class ConsoleProgressTest {
                 "✖ b.yaml  34 ms — boom · finding",
                 "✔ c.yaml",
                 "✖ d.yaml — bad step",
-                "2 scenarios: 1 valid, 1 invalid");
+                "2 tests: 1 valid, 1 invalid");
     }
 
     @Test
@@ -81,7 +81,7 @@ class ConsoleProgressTest {
                 "[FAIL] b.yaml  34 ms — boom · setup problem",
                 "[OK] c.yaml",
                 "[FAIL] d.yaml — bad step",
-                "2 scenarios: 1 valid, 1 invalid");
+                "2 tests: 1 valid, 1 invalid");
 
         ByteArrayOutputStream asciiBytes = new ByteArrayOutputStream();
         ConsoleProgress asciiProgress = new ConsoleProgress(
@@ -95,5 +95,21 @@ class ConsoleProgressTest {
         assertThat(asciiLines.get(1)).startsWith("[FAIL] b.yaml  34 ms ").endsWith(" boom");
         assertThat(asciiLines.get(2)).isEqualTo("[OK] c.yaml");
         assertThat(asciiLines.get(3)).startsWith("[FAIL] d.yaml ").endsWith(" bad step");
+    }
+
+    @Test
+    @DisplayName("The summary counts tests: 0 tests, 1 test, in English and Spanish")
+    void testZeroTests() {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8);
+        new ConsoleProgress(out, Locale.ENGLISH).summary(0, 0, 0, null);
+        new ConsoleProgress(out, Locale.ENGLISH).summary(1, 1, 0, null);
+        new ConsoleProgress(out, Locale.forLanguageTag("es")).summary(1, 1, 0, null);
+        new ConsoleProgress(out, Locale.forLanguageTag("es")).summary(3, 2, 1, null);
+        assertThat(bytes.toString(StandardCharsets.UTF_8).lines().toList()).containsExactly(
+                "0 tests: 0 valid, 0 invalid",
+                "1 test: 1 valid, 0 invalid",
+                "1 prueba: 1 válidos, 0 no válidos",
+                "3 pruebas: 2 válidos, 1 no válidos");
     }
 }

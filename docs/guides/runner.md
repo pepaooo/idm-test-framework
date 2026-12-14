@@ -254,7 +254,7 @@ runs the scenarios in name order:
 ```
 ✔ users/create.yaml  2.1 s
 ✖ users/disable.yaml  5.3 s — <what failed, in the run's language> · finding
-2 scenarios: 1 passed, 1 failed · report: reports/20261016-093012-lab/report.html
+2 tests: 1 passed, 1 failed · report: reports/20261016-093012-lab/report.html
 ```
 
 A failed scenario ends with `· finding` when the lab answered, just not as the scenario expects, and
@@ -270,7 +270,7 @@ and the totals count test cases, not files:
 ```
 ✔ users/appa.yaml › create - success  2.1 s
 ✖ users/appa.yaml › modify - department  5.3 s — <what failed> · finding
-2 scenarios: 1 passed, 1 failed · report: reports/20261016-093012-lab/report.html
+2 tests: 1 passed, 1 failed · report: reports/20261016-093012-lab/report.html
 ```
 
 A problem in one test case fails that case only; the other cases of the file still run. A problem in

@@ -331,4 +331,25 @@ class LastRunsTest {
         return "{\"name\":\"" + name + "\",\"sourceName\":\"" + name + "\",\"success\":" + success
                 + ",\"durationMillis\":1,\"steps\":[" + step + "],\"cleanup\":[]" + extra + "}";
     }
+
+    @Test
+    @DisplayName("Should not take another file's key, whose name holds #, for a case")
+    void testOtherFileWithHashIsNotACase() throws Exception {
+        writeResults("20261020-090000-lab", Instant.parse("2026-10-20T07:00:00Z"), "[" + finding("app.yaml#2.yaml") + "]");
+        writeResults("20261021-090000-lab", Instant.parse("2026-10-21T07:00:00Z"), "[" + setup("app.yaml") + "]");
+
+        assertThat(LastRuns.lastOutcomes(ws, Set.of("app.yaml", "app.yaml#2.yaml"))).containsOnly(
+                Map.entry("app.yaml", Outcome.SETUP), Map.entry("app.yaml#2.yaml", Outcome.FINDING));
+    }
+
+    @Test
+    @DisplayName("Should still take a case name with .yaml inside it for a case")
+    void testCaseNameWithYamlInside() throws Exception {
+        writeResults("20261020-090000-lab", Instant.parse("2026-10-20T07:00:00Z"), "["
+                + inCase(passed("app.yaml"), "create.yaml copy") + "]");
+        writeResults("20261021-090000-lab", Instant.parse("2026-10-21T07:00:00Z"), "[" + setup("app.yaml") + "]");
+
+        assertThat(LastRuns.lastOutcomes(ws, Set.of("app.yaml", "app.yaml#create.yaml copy")))
+                .containsOnly(Map.entry("app.yaml", Outcome.SETUP));
+    }
 }

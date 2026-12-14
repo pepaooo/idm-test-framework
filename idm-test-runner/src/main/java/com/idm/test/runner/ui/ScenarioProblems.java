@@ -12,6 +12,7 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -285,7 +286,7 @@ public final class ScenarioProblems {
                 // keep what was found before the error
             }
             return new Locations(Map.copyOf(reader.found), Set.copyOf(reader.bad),
-                    java.util.Collections.unmodifiableList(new ArrayList<>(reader.caseNames)));
+                    Collections.unmodifiableList(new ArrayList<>(reader.caseNames)));
         }
 
         private static final class Reader {

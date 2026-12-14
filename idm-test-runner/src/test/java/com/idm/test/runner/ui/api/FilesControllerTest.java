@@ -385,6 +385,7 @@ class FilesControllerTest {
         refusals.put("scenarios/", "ui.file.badName");
         refusals.put("scenarios/a\\b.yaml", "ui.file.badName");
         refusals.put("scenarios/a..b.yaml", "ui.file.badName");
+        refusals.put("scenarios/a#b.yaml", "ui.file.badName");
         for (String name : new String[] {"con", "CON", "prn", "aux", "Nul", "com1", "COM9", "lpt1", "lpt9",
                 "con.backup", "nul .x", "a*b", "a?b", "a\"b", "a<b", "a>b", "a|b", "a ", "a."}) {
             refusals.put("scenarios/" + name + ".yaml", "ui.file.badName");

@@ -141,7 +141,7 @@ public final class LastRuns {
                             outcomes.put(source, s.outcome());
                             settled.add(source);
                         }
-                        wanted.stream().filter(key -> key.startsWith(source + "#")).forEach(settled::add);
+                        wanted.stream().filter(key -> caseOf(key, source)).forEach(settled::add);
                     } else if (whole == null || !whole && testCase) {
                         // a wanted case's result came first: the file has no result of its own
                         if (whole == null && wanted.contains(source)) {
@@ -155,6 +155,19 @@ public final class LastRuns {
             });
         }
         return outcomes;
+    }
+
+    /**
+     * Whether the test key {@code key} is a test case of the file {@code source}: {@code source#name},
+     * where {@code name} is a case name, never the rest of another file's path (a case name holds no
+     * {@code /} and does not end in {@code .yaml} or {@code .yml}).
+     */
+    private static boolean caseOf(String key, String source) {
+        if (!key.startsWith(source + "#")) {
+            return false;
+        }
+        String name = key.substring(source.length() + 1);
+        return !name.contains("/") && !name.endsWith(".yaml") && !name.endsWith(".yml");
     }
 
     /** The worse of two outcomes: {@code setup}, then {@code finding}, then {@code stopped}, then {@code passed}. */

@@ -431,7 +431,7 @@ public final class WorkspaceFiles {
 
     /**
      * Copies {@code uploads} into {@code scenarios/}, each under its base name (control characters
-     * dropped, {@code < > : " | ? *} replaced by {@code _}, leading dots and spaces removed, the
+     * dropped, {@code < > : " | ? *} and {@code #} (it selects a test case) replaced by {@code _}, leading dots and spaces removed, the
      * extension in lower case) or, when that is taken, {@code name (2).yaml}, {@code name (3).yaml}, ….
      * Every upload is checked first (a {@code .yaml}/{@code .yml} name, at most 2 MB, UTF-8 text):
      * when one is refused, none is added.
@@ -485,7 +485,7 @@ public final class WorkspaceFiles {
             if (Character.isISOControl(c)) {
                 return;
             }
-            clean.appendCodePoint("<>:\"|?*".indexOf(c) >= 0 ? '_' : c);
+            clean.appendCodePoint("<>:\"|?*#".indexOf(c) >= 0 ? '_' : c);
         });
         name = clean.toString().strip();
         String lower = name.toLowerCase(Locale.ROOT);
@@ -538,6 +538,10 @@ public final class WorkspaceFiles {
         }
         if (stem.equals(name)) {
             throw new FileException(Problem.BAD_PATH, path);
+        }
+        if (path.contains("#")) {
+            // a folder whose name holds '#': a scenario there could not load
+            throw new FileException(Problem.BAD_NAME, path.substring(path.indexOf('/') + 1));
         }
         underScenarios(path);
         Path file = resolve(path);

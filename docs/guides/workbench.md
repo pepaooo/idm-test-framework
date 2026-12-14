@@ -137,7 +137,7 @@ this computer only".
   problem); a scenario counted as stopped never changes it (a stop after a real finding shows that
   finding), and a scenario with no finished run has no badge; files
   with unsaved edits show ●; `secrets.env` shows a lock and never opens. **Add files**, or dropping
-  `.yaml`/`.yml` files on the tree, copies them into `scenarios/` (up to 2 MB each); a file of the same
+  `.yaml`/`.yml` files on the tree, copies them into `scenarios/` (up to 2 MB each; a `#` in a name becomes `_`); a file of the same
   name is never overwritten: the copy becomes `name (2).yaml`. **New scenario** and **Duplicate**
   create a scenario from scratch or from another one (see [Create and duplicate
   scenarios](#create-and-duplicate-scenarios)); **Delete** removes one (see [Delete a
@@ -146,6 +146,9 @@ this computer only".
   groups](scenario-authoring.md#test-groups-several-test-cases-in-one-file)) unfolds to one row per
   test case, each with the badge of its own last result and a ▶ button that runs that case alone. The
   file's own badge is the worst of its cases' latest results, so one failing case shows on the file.
+  When none of its cases has a result, the badge is the file's own: a run where the file did not load,
+  if that is newer than any run of its cases. A result of a case that was since renamed or removed is
+  never shown.
   A file that does not load as a group (a YAML error, a broken group structure) has no case rows.
 - **Middle, the editor**: one tab per open file, with YAML highlighting, autocomplete and hover help for
   the step vocabulary, and errors marked inline. The **Problems** panel underneath lists what

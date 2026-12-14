@@ -98,10 +98,11 @@ public final class LastRuns {
      *
      * <p>A source name's own key means a result of the file as a whole: a single test's, or a group file's
      * that did not load. For a group file it counts only when it is newer than every result of the file's
-     * wanted cases, and then those cases get no entry: their older results no longer tell how the file
-     * fares. When a wanted case's result is newer, the file's own key gets no entry, and each wanted case
-     * keeps its own latest result. Results of cases that are not wanted (renamed or removed ones) count
-     * for nothing. Results files are read newest first, and no more once every wanted test is settled.
+     * cases, and then those cases get no entry: their older results no longer tell how the file fares.
+     * When a case's result is newer, the file's own key gets no entry, and each wanted case keeps its own
+     * latest result. A result of a case that is not wanted (a renamed or removed one) never shows, but as a
+     * newer run of the file it still makes an older whole-file result stale. Results files are read newest
+     * first, and no more once every wanted test is settled.
      */
     public static Map<String, Outcome> lastOutcomes(Path workspace, Set<String> wanted) {
         return lastOutcomes(workspace, wanted, path -> { });
@@ -122,7 +123,15 @@ public final class LastRuns {
                 for (ScenarioOutcome s : list) {
                     String source = s.sourceName();
                     boolean testCase = source != null && !s.key().equals(source);
-                    if (source == null || s.outcome() == Outcome.STOPPED || testCase && !wanted.contains(s.key())) {
+                    if (source == null || s.outcome() == Outcome.STOPPED) {
+                        continue;
+                    }
+                    if (testCase && !wanted.contains(s.key())) {
+                        // a case since renamed or removed: its result counts for nothing, but a run of the
+                        // file newer than a whole-file result still makes that result stale
+                        if (wholeFirst.putIfAbsent(source, false) == null && wanted.contains(source)) {
+                            settled.add(source);
+                        }
                         continue;
                     }
                     Boolean whole = wholeFirst.putIfAbsent(source, !testCase);

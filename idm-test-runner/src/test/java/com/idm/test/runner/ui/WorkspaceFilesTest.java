@@ -246,6 +246,8 @@ class WorkspaceFilesTest {
         assertThat(files.add(List.of(upload("../../evil.yaml", "e: 1\n")))).containsExactly("scenarios/evil.yaml");
         assertThat(files.add(List.of(upload("C:\\Users\\me\\win.YAML", "w: 1\n")))).containsExactly("scenarios/win.yaml");
         assertThat(files.add(List.of(upload("..hidden.yaml", "h: 1\n")))).containsExactly("scenarios/hidden.yaml");
+        assertThat(files.add(List.of(upload("report#1.yaml", "r: 1\n")))).as("# selects a test case")
+                .containsExactly("scenarios/report_1.yaml");
         assertThat(temp.resolve("evil.yaml")).doesNotExist();
         assertProblem(() -> files.add(List.of(upload("notes.txt", "x"))), Problem.NOT_YAML);
         assertProblem(() -> files.add(List.of(upload("secrets.env", "x"))), Problem.NOT_YAML);
@@ -359,6 +361,10 @@ class WorkspaceFilesTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThat(listing()).isEqualTo(before);
         assertThat(temp.resolve("x.yaml")).doesNotExist();
+        // a folder whose name holds '#' (made outside the workbench): a scenario there could not load
+        Files.createDirectories(ws.resolve("scenarios/x#y"));
+        assertProblem(() -> files.createScenario("scenarios/x#y/new.yaml", "x: 1\n"), Problem.BAD_NAME);
+        assertThat(ws.resolve("scenarios/x#y/new.yaml")).doesNotExist();
     }
 
     private List<String> listing() throws IOException {

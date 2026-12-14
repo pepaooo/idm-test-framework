@@ -240,13 +240,12 @@ class LastRunsTest {
     }
 
     @Test
-    @DisplayName("Should give a whole-file failure to the file when it is newer than every wanted case, despite a newer unwanted case")
-    void testWholeFileWinsOverUnwantedNewerCase() throws Exception {
+    @DisplayName("Should not bring back an older whole-file failure over a newer run of a case since renamed")
+    void testNewerRenamedCaseHidesOlderWholeFile() throws Exception {
         writeResults("20261020-090000-lab", Instant.parse("2026-10-20T07:00:00Z"), "[" + setup("a/app.yaml") + "]");
         writeResults("20261021-090000-lab", Instant.parse("2026-10-21T07:00:00Z"), "["
                 + inCase(passed("a/app.yaml"), "old") + "]");
-        assertThat(LastRuns.lastOutcomes(ws, Set.of("a/app.yaml", "a/app.yaml#create")))
-                .containsOnly(Map.entry("a/app.yaml", Outcome.SETUP));
+        assertThat(LastRuns.lastOutcomes(ws, Set.of("a/app.yaml", "a/app.yaml#create"))).isEmpty();
     }
 
     @Test

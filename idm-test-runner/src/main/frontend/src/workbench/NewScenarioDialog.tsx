@@ -9,7 +9,7 @@ const WINDOWS_DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
  * The file name for what was typed (trimmed), `.yaml` added when it ends in neither .yaml nor
  * .yml; null when it cannot be a file name, as the server's `ui.file.badName` (WorkspaceFiles
  * .createScenario) decides: an empty name before the extension, a name starting with a dot, one with
- * `/`, `\`, `..`, `:` or `* ? " < > |`, one ending in a dot or space before the extension, or a
+ * `/`, `\`, `..`, `:`, `#` (it selects a test case) or `* ? " < > |`, one ending in a dot or space before the extension, or a
  * Windows device name (con, nul, com1, lpt9…) before its first dot.
  */
 export function fileNameOf(typed: string): string | null {
@@ -19,7 +19,7 @@ export function fileNameOf(typed: string): string | null {
   if (
     !stem ||
     name.startsWith('.') ||
-    /[/\\:*?"<>|]/.test(name) ||
+    /[/\\:*?"<>|#]/.test(name) ||
     name.includes('..') ||
     /[. ]$/.test(stem) ||
     WINDOWS_DEVICE.test(stem.split('.')[0].trim())

@@ -336,7 +336,7 @@ describe('FileTree', () => {
 
   it.each([
     '', '   ', 'x/y', 'x\\y', '..', 'a..b', 'c:x', '.yaml', '.yml', '.hidden', 'con', 'CON.yaml', 'Nul', 'aux.yml',
-    'prn', 'com1', 'LPT9', 'con.backup', 'a*b', 'a?b', 'a"b', 'a<b', 'a>b', 'a|b', 'a .yaml', 'a..yaml', 'a.',
+    'prn', 'com1', 'LPT9', 'con.backup', 'a*b', 'a?b', 'a"b', 'a<b', 'a>b', 'a|b', 'a .yaml', 'a..yaml', 'a.', 'a#b',
   ])('refuses the name %j before sending anything', async (name) => {
     const server = fakeServer({ 'POST /api/files/new': { status: 201, body: { path: 'scenarios/x.yaml', version: 'v1' } } });
     const onCreated = vi.fn();
@@ -349,7 +349,7 @@ describe('FileTree', () => {
     }
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
     expect(within(dialog).getByRole('alert')).toHaveTextContent(
-      `'${name.trim()}' is not a file name: use letters, digits, spaces, - and _, without / \\ .. or :.`,
+      `'${name.trim()}' is not a file name: use letters, digits, spaces, - and _, without / \\ .. : or #.`,
     );
     expect(server.sent).toHaveLength(0);
     expect(onCreated).not.toHaveBeenCalled();
@@ -408,7 +408,7 @@ describe('FileTree', () => {
     fireEvent.change(input, { target: { value: 'a:b' } });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Crear' }));
     expect(within(dialog).getByRole('alert')).toHaveTextContent(
-      "'a:b' no es un nombre de archivo: use letras, dígitos, espacios, - y _, sin / \\ .. ni :.",
+      "'a:b' no es un nombre de archivo: use letras, dígitos, espacios, - y _, sin / \\ .. : ni #.",
     );
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
     await userEvent.click(screen.getByRole('button', { name: 'Duplicar roles-grant.yaml' }));

@@ -513,7 +513,7 @@ public final class WorkspaceFiles {
      * name (after the last {@code /}) must not be empty, start with a dot or contain {@code \},
      * {@code ..} or {@code :}, nor be a name Windows refuses: a device name such as {@code con} or
      * {@code lpt1} before its first dot, any of {@code * ? " < > |}, or an end in a dot or space before
-     * the extension ({@link Problem#BAD_NAME}); {@code path} must end in {@code .yaml} or
+     * the extension, nor contain {@code #}, which selects a test case ({@link Problem#BAD_NAME}); {@code path} must end in {@code .yaml} or
      * {@code .yml} and pass the checks of every path, under {@code scenarios/}, in a folder that exists
      * ({@link Problem#BAD_PATH}; folders are not created). At most {@link #MAX_BYTES}.
      *
@@ -531,7 +531,7 @@ public final class WorkspaceFiles {
         String stem = name.endsWith(".yaml") ? name.substring(0, name.length() - 5)
                 : name.endsWith(".yml") ? name.substring(0, name.length() - 4) : name;
         if (stem.isEmpty() || name.startsWith(".") || name.contains("\\") || name.contains("..")
-                || name.contains(":") || NOT_ON_WINDOWS.matcher(stem).find()
+                || name.contains(":") || name.contains("#") || NOT_ON_WINDOWS.matcher(stem).find()
                 || WINDOWS_DEVICE.matcher(stem.substring(0, stem.contains(".") ? stem.indexOf('.') : stem.length())
                         .strip()).matches()) {
             throw new FileException(Problem.BAD_NAME, name);

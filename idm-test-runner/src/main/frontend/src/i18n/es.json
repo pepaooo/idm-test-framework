@@ -111,7 +111,7 @@
   "ui.tree.duplicateName": "Nombre de la copia",
   "ui.tree.create": "Crear",
   "ui.tree.cancel": "Cancelar",
-  "ui.tree.badName": "'{name}' no es un nombre de archivo: use letras, dígitos, espacios, - y _, sin / \\ .. ni :.",
+  "ui.tree.badName": "'{name}' no es un nombre de archivo: use letras, dígitos, espacios, - y _, sin / \\ .. : ni #.",
   "ui.tree.added.one": "Se añadió {count} archivo a scenarios/",
   "ui.tree.added.other": "Se añadieron {count} archivos a scenarios/",
   "ui.tree.onlyYaml": "Solo se añaden archivos .yaml y .yml: {names} se dejó fuera.",

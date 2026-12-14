@@ -396,7 +396,7 @@ class FilesControllerTest {
         }
         Response badName = create("scenarios/a:b.yaml", "name: x\n");
         assertThat(json(badName).get("message").asString())
-                .isEqualTo("'a:b.yaml' is not a file name: use letters, digits, spaces, - and _, without / \\ .. or :.");
+                .isEqualTo("'a:b.yaml' is not a file name: use letters, digits, spaces, - and _, without / \\ .. : or #.");
         Response big = create("scenarios/big.yaml", "a".repeat(WorkspaceFiles.MAX_BYTES + 1));
         assertThat(big.status()).isEqualTo(413);
         assertThat(json(big).get("key").asString()).isEqualTo("ui.file.tooLarge");
@@ -418,7 +418,7 @@ class FilesControllerTest {
         Response badName = UiHttp.send(server, "POST", "/api/files/new",
                 JSON.writeValueAsString(Map.of("path", "scenarios/a:b.yaml", "content", "x: 1\n")), es);
         assertThat(json(badName).get("message").asString()).isEqualTo(
-                "'a:b.yaml' no es un nombre de archivo: use letras, dígitos, espacios, - y _, sin / \\ .. ni :.");
+                "'a:b.yaml' no es un nombre de archivo: use letras, dígitos, espacios, - y _, sin / \\ .. : ni #.");
     }
 
     @Test
@@ -428,7 +428,7 @@ class FilesControllerTest {
         // YAML would read it as something else (a comment, null, a boolean, a number, a date)
         Map<String, String> names = new LinkedHashMap<>();
         names.put("disable-user", "disable-user");
-        names.put("#1 [x]", "\"#1 [x]\"");
+        names.put("[x] 1", "\"[x] 1\"");
         names.put("null", "\"null\"");
         names.put("Yes", "\"Yes\"");
         names.put("1.50", "\"1.50\"");

@@ -344,7 +344,7 @@ class WorkspaceFilesTest {
                 "scenarios/Com9.yaml", "scenarios/lpt1.yaml", "scenarios/LPT9.yaml", "scenarios/con.backup.yaml",
                 "scenarios/a*b.yaml", "scenarios/a?b.yaml", "scenarios/a\"b.yaml", "scenarios/a<b.yaml",
                 "scenarios/a>b.yaml", "scenarios/a|b.yaml", "scenarios/a .yaml", "scenarios/a..yaml",
-                "scenarios/a.b..yaml"}) {
+                "scenarios/a.b..yaml", "scenarios/a#b.yaml"}) {
             assertProblem(() -> files.createScenario(path, "x: 1\n"), Problem.BAD_NAME);
         }
         for (String path : new String[] {"../x.yaml", "scenarios/../config/a.yaml", "config/a.yaml", "a.yaml",

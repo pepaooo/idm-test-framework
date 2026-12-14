@@ -47,12 +47,21 @@ context the scenario starts, which any run pays.
 ./mvnw -pl idm-test-scenarios -am test -Dtest=YamlScenarioTest -Dsurefire.failIfNoSpecifiedTests=false -Dscenario=provisioning-user-to-ldap.yaml
 ./mvnw -pl idm-test-scenarios -am test -Dtest=YamlScenarioTest -Dsurefire.failIfNoSpecifiedTests=false -Dscenario='provisioning-*'
 
+# One test case of a group file: a file glob, then # and a glob on the case name
+./mvnw -pl idm-test-scenarios -am test -Dtest=YamlScenarioTest -Dsurefire.failIfNoSpecifiedTests=false -Dscenario='group-user-lifecycle-in-ldap#modify*'
+
 # Debug logging
 ./mvnw test -Dlogging.level.com.idm.test=DEBUG
 ```
 
 `-Dscenario` matches file names with or without `.yaml`. A blank value, an invalid glob, or a
 pattern that matches nothing fails the run instead of running zero scenarios.
+
+A group file (several named test cases in one file, see the
+[authoring guide](../guides/scenario-authoring.md#test-groups-several-test-cases-in-one-file)) runs
+each test case as its own JUnit test, named after the case, inside a container named after the
+file. Without a `#`, the pattern selects every case of the matching files. The part after the
+first `#` is a glob on the case name; write `\#` for a `#` that is part of a file name.
 
 ### Skipping the upstream build
 
@@ -237,6 +246,8 @@ A jar built after that serves the new app, and so does `idmtest ui` started from
   a failed step or cleanup entry also has `failureKind` (`FINDING` or `SETUP`), verify steps have
   `checks` (expected vs found) and waited steps a `waitHistory`. Field list and the finding/setup
   rule: [writing-scenarios.md, section 9](writing-scenarios.md#9-results).
+  A test case of a group file is one record with `group` and `testCase` set, and each of its
+  steps has `section` (`setup` or `steps`); single-test files have none of these fields.
   Parameters are not redacted; keep secrets in target settings, not in scenario YAML.
 - Each run also writes an HTML report beside its results file, e.g. `idm-test-scenarios/target/real-environment-report.html`; see the authoring reference, section 9.
 - The report is in English unless you ask for Spanish; the setting is read once per run:

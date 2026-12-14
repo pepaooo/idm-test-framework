@@ -34,9 +34,9 @@ YAML and compiled test classes are inputs. JSON and Surefire reports are file ou
 
 | Building block | Responsibility | Source |
 |---|---|---|
-| JUnit adapter | Discover/validate files, select them with `-Dscenario`, construct registry, run dynamic tests, write results | [YamlScenarioTest](../../idm-test-scenarios/src/test/java/com/idm/test/scenarios/engine/YamlScenarioTest.java) (embedded run), [ScenarioSupport](../../idm-test-scenarios/src/test/java/com/idm/test/scenarios/engine/ScenarioSupport.java) (shared helpers) |
+| JUnit adapter | Discover/validate files, select them (or a group's test cases, `file#case`) with `-Dscenario`, construct registry, run dynamic tests, write results | [YamlScenarioTest](../../idm-test-scenarios/src/test/java/com/idm/test/scenarios/engine/YamlScenarioTest.java) (embedded run), [ScenarioSupport](../../idm-test-scenarios/src/test/java/com/idm/test/scenarios/engine/ScenarioSupport.java) (shared helpers) |
 | Other runners | The same adapter against containers, or against a real lab behind five guards | [ContainerScenarios](../../idm-test-scenarios/src/test/java/com/idm/test/scenarios/engine/ContainerScenarios.java), [RealEnvironmentScenarios](../../idm-test-scenarios/src/test/java/com/idm/test/scenarios/engine/RealEnvironmentScenarios.java) |
-| Loader | Parse YAML into scenario records | [ScenarioLoader](../../idm-test-engine/src/main/java/com/idm/test/engine/ScenarioLoader.java) |
+| Loader | Parse YAML into scenario records; a group file is expanded into one ordinary scenario per test case, validated per case ([ADR 0010](decisions/0010-test-groups-expand-at-load.md)) | [ScenarioLoader](../../idm-test-engine/src/main/java/com/idm/test/engine/ScenarioLoader.java), [ScenarioFiles](../../idm-test-engine/src/main/java/com/idm/test/engine/ScenarioFiles.java) |
 | Validator | Check known steps, parameters, references and expression syntax | [ScenarioValidator](../../idm-test-engine/src/main/java/com/idm/test/engine/ScenarioValidator.java) |
 | Engine | Scope, ordered execution, waiting, capture and cleanup lifecycle | [ScenarioEngine](../../idm-test-engine/src/main/java/com/idm/test/engine/ScenarioEngine.java) |
 | Value handling | Fixture generation, interpolation and restricted expression evaluation | [Engine source directory](../../idm-test-engine/src/main/java/com/idm/test/engine/) |

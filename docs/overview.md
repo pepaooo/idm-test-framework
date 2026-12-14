@@ -52,7 +52,9 @@ The bundled example adds an expression for a display name. Expressions compute v
 
 ## What happens during a run?
 
-1. JUnit discovers scenario files and validates them before their steps run.
+1. JUnit discovers scenario files and validates them before their steps run. A file holds one
+   test, or a group of named test cases that share setup and cleanup; each test case runs as its
+   own scenario.
 2. The engine prepares data, resolves each step's values, and executes steps in order.
 3. Assertions with `wait` poll until success or timeout. A failed step stops later steps.
 4. The engine attempts registered cleanup and returns a structured result.

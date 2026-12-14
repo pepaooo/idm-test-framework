@@ -1338,6 +1338,11 @@ Each run writes a JSON results file in `idm-test-scenarios/target/`:
 | `real-environment-results.json` | `RealEnvironmentScenarios` and `ContainerScenarios` |
 | `multi-directory-results.json` | `MultiDirectoryScenarioTest` |
 
+Each record is one scenario: a single-test file, or one test case of a group file. A test case's
+record also has `group` (the group's name) and `testCase` (the case's name), and each of its steps
+has `section`: `setup` for a step from the group's or the case's setup, `steps` for the case's own.
+Single-test files have none of these three fields, so their records are unchanged.
+
 **The HTML report.** Beside each results file, the run writes a report you can open in any
 browser, attach or e-mail: `scenario-report.html`, `real-environment-report.html` or
 `multi-directory-report.html`. It is one file with nothing loaded from outside, and it is
@@ -1360,6 +1365,8 @@ rewritten after every scenario, so an interrupted run still has one.
   appears as `\"` or `\\` in JSON text): a password sent under an ordinary key such as
   `newValue` is masked too. Any other secret written into a description, a message, or a value under
   an ordinary key appears as written — keep secrets in target and database settings.
+- **Group files:** the test cases of a group appear together under the file, with a passed /
+  failed / total summary for the group; steps that came from a setup carry a **setup** tag.
 - **Printing** or saving as PDF expands every scenario.
 
 **Evidence.** Under each step the report shows what the step sent and received, in an

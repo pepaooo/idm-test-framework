@@ -11,7 +11,6 @@ import com.idm.test.runner.ui.PlainSecretLint;
 import com.idm.test.wiring.DirectoryScenarioSource;
 import com.idm.test.wiring.EngineFactory;
 import com.idm.test.wiring.ScenarioGlob;
-import com.idm.test.wiring.ScenarioPattern;
 import com.idm.test.wiring.ScenarioSelection;
 import com.idm.test.wiring.ScenarioSelection.Selection;
 import com.idm.test.wiring.StepRegistry;
@@ -21,11 +20,8 @@ import java.io.InputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 
 /** {@code idmtest validate}: loads and validates scenarios; starts no Spring context and connects to nothing. */
 public final class ValidateCommand {
@@ -76,30 +72,7 @@ public final class ValidateCommand {
         if (selection.files().isEmpty()) {
             throw new UsageException(Message.of("runner.guard.noScenariosIn", source.describe()));
         }
-        return inPatternOrder(selection, given);
-    }
-
-    /**
-     * The files in the order of the first pattern that names each (folder order among the files of
-     * one pattern), as a run has always taken them; each file's cases keep their order.
-     */
-    private static Selection inPatternOrder(Selection selection, List<String> patterns) {
-        if (patterns.size() < 2) {
-            return selection;
-        }
-        List<String> fileGlobs = patterns.stream().map(pattern -> ScenarioPattern.parse(pattern).file()).toList();
-        Map<String, Integer> first = new HashMap<>();
-        for (ScenarioFile file : selection.files()) {
-            int index = 0;
-            while (index < fileGlobs.size()
-                    && ScenarioGlob.select(List.of(file.sourceName()), fileGlobs.get(index)).isEmpty()) {
-                index++;
-            }
-            first.put(file.sourceName(), index);
-        }
-        List<ScenarioFile> files = new ArrayList<>(selection.files());
-        files.sort(Comparator.comparing(file -> first.get(file.sourceName())));
-        return new Selection(files, selection.unmatched());
+        return selection;
     }
 
     /**

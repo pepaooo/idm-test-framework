@@ -205,7 +205,7 @@ class RunCommandTest {
         assertThat(folder.resolve("run.log")).isRegularFile();
         assertThat(out()).contains("✔ provisioning-user-to-ldap.yaml  ", "✔ provisioning-user-to-database.yaml  ");
         assertThat(out().strip()).endsWith(
-                "2 scenarios: 2 passed, 0 failed · report: reports/" + RUN_ID + "/report.html");
+                "2 tests: 2 passed, 0 failed · report: reports/" + RUN_ID + "/report.html");
         String log = Files.readString(folder.resolve("run.log"));
         assertThat(log).contains("provisioning-user-to-ldap.yaml", "Configuring LDAP directory");
         for (String text : List.of(log, out() + err(), Files.readString(folder.resolve("results.json")),
@@ -245,7 +245,7 @@ class RunCommandTest {
 
         assertThat(exit).as(out() + err()).isEqualTo(ExitCodes.FAILED);
         assertThat(out()).contains("✔ provisioning-user-to-ldap.yaml  ", "✖ wrong-sn.yaml  ", " — ",
-                "2 scenarios: 1 passed, 1 failed · report: reports/" + RUN_ID + "/report.html");
+                "2 tests: 1 passed, 1 failed · report: reports/" + RUN_ID + "/report.html");
         assertThat(out().lines().filter(l -> l.startsWith("✖ wrong-sn.yaml")).findFirst().orElseThrow())
                 .endsWith(" · finding");
         String results = Files.readString(runFolder(ws).resolve("results.json"));
@@ -264,7 +264,7 @@ class RunCommandTest {
 
         assertThat(exit).as(out() + err()).isEqualTo(ExitCodes.FAILED);
         assertThat(out()).contains("✖ a-bad.yaml  0 ms — ", "no.such.step", "✔ rest/account.yaml  ",
-                "2 scenarios: 1 passed, 1 failed");
+                "2 tests: 1 passed, 1 failed");
         assertThat(out().lines().filter(l -> l.startsWith("✖ a-bad.yaml")).findFirst().orElseThrow())
                 .endsWith(" · setup problem");
         Path folder = runFolder(ws);
@@ -282,7 +282,7 @@ class RunCommandTest {
 
         assertThat(exit).as(out() + err()).isEqualTo(ExitCodes.FAILED);
         assertThat(out()).contains("✖ wrong-sn.yaml  ",
-                "1 escenarios: 0 superados, 1 fallidos · informe: reports/" + RUN_ID + "/report.html");
+                "1 prueba: 0 superadas, 1 fallidas · informe: reports/" + RUN_ID + "/report.html");
         String failureLine = out().lines().filter(l -> l.startsWith("✖ ")).findFirst().orElseThrow();
         assertThat(failureLine).doesNotContain("expected").doesNotContain("Step ").endsWith(" · hallazgo");
         assertThat(Files.readString(runFolder(ws).resolve("report.html"))).contains("lang=\"es\"");
@@ -416,7 +416,7 @@ class RunCommandTest {
         int exit = run(ws, "--profile", "lab", "--locale", "es");
 
         assertThat(exit).as(out() + err()).isEqualTo(ExitCodes.OK);
-        assertThat(out()).contains("1 escenarios: 1 superados, 0 fallidos · informe: reports/" + RUN_ID + "/report.html");
+        assertThat(out()).contains("1 prueba: 1 superadas, 0 fallidas · informe: reports/" + RUN_ID + "/report.html");
         assertThat(Files.readString(runFolder(ws).resolve("report.html"))).contains("lang=\"es\"");
     }
 
@@ -605,7 +605,7 @@ class RunCommandTest {
 
             assertThat(exit).as(out() + err()).isEqualTo(ExitCodes.FAILED);
             assertThat(out()).contains("✖ a-unreadable.yaml  0 ms — ", "✔ provisioning-user-to-ldap.yaml  ",
-                    "2 scenarios: 1 passed, 1 failed");
+                    "2 tests: 1 passed, 1 failed");
             assertThat(Files.readString(runFolder(ws).resolve("results.json"))).contains("a-unreadable.yaml");
         } finally {
             Files.setPosixFilePermissions(unreadable, PosixFilePermissions.fromString("rw-------"));
@@ -678,7 +678,7 @@ class RunCommandTest {
         assertThat(exit).as(out() + err()).isEqualTo(ExitCodes.OK);
         assertThat(out()).contains("✔ " + GROUP + " › create - attributes  ",
                 "✔ " + GROUP + " › modify - department  ", "✔ " + GROUP + " › override - no setup  ",
-                "✔ " + GROUP + " › fixture override  ", "4 scenarios: 4 passed, 0 failed");
+                "✔ " + GROUP + " › fixture override  ", "4 tests: 4 passed, 0 failed");
         assertThat(out().lines().filter(line -> line.startsWith("✔ "))).hasSize(4);
         assertThat(Files.readString(runFolder(ws).resolve("results.json")))
                 .contains("\"testCase\" : \"modify - department\"");
@@ -696,7 +696,7 @@ class RunCommandTest {
         assertThat(exit).as(out() + err()).isEqualTo(ExitCodes.OK);
         assertThat(out().lines().filter(line -> line.startsWith("✔ ") || line.startsWith("✖ ")))
                 .singleElement().asString().startsWith("✔ " + GROUP + " › modify - department  ");
-        assertThat(out()).contains("1 scenarios: 1 passed, 0 failed");
+        assertThat(out()).contains("1 test: 1 passed, 0 failed");
     }
 
     @Test
@@ -725,7 +725,7 @@ class RunCommandTest {
 
         assertThat(exit).as(out() + err()).isEqualTo(ExitCodes.OK);
         assertThat(err()).contains("secrets.env is tracked by Git; remove it with 'git rm --cached secrets.env'");
-        assertThat(out()).contains("1 scenarios: 1 passed, 0 failed");
+        assertThat(out()).contains("1 test: 1 passed, 0 failed");
     }
 
     @Test
@@ -738,7 +738,7 @@ class RunCommandTest {
 
         assertThat(exit).as(out() + err()).isEqualTo(ExitCodes.OK);
         assertThat(runFolder(ws).resolve("report.html")).isRegularFile();
-        assertThat(out()).contains("1 scenarios: 1 passed, 0 failed · report: reports/" + RUN_ID + "/report.html");
+        assertThat(out()).contains("1 test: 1 passed, 0 failed · report: reports/" + RUN_ID + "/report.html");
     }
 
     // --- drivers ------------------------------------------------------------------------------

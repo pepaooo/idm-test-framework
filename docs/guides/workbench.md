@@ -137,11 +137,11 @@ this computer only".
   problem); a scenario counted as stopped never changes it (a stop after a real finding shows that
   finding), and a scenario with no finished run has no badge; files
   with unsaved edits show ●; `secrets.env` shows a lock and never opens. **Add files**, or dropping
-  `.yaml`/`.yml` files on the tree, copies them into `scenarios/` (up to 2 MB each; a `#` in a name becomes `_`); a file of the same
-  name is never overwritten: the copy becomes `name (2).yaml`. **New scenario** and **Duplicate**
-  create a scenario from scratch or from another one (see [Create and duplicate
-  scenarios](#create-and-duplicate-scenarios)); **Delete** removes one (see [Delete a
-  scenario](#delete-a-scenario)).
+  `.yaml`/`.yml` files on the tree, copies them into `scenarios/` (up to 2 MB each; a `#` in a name
+  becomes `_`); a file of the same name is never overwritten: the copy becomes `name (2).yaml`.
+  **New scenario** and **Duplicate** create a scenario from scratch or from another one (see
+  [Create and duplicate scenarios](#create-and-duplicate-scenarios)); **Delete** removes one (see
+  [Delete a scenario](#delete-a-scenario)).
 - **Test groups in the tree.** A scenario file that holds several test cases (`tests:`, see [Test
   groups](scenario-authoring.md#test-groups-several-test-cases-in-one-file)) unfolds to one row per
   test case, each with the badge of its own last result and a ▶ button that runs that case alone. The
@@ -438,10 +438,11 @@ profiles. Not offered in a read-only tab.
   `scenarios/` (`config/`, `reports/`) are not selected: the menu then offers the open scenario's
   folder. A folder without scenarios shows it disabled with (0), and the selection is not kept after a
   reload. Selecting a folder never changes what **▶ Run** runs: the scenario in the active tab.
-- In the run panel and in the results a group's case reads `file › case`. Steps that came from the
-  group's (or the case's own) setup carry a "setup" tag, so you see where the case's own steps start.
-  Each case is its own result and counts on its own in the end line: a group of five cases is five
-  results. Copy finding labels the case the same way.
+- In the run panel and in the results a group's case reads `file › case`. A file whose name still
+  holds `#` (it no longer loads; rename it) is split the same way: `a#b.yaml` reads `a › b.yaml`.
+  Steps that came from the group's (or the case's own) setup carry a "setup" tag, so you see where
+  the case's own steps start. Each case is its own result and counts on its own in the end line: a
+  group of five cases is five results. Copy finding labels the case the same way.
 - During a run the panel shows "Running all · 3 of 5", each scenario's state (passed, finding, setup
   problem, running "step 2 of 4…", waiting), and **■ Stop**. The tree marks every scenario of the
   run: ◌ running, ○ waiting, then its result badge as it finishes. One run at a time: a second start
@@ -455,7 +456,7 @@ profiles. Not offered in a read-only tab.
   `results.json` masks only the `secrets.env` values and keeps the other resolved parameters as they
   were, as for `idmtest run`. The interrupted scenario reads "stopped" with the warning ! (never the
   red of a setup problem), and scenarios the run never reached read "not run". The end line counts
-  each on its own, for example "5 scenarios: 2 passed, 1 finding, 1 stopped, 1 not run"; a run stopped
+  each on its own, for example "5 tests: 2 passed, 1 finding, 1 stopped, 1 not run"; a run stopped
   between two scenarios ends with "· stopped". A scenario whose step had already failed before the
   stop counts as that finding or setup problem, and still lists its skipped cleanup. A scenario
   counted as stopped never changes the tree's badge: it keeps the badge of its last run that

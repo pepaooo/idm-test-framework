@@ -1,6 +1,7 @@
 package com.idm.test.wiring;
 
 import com.idm.test.engine.ScenarioValidator;
+import com.idm.test.engine.model.ScenarioFile;
 import com.idm.test.engine.model.TestCase;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -187,5 +188,17 @@ class ScenarioSelectionTest {
             assertThat(file.problems()).singleElement()
                     .satisfies(problem -> assertThat(problem.getMessage()).contains("may not contain \"#\""));
         });
+    }
+
+    @Test
+    @DisplayName("Should take files in the order of the first pattern that names each")
+    void testPatternOrder(@TempDir Path root) throws IOException {
+        for (String name : List.of("a.yaml", "b1.yaml", "b2.yaml")) {
+            write(root, name, "name: s\nsteps:\n  - ldap.verify: { dn: \"cn=s\", expect: { sn: S } }\n");
+        }
+
+        assertThat(load(root, "b*", "a*", "b1*").files()).extracting(ScenarioFile::sourceName)
+                .containsExactly("b1.yaml", "b2.yaml", "a.yaml");
+        assertThat(load(root, "a*").files()).extracting(ScenarioFile::sourceName).containsExactly("a.yaml");
     }
 }

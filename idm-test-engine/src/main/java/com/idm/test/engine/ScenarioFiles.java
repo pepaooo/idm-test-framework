@@ -114,7 +114,7 @@ public final class ScenarioFiles {
     private static ValidationException checkGroupCleanup(
             ScenarioGroup group, String sourceName, ScenarioValidator validator) {
         Set<String> known = new LinkedHashSet<>(group.fixtures().keySet());
-        known.addAll(bindings(group.setup()));
+        known.addAll(ScenarioValidator.boundNames(group.setup()));
         try {
             validator.validateCleanup(group.cleanup(), known, sourceName);
             return null;
@@ -193,19 +193,6 @@ public final class ScenarioFiles {
         return problem.where()
                 .map(where -> ValidationException.inTestCase(sourceName, null, part, where))
                 .orElse(problem);
-    }
-
-    /** The names a list of steps binds: every {@code as:} and every {@code set:} entry. */
-    private static Set<String> bindings(List<StepSpec> steps) {
-        Set<String> names = new LinkedHashSet<>();
-        for (StepSpec step : steps) {
-            if (SET_STEP.equals(step.type())) {
-                step.params().keySet().stream().filter(name -> !"description".equals(name)).forEach(names::add);
-            } else if (step.params().get("as") != null) {
-                names.add(String.valueOf(step.params().get("as")));
-            }
-        }
-        return names;
     }
 
     private static List<StepSpec> concat(List<StepSpec> first, List<StepSpec> second) {

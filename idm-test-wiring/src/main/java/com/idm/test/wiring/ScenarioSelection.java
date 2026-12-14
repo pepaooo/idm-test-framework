@@ -11,8 +11,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /** Which files and test cases a run covers, from {@code file-glob[#case-glob]} patterns. */
@@ -44,8 +47,10 @@ public final class ScenarioSelection {
     }
 
     /**
-     * No patterns selects everything. A pattern with a case part keeps only the matching cases of the
-     * files its file part matches; a broken file stays, with its one problem.
+     * No patterns selects everything, in folder order. A pattern with a case part keeps only the matching
+     * cases of the files its file part matches; a broken file stays, with its one problem. Files come in
+     * the order of the first pattern that names each, in folder order among the files of one pattern;
+     * each file's cases keep their order.
      *
      * @throws ScenarioGlob.InvalidPatternException for a bad pattern
      */
@@ -62,11 +67,14 @@ public final class ScenarioSelection {
         List<ScenarioPattern> parsed = patterns.stream().map(ScenarioPattern::parse).toList();
         Set<String> matchedPatterns = new HashSet<>();
         List<ScenarioFile> files = new ArrayList<>();
+        // each file's place: the first pattern that names it
+        Map<String, Integer> firstPattern = new HashMap<>();
         for (String name : names) {
             List<ScenarioPattern> hits = new ArrayList<>();
-            for (ScenarioPattern pattern : parsed) {
-                if (!ScenarioGlob.select(List.of(name), pattern.file()).isEmpty()) {
-                    hits.add(pattern);
+            for (int i = 0; i < parsed.size(); i++) {
+                if (!ScenarioGlob.select(List.of(name), parsed.get(i).file()).isEmpty()) {
+                    hits.add(parsed.get(i));
+                    firstPattern.putIfAbsent(name, i);
                 }
             }
             if (hits.isEmpty()) {
@@ -113,6 +121,8 @@ public final class ScenarioSelection {
                 unmatched.add(patterns.get(i));
             }
         }
+        // stable: folder order among the files of one pattern
+        files.sort(Comparator.comparing(file -> firstPattern.get(file.sourceName())));
         return new Selection(files, unmatched);
     }
 

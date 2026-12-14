@@ -254,7 +254,7 @@ runs the scenarios in name order:
 ```
 ✔ users/create.yaml  2.1 s
 ✖ users/disable.yaml  5.3 s — <what failed, in the run's language> · finding
-2 scenarios: 1 passed, 1 failed · report: reports/20261016-093012-lab/report.html
+2 tests: 1 passed, 1 failed · report: reports/20261016-093012-lab/report.html
 ```
 
 A failed scenario ends with `· finding` when the lab answered, just not as the scenario expects, and
@@ -270,7 +270,7 @@ and the totals count test cases, not files:
 ```
 ✔ users/appa.yaml › create - success  2.1 s
 ✖ users/appa.yaml › modify - department  5.3 s — <what failed> · finding
-2 scenarios: 1 passed, 1 failed · report: reports/20261016-093012-lab/report.html
+2 tests: 1 passed, 1 failed · report: reports/20261016-093012-lab/report.html
 ```
 
 A problem in one test case fails that case only; the other cases of the file still run. A problem in
@@ -305,13 +305,15 @@ idmtest run --profile lab --scenario 'users/appa#create - success'
 The part after the first unescaped `#` is a glob over the case name as plain text: case-sensitive,
 `*` and `?` match any character (including `/`), and `[...]`, `[!...]`, `{a,b}` and `\` escapes work.
 Without `#`, every case of the matching files runs. A pattern that matches no test case ends the run
-with exit code 2, so a typo never passes by running nothing. A single-test file has no case name, so a pattern with a case part matches nothing in it.
-The checks before the run (drivers, placeholders) look only at the selected test cases. Quote the
-pattern: a shell treats an unquoted `#` as the start of a comment.
+with exit code 2, so a typo never passes by running nothing. A single-test file has no case name, so
+a pattern with a case part matches nothing in it. The checks before the run (drivers, placeholders)
+look only at the selected test cases. Quote the pattern: a shell treats an unquoted `#` as the start
+of a comment.
 
 **Compatibility:** a `#` in `--scenario` now separates the file from the test case; before test groups
 it was an ordinary character of the file glob. A scenario file's path may not contain `#`: such a file
-is reported as invalid. Rename it.
+is reported as invalid. Rename it. Until you do, the workbench's run panel lists it split at its last
+`#`, as if it were a test case: `a#b.yaml` appears as `a › b.yaml`.
 
 Exit codes:
 

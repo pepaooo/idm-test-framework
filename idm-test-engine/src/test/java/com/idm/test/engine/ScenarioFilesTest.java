@@ -13,7 +13,6 @@ import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -68,6 +67,24 @@ class ScenarioFilesTest {
         assertThat(file.problems()).singleElement()
                 .satisfies(problem -> assertThat(((Message) problem.detail().args().getLast()).key())
                         .isEqualTo("validation.load.hashInName"));
+    }
+
+    @Test
+    @DisplayName("Should give an invalid single-test file one case with no scenario, its problem, and no cleanup of its own")
+    void testInvalidSingleFileCase() {
+        ScenarioFile file = read("""
+                name: single
+                steps:
+                  - no.such.step: { dn: "cn=a" }
+                """);
+
+        assertThat(file.cases()).singleElement().satisfies(only -> {
+            assertThat(only.valid()).isFalse();
+            assertThat(only.scenario()).isNull();
+            assertThat(only.problem()).isNotNull();
+            assertThat(only.caseCleanupSize()).isZero();
+            assertThat(only.key()).isEqualTo("g.yaml");
+        });
     }
 
     @Test

@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Renders a run's results as one self-contained HTML page: inline CSS and JavaScript, nothing
@@ -140,7 +141,7 @@ public final class HtmlReportWriter {
         Map<String, List<ScenarioResult>> byFile = new LinkedHashMap<>();
         results.forEach(result -> byFile.computeIfAbsent(result.sourceName(), file -> new ArrayList<>()).add(result));
         byFile.forEach((file, ofFile) -> {
-            if (ofFile.getFirst().group() == null) {
+            if (ofFile.stream().allMatch(result -> result.group() == null)) {
                 ofFile.forEach(scenario -> appendScenario(html, scenario, locale));
             } else {
                 appendGroup(html, file, ofFile, locale);
@@ -154,7 +155,7 @@ public final class HtmlReportWriter {
     private static void appendGroup(StringBuilder html, String file, List<ScenarioResult> cases, Locale locale) {
         long passed = cases.stream().filter(ScenarioResult::success).count();
         html.append("<section class=\"group\">\n<h2><span class=\"file\">").append(esc(file)).append("</span> ")
-                .append("<span class=\"group-name\">").append(esc(cases.getFirst().group())).append("</span> ")
+                .append("<span class=\"group-name\">").append(esc(cases.stream().map(ScenarioResult::group).filter(Objects::nonNull).findFirst().orElseThrow())).append("</span> ")
                 .append("<span class=\"counts\">")
                 .append(esc(label("report.group.summary", locale, passed, cases.size() - passed, cases.size())))
                 .append("</span></h2>\n");

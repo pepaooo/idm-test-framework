@@ -15,6 +15,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -67,6 +69,11 @@ class ScenarioSupportIsolationTest {
 
             Class<?> support = Class.forName(PACKAGE + "ScenarioSupport", true, loader);
             List<?> files = (List<?>) invoke(support, "scenarioFiles", new Class<?>[]{String.class}, "scenarios");
+            Class<?> validatorClass = Class.forName("com.idm.test.engine.ScenarioValidator", true, loader);
+            Object validator = validatorClass.getConstructor(Map.class, Set.class).newInstance(Map.of(), Set.of());
+            Object selection = invoke(support, "select", new Class<?>[]{String.class, String.class, validatorClass},
+                    "scenarios", null, validator);
+            List<?> selected = (List<?>) selection.getClass().getMethod("files").invoke(selection);
 
             Class<?> restProperties = Class.forName("com.idm.test.connector.rest.config.RestProperties", true, loader);
             Class<?> authenticator = Class.forName("com.idm.test.connector.rest.client.RestAuthenticator", true, loader);
@@ -80,6 +87,7 @@ class ScenarioSupportIsolationTest {
             registry.invoke(null, null, null, null, null, null, properties, withoutOAuth, null, null, null);
 
             assertThat(files).as("the helper path really ran").isNotEmpty();
+            assertThat(selected).as("selection read every scenario file").hasSize(files.size());
             assertThat(loader.hasLoaded(BASE)).as("BaseIntegrationTest loaded").isFalse();
             assertThat(loader.hasLoaded(YAML_TEST)).as("YamlScenarioTest loaded").isFalse();
         }

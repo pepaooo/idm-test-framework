@@ -67,14 +67,14 @@ class ValidateCommandTest {
         assertThat(StartedContexts.all()).as("validate starts no Spring application, so no web server")
                 .hasSize(before);
         assertThat(out()).contains("✔ good.yaml", "✖ bad.yaml — ", "no.such.step",
-                "2 scenarios: 1 valid, 1 invalid");
+                "2 tests: 1 valid, 1 invalid");
     }
 
     @Test
     @DisplayName("Should print the summary and validator message in Spanish with --locale es")
     void testSpanish() {
         assertThat(validate("--locale", "es")).isEqualTo(ExitCodes.FAILED);
-        assertThat(out()).contains("2 escenarios: 1 válidos, 1 no válidos", "✖ bad.yaml — ");
+        assertThat(out()).contains("2 pruebas: 1 válidas, 1 no válidas", "✖ bad.yaml — ");
         assertThat(out()).doesNotContain("unknown step type");
     }
 
@@ -114,7 +114,7 @@ class ValidateCommandTest {
     @DisplayName("Should validate only the selected scenario and exit 0")
     void testSelect() {
         assertThat(validate("--scenario", "good")).isEqualTo(ExitCodes.OK);
-        assertThat(out()).contains("✔ good.yaml", "1 scenarios: 1 valid, 0 invalid").doesNotContain("bad.yaml");
+        assertThat(out()).contains("✔ good.yaml", "1 test: 1 valid, 0 invalid").doesNotContain("bad.yaml");
     }
 
     @Test
@@ -161,7 +161,7 @@ class ValidateCommandTest {
                 .startsWith("✖ group.yaml — ").contains("no.such.step");
         assertThat(out().lines().filter(line -> line.startsWith("✔ ")))
                 .containsExactly("✔ group.yaml › own setup");
-        assertThat(out()).contains("3 scenarios: 1 valid, 2 invalid");
+        assertThat(out()).contains("3 tests: 1 valid, 2 invalid");
     }
 
     @Test
@@ -199,7 +199,7 @@ class ValidateCommandTest {
 
         assertThat(out().lines().filter(line -> line.startsWith("✖ "))).singleElement().asString()
                 .startsWith("✖ twice.yaml — ");
-        assertThat(out()).doesNotContain("✔").contains("1 scenarios: 0 valid, 1 invalid");
+        assertThat(out()).doesNotContain("✔").contains("1 test: 0 valid, 1 invalid");
     }
 
     @Test
@@ -221,7 +221,7 @@ class ValidateCommandTest {
         assertThat(validate("--scenario", "cases.yaml#*")).isEqualTo(ExitCodes.FAILED);
 
         assertThat(out()).contains("✔ cases.yaml › good one", "✖ cases.yaml › bad one — ",
-                "2 scenarios: 1 valid, 1 invalid");
+                "2 tests: 1 valid, 1 invalid");
     }
 
     @Test
@@ -243,7 +243,7 @@ class ValidateCommandTest {
         assertThat(validate("--scenario", "cases.yaml#good one")).as(out()).isEqualTo(ExitCodes.OK);
 
         assertThat(out()).doesNotContain("✖", "no.such.step")
-                .contains("✔ cases.yaml › good one", "1 scenarios: 1 valid, 0 invalid");
+                .contains("✔ cases.yaml › good one", "1 test: 1 valid, 0 invalid");
     }
 
     @Test
@@ -269,7 +269,7 @@ class ValidateCommandTest {
         assertThat(validate("--scenario", "group.yaml#own setup")).as(out()).isEqualTo(ExitCodes.OK);
 
         assertThat(out()).doesNotContain("✖", "no.such.step")
-                .contains("✔ group.yaml › own setup", "1 scenarios: 1 valid, 0 invalid");
+                .contains("✔ group.yaml › own setup", "1 test: 1 valid, 0 invalid");
     }
 
     @Test

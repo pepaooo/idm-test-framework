@@ -305,13 +305,15 @@ idmtest run --profile lab --scenario 'users/appa#create - success'
 The part after the first unescaped `#` is a glob over the case name as plain text: case-sensitive,
 `*` and `?` match any character (including `/`), and `[...]`, `[!...]`, `{a,b}` and `\` escapes work.
 Without `#`, every case of the matching files runs. A pattern that matches no test case ends the run
-with exit code 2, so a typo never passes by running nothing. A single-test file has no case name, so a pattern with a case part matches nothing in it.
-The checks before the run (drivers, placeholders) look only at the selected test cases. Quote the
-pattern: a shell treats an unquoted `#` as the start of a comment.
+with exit code 2, so a typo never passes by running nothing. A single-test file has no case name, so
+a pattern with a case part matches nothing in it. The checks before the run (drivers, placeholders)
+look only at the selected test cases. Quote the pattern: a shell treats an unquoted `#` as the start
+of a comment.
 
 **Compatibility:** a `#` in `--scenario` now separates the file from the test case; before test groups
 it was an ordinary character of the file glob. A scenario file's path may not contain `#`: such a file
-is reported as invalid. Rename it.
+is reported as invalid. Rename it. Until you do, a run lists it split at its last `#`, as if it were a
+test case: `a#b.yaml` appears as `a › b.yaml`.
 
 Exit codes:
 

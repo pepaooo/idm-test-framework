@@ -128,6 +128,24 @@ class ScenarioLoaderTest {
         }
     }
 
+    @Test
+    @DisplayName("Should close the stream when it refuses a path with #")
+    void testHashCheckClosesStream() {
+        boolean[] closed = {false};
+        java.io.InputStream in = new java.io.ByteArrayInputStream("name: x\n".getBytes(java.nio.charset.StandardCharsets.UTF_8)) {
+            @Override
+            public void close() {
+                closed[0] = true;
+            }
+        };
+        assertThatThrownBy(() -> ScenarioLoader.loadDocument(in, "a#b.yaml")).isInstanceOf(ValidationException.class);
+        assertThat(closed[0]).isTrue();
+
+        ValidationException e = catchThrowableOfType(ValidationException.class,
+                () -> ScenarioLoader.loadDocument(null, "a#b.yaml"));
+        assertThat(((Message) e.detail().args().getLast()).key()).isEqualTo("validation.load.hashInName");
+    }
+
     private static final String PASSWORD = "s3cret-probe";
 
     @Test

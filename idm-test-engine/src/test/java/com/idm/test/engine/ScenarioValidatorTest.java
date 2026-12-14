@@ -860,4 +860,18 @@ class ScenarioValidatorTest {
         assertThatCode(() -> validator.validate(withPassword("random-user", Map.of("policy", "usermgmt", "length", 14)), "p.yaml"))
                 .doesNotThrowAnyException();
     }
+
+    @Test
+    @DisplayName("Should name what a list of steps binds: set: keys but description, then as: values, in order")
+    void testBoundNames() {
+        Map<String, Object> set = new LinkedHashMap<>();
+        set.put("description", "x");
+        set.put("a", 1);
+        set.put("b", 2);
+        List<StepSpec> steps = List.of(new StepSpec("set", set),
+                new StepSpec("ldap.read", Map.of("dn", "cn=a", "as", "r")),
+                new StepSpec("ldap.verify", Map.of("dn", "cn=a")));
+
+        assertThat(ScenarioValidator.boundNames(steps)).containsExactly("a", "b", "r");
+    }
 }

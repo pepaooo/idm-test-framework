@@ -76,6 +76,7 @@ public final class ScenarioLoader {
     public static ScenarioDocument loadDocument(InputStream yaml, String sourceName) {
         if (sourceName != null && sourceName.indexOf('#') >= 0) {
             // '#' separates a file from a test case in selections and test keys
+            closeQuietly(yaml);
             throw new ValidationException(sourceName, Message.of("validation.load.hashInName"));
         }
         if (yaml == null) {
@@ -331,5 +332,16 @@ public final class ScenarioLoader {
         }
         int end = text.indexOf('\n');
         return (end >= 0 ? text.substring(0, end) : text).strip();
+    }
+
+    private static void closeQuietly(InputStream yaml) {
+        if (yaml == null) {
+            return;
+        }
+        try {
+            yaml.close();
+        } catch (IOException ignored) {
+            // the file is refused for its name; a failed close changes nothing about that
+        }
     }
 }

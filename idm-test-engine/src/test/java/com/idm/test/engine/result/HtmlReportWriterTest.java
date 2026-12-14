@@ -690,6 +690,16 @@ class HtmlReportWriterTest {
     }
 
     @Test
+    @DisplayName("Should group a file's results when any of them belongs to a group")
+    void testGroupFromAnyResult() {
+        ScenarioResult noGroup = new ScenarioResult("app.yaml", "app.yaml", false, 0, List.of(), "x");
+        String html = render(noGroup, groupCase("two", true));
+
+        assertThat(html.split("<section class=\"group\">", -1)).hasSize(2);
+        assertThat(html).contains("<span class=\"group-name\">App</span>");
+    }
+
+    @Test
     @DisplayName("A single-test file renders without a group section or setup markers")
     void testSingleFileHasNoGroup() {
         String html = render(passed(), failed());

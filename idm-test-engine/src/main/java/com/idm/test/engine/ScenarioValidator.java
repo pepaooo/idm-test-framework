@@ -132,20 +132,21 @@ public final class ScenarioValidator {
                     problem -> new ValidationException(sourceName, index, step.type(), problem));
 
             if (SET_STEP.equals(step.type())) {
-                Map<String, Object> names = new LinkedHashMap<>(step.params());
-                Object description = names.remove(DESCRIPTION);
+                List<String> names = boundNames(step);
+                Object description = step.params().get(DESCRIPTION);
                 if (names.isEmpty()) {
                     throw new ValidationException(sourceName, i, step.type(), Message.of("validation.set.empty"));
                 }
                 if (description != null) {
                     requireKnownReferences(description, known, sourceName, i, step.type());
                 }
-                for (Map.Entry<String, Object> entry : names.entrySet()) {
-                    requireWellFormedExpressions(entry.getValue(),
+                for (String name : names) {
+                    Object value = step.params().get(name);
+                    requireWellFormedExpressions(value,
                             problem -> new ValidationException(sourceName, index, step.type(), problem));
-                    requireKnownReferences(entry.getValue(), known, sourceName, i, step.type());
-                    requireFreshBinding(entry.getKey(), known, sourceName, i, step.type(), "set:");
-                    known.add(entry.getKey());   // later entries may read earlier ones
+                    requireKnownReferences(value, known, sourceName, i, step.type());
+                    requireFreshBinding(name, known, sourceName, i, step.type(), "set:");
+                    known.add(name);   // later entries may read earlier ones
                 }
                 continue;
             }
@@ -229,9 +230,7 @@ public final class ScenarioValidator {
                 }
             }
 
-            Object asRaw = step.params().get("as");
-            if (asRaw != null) {
-                String asName = String.valueOf(asRaw);
+            for (String asName : boundNames(step)) {
                 if (!IDENTIFIER.matcher(asName).matches()) {
                     throw new ValidationException(sourceName, i, step.type(), Message.of("validation.step.asInvalid", asName));
                 }
@@ -479,5 +478,24 @@ public final class ScenarioValidator {
             }
             throw new ValidationException(sourceName, e.detail());
         }
+    }
+
+    /**
+     * The names {@code steps} bind, in order: every key of a {@code set} step but {@code description},
+     * and every {@code as:} value. The one statement of which names a step binds; the checks above and
+     * the group cleanup's check ({@link ScenarioFiles}) both read it.
+     */
+    public static Set<String> boundNames(List<StepSpec> steps) {
+        Set<String> names = new LinkedHashSet<>();
+        steps.forEach(step -> names.addAll(boundNames(step)));
+        return names;
+    }
+
+    private static List<String> boundNames(StepSpec step) {
+        if (SET_STEP.equals(step.type())) {
+            return step.params().keySet().stream().filter(name -> !DESCRIPTION.equals(name)).toList();
+        }
+        Object as = step.params().get("as");
+        return as == null ? List.of() : List.of(String.valueOf(as));
     }
 }

@@ -8,7 +8,7 @@ import com.idm.test.wiring.EngineFactory;
 import com.idm.test.wiring.StepRegistry;
 import com.idm.test.wiring.RunInfos;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.DynamicNode;
 import org.junit.jupiter.api.TestFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
@@ -18,8 +18,9 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 /**
- * Runs every YAML scenario under src/test/resources/scenarios as its own test, or, when
- * {@code -Dscenario=<glob>} is set, only the files it selects (see {@link ScenarioSupport#select}).
+ * Runs every YAML scenario under src/test/resources/scenarios as its own test (a group file as a
+ * container with one test per test case), or, when {@code -Dscenario=<glob>[#<case-glob>]} is set, only the
+ * files and test cases it selects (see {@link ScenarioSupport#select}).
  * <p>
  * This is the adapter between the engine and JUnit. It is the only place that knows about
  * both: the engine takes its connectors by constructor, and Spring supplies them here.
@@ -35,7 +36,7 @@ class YamlScenarioTest extends BaseIntegrationTest {
 
     @TestFactory
     @DisplayName("Each scenario file runs as its own test")
-    Stream<DynamicTest> scenarios() throws Exception {
+    Stream<DynamicNode> scenarios() throws Exception {
         Map<String, StepType> registry = StepRegistry.of(
                 ldapDirectories, databaseConnector, roleServiceConnector,
                 resourceServiceConnector, idmRestConnector, restProperties, restAuthenticator, fileConnector,
@@ -43,8 +44,7 @@ class YamlScenarioTest extends BaseIntegrationTest {
         ScenarioValidator validator = EngineFactory.validator(registry);
         ScenarioEngine engine = EngineFactory.engine(registry, testDataGenerator, testExecutor, executorProperties);
 
-        return ScenarioSupport.buildTests(SCENARIO_DIR, ScenarioSupport.selectedScenarioFiles(SCENARIO_DIR),
-                validator, engine, RESULTS,
+        return ScenarioSupport.buildTests(ScenarioSupport.selectedScenarios(SCENARIO_DIR, validator), engine, RESULTS,
                 scenarios -> RunInfos.of("runner.name.embedded", environment, scenarios)).stream();
     }
 }

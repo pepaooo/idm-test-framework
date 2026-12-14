@@ -43,6 +43,8 @@ This is an **integration testing framework** for Identity Management (IdM) syste
 # Run one YAML scenario, or a glob-selected group (quote patterns containing * or braces)
 ./mvnw test -pl idm-test-scenarios -am -Dtest=YamlScenarioTest -Dsurefire.failIfNoSpecifiedTests=false -Dscenario=provisioning-user-to-ldap.yaml
 ./mvnw test -pl idm-test-scenarios -am -Dtest=YamlScenarioTest -Dsurefire.failIfNoSpecifiedTests=false -Dscenario='provisioning-*'
+# One test case of a group file (file glob, then # and a glob on the case name)
+./mvnw test -pl idm-test-scenarios -am -Dtest=YamlScenarioTest -Dsurefire.failIfNoSpecifiedTests=false -Dscenario='group-user-lifecycle-in-ldap#modify*'
 
 # Run the YAML corpus against OpenLDAP/PostgreSQL/WireMock containers (optional; needs Docker)
 ./mvnw test -pl idm-test-scenarios -am -Dtest=ContainerScenarios -Dsurefire.failIfNoSpecifiedTests=false

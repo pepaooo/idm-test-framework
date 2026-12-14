@@ -149,4 +149,89 @@ class ScenarioResultTest {
                 .isEqualTo(com.idm.test.engine.spi.FailureKind.SETUP);
         assertThat(cleanupOnly().failureKind()).isEqualTo(com.idm.test.engine.spi.FailureKind.FINDING);
     }
+
+    private static final com.idm.test.engine.model.TestCase MODIFY = new com.idm.test.engine.model.TestCase(
+            "app.yaml", "App", "modify", new com.idm.test.engine.model.Scenario("modify", null, null, List.of()),
+            null, 2, 0);
+
+    private static ScenarioResult fourSteps() {
+        List<StepResult> steps = new java.util.ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            steps.add(new StepResult(i, "ldap.verify", Map.of(), i != 3, 1, i != 3 ? "ok" : "boom", null, null));
+        }
+        return new ScenarioResult("modify", "app.yaml", false, 1, steps, null);
+    }
+
+    @Test
+    @DisplayName("A result of a single-test file carries no group, test case or section")
+    void testOldJsonReadsBack() throws Exception {
+        String json = """
+                {"name":"n","sourceName":"a.yaml","success":true,"durationMillis":1,
+                 "steps":[{"index":0,"type":"ldap.create","resolvedParams":{},"success":true,
+                 "durationMillis":1,"message":"ok","attempts":null,"waitedMillis":null,"description":null}],
+                 "cleanup":[],"failureDetail":null,"description":null}""";
+
+        ScenarioResult result = com.idm.test.engine.spi.JsonMappers.builder()
+                .disable(tools.jackson.databind.DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES).build()
+                .readValue(json, ScenarioResult.class);
+
+        assertThat(result.group()).isNull();
+        assertThat(result.testCase()).isNull();
+        assertThat(result.steps().getFirst().section()).isNull();
+        assertThat(result.key()).isEqualTo("a.yaml");
+        assertThat(result.label()).isEqualTo("a.yaml");
+    }
+
+    @Test
+    @DisplayName("Labelling a case's result sets its group, case and the section of each step")
+    void testLabelSetsSections() {
+        ScenarioResult labelled = MODIFY.label(fourSteps());
+
+        assertThat(labelled.group()).isEqualTo("App");
+        assertThat(labelled.testCase()).isEqualTo("modify");
+        assertThat(labelled.key()).isEqualTo("app.yaml#modify");
+        assertThat(labelled.label()).isEqualTo("app.yaml › modify");
+        assertThat(labelled.steps()).extracting(StepResult::section)
+                .containsExactly("setup", "setup", "steps", "steps");
+    }
+
+    @Test
+    @DisplayName("Labelling the result of a single-test file changes nothing")
+    void testLabelLeavesSingleAlone() {
+        com.idm.test.engine.model.TestCase single = new com.idm.test.engine.model.TestCase("a.yaml", null, null,
+                new com.idm.test.engine.model.Scenario("n", null, null, List.of()), null, 0, 0);
+        ScenarioResult result = fourSteps();
+
+        assertThat(single.label(result)).isEqualTo(result);
+        assertThat(single.label(result.steps().getFirst())).isEqualTo(result.steps().getFirst());
+    }
+
+    @Test
+    @DisplayName("A live step event gets only its section")
+    void testLabelStep() {
+        StepResult step = MODIFY.label(fourSteps().steps().get(2));
+
+        assertThat(step.section()).isEqualTo("steps");
+        assertThat(MODIFY.label(fourSteps().steps().get(1)).section()).isEqualTo("setup");
+    }
+
+    @Test
+    @DisplayName("The failure summary names the file and the case")
+    void testFailureSummaryNamesCase() {
+        assertThat(MODIFY.label(fourSteps()).failureSummary())
+                .startsWith("app.yaml › modify, step 4 (ldap.verify): boom");
+        assertThat(fourSteps().failureSummary()).startsWith("app.yaml, step 4");
+    }
+
+    @Test
+    @DisplayName("ResultText keeps group, test case and sections when it masks a result")
+    void testResultTextKeepsGroupFields() {
+        ScenarioResult masked = new ResultText(String::toUpperCase).result(MODIFY.label(fourSteps()));
+
+        assertThat(masked.group()).isEqualTo("App");
+        assertThat(masked.testCase()).isEqualTo("modify");
+        assertThat(masked.steps()).extracting(StepResult::section)
+                .containsExactly("setup", "setup", "steps", "steps");
+        assertThat(masked.steps().getFirst().message()).isEqualTo("OK");
+    }
 }

@@ -3,7 +3,7 @@ package com.idm.test.scenarios.engine;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.DynamicNode;
 import org.junit.jupiter.api.TestFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.annotation.DirtiesContext;
@@ -149,7 +149,7 @@ public class ContainerScenarios extends RealEnvironmentScenarios {
     @TestFactory
     @Override
     @DisplayName("Each container scenario file runs as its own test")
-    Stream<DynamicTest> scenarios() throws Exception {
+    Stream<DynamicNode> scenarios() throws Exception {
         requireBoundTo(ldapProperties.getUrl(), System.getProperty("idm.test.ldap.url"));
         return super.scenarios();
     }

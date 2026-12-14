@@ -848,6 +848,41 @@ class RealEnvironmentGuardsTest {
     }
 
     @Test
+    @DisplayName("checkSelected demands only what the selected test case uses, not its sibling's database")
+    void testCheckSelectedIgnoresUnselectedCase(@TempDir Path folder) throws IOException {
+        Files.writeString(folder.resolve("group.yaml"), """
+                name: grp
+                tests:
+                  - name: ldap only
+                    steps:
+                      - ldap.verify: { dn: "cn=a,ou=users", expect: { sn: A } }
+                  - name: needs db
+                    steps:
+                      - db.verify:
+                          database: appa
+                          query: "SELECT 1"
+                          expect: { rowCount: 1 }
+                """);
+        DirectoryScenarioSource source = new DirectoryScenarioSource(folder);
+        var selection = ScenarioSelection.load(source, List.of("group.yaml#ldap only"),
+                EngineFactory.validator(StepRegistry.forValidation()));
+        var everything = ScenarioSelection.load(source, List.of(),
+                EngineFactory.validator(StepRegistry.forValidation()));
+
+        assertThatCode(() -> RealEnvironmentGuards.checkSelected(target(REAL_LDAP, REAL_SOAP, "dev"), source,
+                selection.runnable(), Locale.ENGLISH, new RestProperties(), new DatabaseProperties(),
+                new SoapProperties(), new DelimitedFileConnector(Map.of()),
+                new CommandConnector(Map.of(), null), CommandApproval.NONE))
+                .doesNotThrowAnyException();
+        assertThatThrownBy(() -> RealEnvironmentGuards.checkSelected(target(REAL_LDAP, REAL_SOAP, "dev"), source,
+                everything.runnable(), Locale.ENGLISH, new RestProperties(), new DatabaseProperties(),
+                new SoapProperties(), new DelimitedFileConnector(Map.of()),
+                new CommandConnector(Map.of(), null), CommandApproval.NONE))
+                .isInstanceOf(RealEnvironmentGuards.Refusal.class)
+                .hasMessageContaining("appa");
+    }
+
+    @Test
     @DisplayName("check refuses an unset LDAP url for the selected scenario of a folder source")
     void testCheckRefusesUnsetLdapUrl(@TempDir Path folder) throws IOException {
         Files.writeString(folder.resolve("one.yaml"), """

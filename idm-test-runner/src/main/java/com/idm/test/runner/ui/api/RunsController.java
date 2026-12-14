@@ -1,5 +1,8 @@
 package com.idm.test.runner.ui.api;
 
+import com.idm.test.engine.ScenarioLoader;
+import com.idm.test.engine.model.ScenarioGroup;
+import com.idm.test.engine.model.TestCaseSpec;
 import com.idm.test.engine.result.PdfReportWriter;
 import com.idm.test.engine.result.RunFolder;
 import com.idm.test.engine.spi.Message;
@@ -9,6 +12,7 @@ import com.idm.test.runner.ui.RunSessions;
 import com.idm.test.runner.ui.UiSession;
 import com.idm.test.runner.ui.WorkspaceFiles;
 import com.idm.test.wiring.DirectoryScenarioSource;
+import com.idm.test.wiring.ScenarioGlob;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,6 +33,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import tools.jackson.databind.JsonNode;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -36,6 +41,8 @@ import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -50,9 +57,11 @@ import java.util.regex.Pattern;
  *       workspace and answers 202 {@code {runId}} (null when the run was refused before it had a folder;
  *       the events say why); 409 {@code ui.run.busy} while one is active, 409 {@code ui.workspace.switched}
  *       when another tab opened another workspace meanwhile. {@code scenarios} is a list of
- *       workspace-relative scenario paths, {@code "all"} (also when left out) or {@code {"folder":
- *       "scenarios/<sub>"}}; {@code onlyFindings} keeps those whose last result was a finding or a setup
- *       problem. {@code locale} ({@code en}, {@code es}) is the run's language, the UI's by default.</li>
+ *       workspace-relative scenario paths (a test case of a group file as
+ *       {@code scenarios/<path>#<case name>}), {@code "all"} (also when left out) or {@code {"folder":
+ *       "scenarios/<sub>"}}; {@code onlyFindings} keeps the tests (a group file's test cases one by one)
+ *       whose last result was a finding or a setup problem. {@code locale} ({@code en}, {@code es}) is the
+ *       run's language, the UI's by default.</li>
  *   <li>{@code GET /api/runs/current/events}: Server-Sent Events of the current or most recent run —
  *       those so far, then the new ones; the stream ends after the run's last event; 204 before any run.
  *       Events have ids {@code <process>.<run>:<index>}; with {@code Last-Event-ID} of the same run and process the stream
@@ -64,8 +73,8 @@ import java.util.regex.Pattern;
  *   <li>{@code POST /api/runs/current/stop} stops the active run at once (202 {@code {runId}}); 409
  *       {@code ui.run.none} when no run is active — a conflict with the workbench's state, like busy.</li>
  *   <li>{@code GET /api/runs/history?scenario=} the newest 200 runs of {@code reports/} (a run whose
- *       results file cannot be read has a null {@code result}), or the newest 10 of one scenario (unreadable
- *       ones left out), as {@code {runId, at, profile, result}}.</li>
+ *       results file cannot be read has a null {@code result}), or the newest 10 of one scenario or test case
+ *       ({@code scenarios/<path>#<case name>}; unreadable ones left out), as {@code {runId, at, profile, result}}.</li>
  *   <li>{@code GET /reports/<runId>/report.html} a run's report; 404 unless {@code runId} is a run id and
  *       the file's real location is in the workspace's {@code reports/<runId>/}.</li>
  *   <li>{@code GET /reports/<runId>/report.pdf?kind=summary|detailed} the run's PDF, built in memory on
@@ -142,8 +151,8 @@ class RunsController {
     @GetMapping("/api/runs/history")
     List<LastRuns.HistoryEntry> history(@RequestParam(required = false) String scenario) {
         Path workspace = workspace();
-        String name = scenario == null || scenario.isBlank() ? null : scenarioName(workspace, scenario);
-        return LastRuns.history(workspace, name, name == null ? HISTORY_ALL : HISTORY);
+        String key = scenario == null || scenario.isBlank() ? null : historyKey(workspace, scenario);
+        return LastRuns.history(workspace, key, key == null ? HISTORY_ALL : HISTORY);
     }
 
     @GetMapping("/reports/{runId}/" + REPORT)
@@ -252,29 +261,32 @@ class RunsController {
     // --- selection --------------------------------------------------------------------------------
 
     /**
-     * The scenario patterns for the run: none for all of them, else each chosen scenario's name, its
-     * glob characters escaped so that it matches only itself.
+     * The scenario patterns for the run: none for all of them, else each chosen test's pattern — its
+     * file's name, and for one test case {@code #} and the case's name — with glob characters escaped so
+     * that it matches only itself. With {@code onlyFindings}, a chosen group file stands for its test
+     * cases, and each test is kept by its own last result; a group file whose cases have no result, and
+     * whose newest result of the file as a whole is a finding or setup problem, is kept as the whole file.
      */
     private static List<String> select(Path workspace, JsonNode scenarios, boolean onlyFindings) {
         List<String> names = names(workspace);
-        List<String> chosen;
+        List<Chosen> chosen;
         String where = "scenarios/";
         boolean all = false;
         WorkspaceFiles files = new WorkspaceFiles(workspace);
         if (scenarios == null || scenarios.isNull() || scenarios.isString() && scenarios.asString().equals("all")) {
-            chosen = names;
+            chosen = files(names);
             all = true;
         } else if (scenarios.isArray() && !scenarios.isEmpty()) {
-            Set<String> set = new LinkedHashSet<>();
+            Set<Chosen> set = new LinkedHashSet<>();
             for (JsonNode path : scenarios) {
                 if (!path.isString()) {
                     throw ApiError.badRequest("runner.ui.request.invalid", "scenarios");
                 }
-                String name = scenarioName(workspace, path.asString());
-                if (!names.contains(name)) {
+                Chosen one = chosen(workspace, path.asString(), names);
+                if (one == null) {
                     throw new ApiError(HttpStatus.NOT_FOUND, Message.of("runner.ui.run.noSuchScenario", path.asString()));
                 }
-                set.add(name);
+                set.add(one);
             }
             chosen = List.copyOf(set);
         } else if (scenarios.isObject() && scenarios.size() == 1 && scenarios.path("folder").isString()) {
@@ -282,14 +294,35 @@ class RunsController {
             String prefix = under(files, folder);
             where = folder;
             all = prefix.isEmpty();
-            chosen = all ? names : names.stream().filter(name -> name.startsWith(prefix + "/")).toList();
+            chosen = files(all ? names : names.stream().filter(name -> name.startsWith(prefix + "/")).toList());
         } else {
             throw ApiError.badRequest("runner.ui.request.invalid", "scenarios");
         }
         if (onlyFindings) {
-            Map<String, LastRuns.Outcome> last = LastRuns.lastOutcomes(workspace, Set.copyOf(chosen));
-            chosen = chosen.stream().filter(name -> last.get(name) == LastRuns.Outcome.FINDING
-                    || last.get(name) == LastRuns.Outcome.SETUP).toList();
+            // each chosen test, and for a group file its file too: its cases' keys
+            Map<Chosen, List<Chosen>> tests = new LinkedHashMap<>();
+            Set<String> keys = new HashSet<>();
+            for (Chosen one : chosen) {
+                List<String> cases = one.testCase() == null ? testCases(workspace, one.file()) : List.of();
+                List<Chosen> of = cases.stream().map(name -> new Chosen(one.file(), name)).toList();
+                tests.put(one, of);
+                keys.add(one.key());
+                of.forEach(test -> keys.add(test.key()));
+            }
+            Map<String, LastRuns.Outcome> last = LastRuns.lastOutcomes(workspace, keys);
+            List<Chosen> kept = new ArrayList<>();
+            tests.forEach((one, cases) -> {
+                List<Chosen> found = cases.stream().filter(test -> foundSomething(last.get(test.key()))).toList();
+                boolean noCaseResult = cases.stream().allMatch(test -> last.get(test.key()) == null);
+                if (!found.isEmpty()) {
+                    kept.addAll(found);
+                } else if ((cases.isEmpty() || noCaseResult) && foundSomething(last.get(one.key()))) {
+                    // a single test, or a group file whose newest result is a failure of the file as a
+                    // whole (newer than any case's): it runs as the whole file
+                    kept.add(one);
+                }
+            });
+            chosen = kept;
             if (chosen.isEmpty()) {
                 throw ApiError.badRequest("runner.ui.run.noFindings");
             }
@@ -301,11 +334,78 @@ class RunsController {
         if (all) {
             return List.of();
         }
-        List<String> patterns = new ArrayList<>();
-        for (String name : chosen) {
-            patterns.add(escapeGlob(name));
+        return chosen.stream().map(Chosen::pattern).toList();
+    }
+
+    private static boolean foundSomething(LastRuns.Outcome outcome) {
+        return outcome == LastRuns.Outcome.FINDING || outcome == LastRuns.Outcome.SETUP;
+    }
+
+    /** A chosen test: a whole file ({@code testCase} null) or one test case of a group file. */
+    private record Chosen(String file, String testCase) {
+
+        /** The test key, as runs and their results name it. */
+        String key() {
+            return testCase == null ? file : file + "#" + testCase;
         }
-        return patterns;
+
+        String pattern() {
+            return testCase == null ? ScenarioGlob.escape(file)
+                    : ScenarioGlob.escape(file) + "#" + ScenarioGlob.escape(testCase);
+        }
+    }
+
+    private static List<Chosen> files(List<String> names) {
+        return names.stream().map(name -> new Chosen(name, null)).toList();
+    }
+
+    /**
+     * The test at the workspace-relative {@code path}: a scenario file, or {@code <file>#<case name>}
+     * for a test case of a group file (a case name never holds {@code #}, so the last one splits); null
+     * when there is no such file or case.
+     *
+     * @throws ApiError 400 when the path is not one under {@code scenarios/}
+     */
+    private static Chosen chosen(Path workspace, String path, List<String> names) {
+        int hash = path.lastIndexOf('#');
+        if (hash >= 0) {
+            String file = quietName(workspace, path.substring(0, hash));
+            if (file != null && names.contains(file)) {
+                String testCase = path.substring(hash + 1);
+                if (testCases(workspace, file).contains(testCase)) {
+                    return new Chosen(file, testCase);
+                }
+                // a file whose own name holds '#', or no such case
+                String whole = quietName(workspace, path);
+                return whole != null && names.contains(whole) ? new Chosen(whole, null) : null;
+            }
+        }
+        String name = scenarioName(workspace, path);
+        return names.contains(name) ? new Chosen(name, null) : null;
+    }
+
+    /** As {@link #scenarioName}, or null when {@code path} is not a scenario path. */
+    private static String quietName(Path workspace, String path) {
+        try {
+            return scenarioName(workspace, path);
+        } catch (ApiError e) {
+            return null;
+        }
+    }
+
+    /**
+     * The test case names of the group file {@code name}, in file order, read without validating it;
+     * none for a single-test file or a file that does not load.
+     */
+    private static List<String> testCases(Path workspace, String name) {
+        try (InputStream in = new DirectoryScenarioSource(workspace.resolve("scenarios")).open(name)) {
+            if (in != null && ScenarioLoader.loadDocument(in, name) instanceof ScenarioGroup group) {
+                return group.tests().stream().map(TestCaseSpec::name).toList();
+            }
+            return List.of();
+        } catch (IOException | RuntimeException e) {
+            return List.of();
+        }
     }
 
     /** The scenarios of the workspace, as the runner names them (paths under {@code scenarios/}). */
@@ -317,6 +417,20 @@ class RunsController {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /**
+     * The test key of {@code path} for its history: as {@link #chosen} when the scenario exists, else
+     * as written (a deleted file or case still has its runs).
+     */
+    private static String historyKey(Path workspace, String path) {
+        Chosen chosen = chosen(workspace, path, names(workspace));
+        if (chosen != null) {
+            return chosen.key();
+        }
+        int hash = path.lastIndexOf('#');
+        String file = hash >= 0 ? quietName(workspace, path.substring(0, hash)) : null;
+        return file != null ? file + path.substring(hash) : scenarioName(workspace, path);
     }
 
     /** The runner's name of the scenario at the workspace-relative {@code path}. */
@@ -334,18 +448,6 @@ class RunsController {
         } catch (WorkspaceFiles.FileException e) {
             throw ApiError.badRequest("runner.ui.file.badPath", e.subject());
         }
-    }
-
-    /** {@code name} as a glob that matches only {@code name}. */
-    static String escapeGlob(String name) {
-        StringBuilder out = new StringBuilder();
-        for (char c : name.toCharArray()) {
-            if ("*?[]{}\\".indexOf(c) >= 0) {
-                out.append('\\');
-            }
-            out.append(c);
-        }
-        return out.toString();
     }
 
     // --- helpers ------------------------------------------------------------------------------------

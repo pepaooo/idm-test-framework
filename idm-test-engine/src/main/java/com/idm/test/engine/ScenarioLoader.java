@@ -2,7 +2,10 @@ package com.idm.test.engine;
 
 import com.idm.test.engine.model.FixtureSpec;
 import com.idm.test.engine.model.Scenario;
+import com.idm.test.engine.model.ScenarioDocument;
+import com.idm.test.engine.model.ScenarioGroup;
 import com.idm.test.engine.model.StepSpec;
+import com.idm.test.engine.model.TestCaseSpec;
 import com.idm.test.engine.spi.Message;
 import org.snakeyaml.engine.v2.exceptions.Mark;
 import org.snakeyaml.engine.v2.exceptions.MarkedYamlEngineException;
@@ -14,9 +17,11 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -38,15 +43,36 @@ public final class ScenarioLoader {
                     + "|duplicate YAML directive|0)"
                     + "| character '\\\\t\\(TAB\\)' that cannot start any token\\..*");
 
+    private static final Set<String> GROUP_KEYS =
+            Set.of("name", "description", "fixtures", "setup", "cleanup", "tests");
+    private static final Set<String> TEST_KEYS =
+            Set.of("name", "description", "fixtures", "setup", "steps", "cleanup");
+
     private ScenarioLoader() {
     }
 
     /**
+     * Loads a file that holds a single test. A group file is refused with {@code validation.load.isGroup};
+     * use {@link #loadDocument} for either kind.
+     *
+     * @param yaml       the scenario file's contents; closed by this method
+     * @param sourceName the file name, used in error messages
+     */
+    public static Scenario load(InputStream yaml, String sourceName) {
+        return switch (loadDocument(yaml, sourceName)) {
+            case ScenarioDocument.Single single -> single.scenario();
+            case ScenarioGroup group -> throw new ValidationException(sourceName, Message.of("validation.load.isGroup"));
+        };
+    }
+
+    /**
+     * Loads a single-test file or a group file (one with top-level {@code tests:}).
+     *
      * @param yaml       the scenario file's contents; closed by this method
      * @param sourceName the file name, used in error messages
      */
     @SuppressWarnings("unchecked")
-    public static Scenario load(InputStream yaml, String sourceName) {
+    public static ScenarioDocument loadDocument(InputStream yaml, String sourceName) {
         if (yaml == null) {
             throw new ValidationException(sourceName, Message.of("validation.load.notFound"));
         }
@@ -67,12 +93,76 @@ public final class ScenarioLoader {
             throw new ValidationException(sourceName, Message.of("validation.load.nameRequired"));
         }
 
-        return new Scenario(
+        if (root.containsKey("tests")) {
+            return readGroup(root, name, sourceName);
+        }
+        return new ScenarioDocument.Single(new Scenario(
                 name,
                 asString(root.get("description")),
                 readFixtures(root.get("fixtures"), sourceName),
-                readSteps(root.get("steps"), sourceName, "steps"),
-                readSteps(root.get("cleanup"), sourceName, "cleanup"));
+                readSteps(root.get("steps"), sourceName, "steps", null, null),
+                readSteps(root.get("cleanup"), sourceName, "cleanup", null, null)));
+    }
+
+    private static ScenarioGroup readGroup(Map<String, Object> root, String name, String sourceName) {
+        if (root.containsKey("steps")) {
+            throw new ValidationException(sourceName, Message.of("validation.load.stepsAndTests"));
+        }
+        for (String key : root.keySet()) {
+            if (!GROUP_KEYS.contains(key)) {
+                throw new ValidationException(sourceName, Message.of("validation.load.groupUnknownKey", key));
+            }
+        }
+        if (!(root.get("tests") instanceof List<?> tests)) {
+            throw new ValidationException(sourceName, Message.of("validation.load.testsNotList"));
+        }
+        if (tests.isEmpty()) {
+            throw new ValidationException(sourceName, Message.of("validation.load.testsEmpty"));
+        }
+
+        List<TestCaseSpec> cases = new ArrayList<>();
+        Set<String> names = new HashSet<>();
+        for (int i = 0; i < tests.size(); i++) {
+            cases.add(readTestCase(tests.get(i), i + 1, names, sourceName));
+        }
+        return new ScenarioGroup(
+                name,
+                asString(root.get("description")),
+                readFixtures(root.get("fixtures"), sourceName),
+                readSteps(root.get("setup"), sourceName, "setup", null, "group-setup"),
+                readSteps(root.get("cleanup"), sourceName, "cleanup", null, "group-cleanup"),
+                cases);
+    }
+
+    private static TestCaseSpec readTestCase(Object raw, int position, Set<String> names, String sourceName) {
+        if (!(raw instanceof Map<?, ?> test)) {
+            throw new ValidationException(sourceName, Message.of("validation.load.testNotMap", position));
+        }
+        String name = asString(test.get("name"));
+        if (name == null || name.isBlank()) {
+            throw new ValidationException(sourceName, Message.of("validation.load.testNameRequired", position));
+        }
+        if (name.indexOf('#') >= 0 || name.indexOf('\n') >= 0 || name.indexOf('\r') >= 0) {
+            throw new ValidationException(sourceName, Message.of("validation.load.testNameInvalid", name));
+        }
+        if (!names.add(name)) {
+            throw new ValidationException(sourceName, Message.of("validation.load.testNameDuplicate", name));
+        }
+        for (Object key : test.keySet()) {
+            if (!TEST_KEYS.contains(String.valueOf(key))) {
+                throw new ValidationException(sourceName, Message.of("validation.load.testUnknownKey", name, key));
+            }
+        }
+        String path = "tests[" + position + "].";
+        return new TestCaseSpec(
+                name,
+                asString(test.get("description")),
+                readFixtures(test.get("fixtures"), sourceName),
+                // setup: present with no value means no setup, like []; absent means the group's
+                test.containsKey("setup") ? readSteps(test.get("setup"), sourceName, path + "setup", name, "setup")
+                        : null,
+                readSteps(test.get("steps"), sourceName, path + "steps", name, "steps"),
+                readSteps(test.get("cleanup"), sourceName, path + "cleanup", name, "cleanup"));
     }
 
     @SuppressWarnings("unchecked")
@@ -113,8 +203,14 @@ public final class ScenarioLoader {
         return result;
     }
 
+    /**
+     * Reads one section. {@code part} is null for a single-test file, else the part of the group it is
+     * ({@code group-setup}, {@code group-cleanup}, or a test case's {@code setup}, {@code steps},
+     * {@code cleanup}, with {@code testCase} its name), so a misshapen entry is framed by that part.
+     */
     @SuppressWarnings("unchecked")
-    private static List<StepSpec> readSteps(Object raw, String sourceName, String section) {
+    private static List<StepSpec> readSteps(Object raw, String sourceName, String section, String testCase,
+                                            String part) {
         if (raw == null) {
             return List.of();
         }
@@ -125,8 +221,14 @@ public final class ScenarioLoader {
         List<StepSpec> result = new ArrayList<>();
         for (int i = 0; i < steps.size(); i++) {
             Object element = steps.get(i);
+            boolean cleanup = section.endsWith("cleanup");
             if (!(element instanceof Map<?, ?> step) || step.size() != 1) {
-                throw new ValidationException(sourceName, Message.of("steps".equals(section)
+                if (part != null) {
+                    throw ValidationException.inTestCase(sourceName, testCase, part, new ValidationException.Where(
+                            cleanup ? ValidationException.Section.CLEANUP : ValidationException.Section.STEP,
+                            i, null, Message.of("validation.load.entryShape")));
+                }
+                throw new ValidationException(sourceName, Message.of(!cleanup
                         ? "validation.load.stepShape" : "validation.load.cleanupShape", i + 1));
             }
 
@@ -140,7 +242,12 @@ public final class ScenarioLoader {
                 paramsMap = (Map<String, Object>) params;
             } else {
                 Message message = Message.of("validation.load.paramsNotMap", params.getClass().getSimpleName());
-                throw "steps".equals(section)
+                if (part != null) {
+                    throw ValidationException.inTestCase(sourceName, testCase, part, new ValidationException.Where(
+                            cleanup ? ValidationException.Section.CLEANUP : ValidationException.Section.STEP,
+                            i, stepType, message));
+                }
+                throw !cleanup
                         ? new ValidationException(sourceName, i, stepType, message)
                         : ValidationException.forCleanup(sourceName, i, stepType, message);
             }

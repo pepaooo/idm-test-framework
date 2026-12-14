@@ -67,7 +67,6 @@ class ScenarioSupportIsolationTest {
 
             Class<?> support = Class.forName(PACKAGE + "ScenarioSupport", true, loader);
             List<?> files = (List<?>) invoke(support, "scenarioFiles", new Class<?>[]{String.class}, "scenarios");
-            invoke(support, "select", new Class<?>[]{List.class, String.class, String.class}, files, null, "scenarios");
 
             Class<?> restProperties = Class.forName("com.idm.test.connector.rest.config.RestProperties", true, loader);
             Class<?> authenticator = Class.forName("com.idm.test.connector.rest.client.RestAuthenticator", true, loader);

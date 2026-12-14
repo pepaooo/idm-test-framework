@@ -10,15 +10,16 @@ import java.util.Locale;
 /**
  * Hears a run as {@link RunService} runs it: the run, each scenario, each step (the engine's
  * {@link RunListener} events) and the end. Every text and message delivered is already masked with
- * the run's secret values, as the reports are. Scenario names are workspace-relative paths, as
- * {@code idmtest run} prints them.
+ * the run's secret values, as the reports are. A test is named by its test key: the scenario file's
+ * workspace-relative path, or {@code file#case} for a test case of a group file. Each finished step of
+ * a test case carries the section it came from ({@code setup} or {@code steps}).
  * <p>
  * A run ends with exactly one of {@link #runFinished} or {@link #refused}: refused before any
  * scenario when the run cannot start (settings, guards, drivers), or after some when it cannot go on.
- * A scenario that did not load or validate gets {@link #scenarioFinished} without
- * {@link #scenarioStarted}. Called on the thread running the service, in order; every method does
- * nothing by default. The overloads with more arguments are what the service calls; by default they
- * hand on to the shorter ones.
+ * A test that did not load or validate (an invalid test case, or a file broken as a whole) gets
+ * {@link #scenarioFinished} without {@link #scenarioStarted}. Called on the thread running the
+ * service, in order; every method does nothing by default. The overloads with more arguments are
+ * what the service calls; by default they hand on to the shorter ones.
  */
 public interface RunEvents extends RunListener {
 
@@ -29,7 +30,7 @@ public interface RunEvents extends RunListener {
     default void runFolder(String runId) {
     }
 
-    /** The run is about to run {@code scenarios}, in this order, in the folder {@code runId}. */
+    /** The run is about to run the tests {@code scenarios} (their keys), in this order, in the folder {@code runId}. */
     default void runStarted(String runId, List<String> scenarios) {
     }
 
@@ -38,6 +39,7 @@ public interface RunEvents extends RunListener {
         runStarted(runId, scenarios);
     }
 
+    /** The test with the test key {@code name} starts. */
     default void scenarioStarted(String name) {
     }
 

@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Renders a finished run as a PDF on request. The summary is the header every PDF opens with: the
@@ -119,7 +120,11 @@ public final class PdfReportWriter {
         }
 
         pages.heading(HtmlReportWriter.label("pdf.scenarios", locale));
-        for (ScenarioResult scenario : results) {
+        for (int i = 0; i < results.size(); i++) {
+            ScenarioResult scenario = results.get(i);
+            if (scenario.group() != null && (i == 0 || !sameGroup(results.get(i - 1), scenario))) {
+                groupHeading(pages, results, i, locale);
+            }
             pages.table(List.of(scenarioRow(scenario, locale)), 0.05f, 0.17f, 0.30f, 0.36f, 0.12f);
             if (!scenario.success()) {
                 // On its own wrapped line: a table row cannot split across pages.
@@ -128,9 +133,29 @@ public final class PdfReportWriter {
         }
     }
 
+    /**
+     * A group file's heading before its test cases, as the HTML report has it: the file, the group's name
+     * and how many of the consecutive results of that file passed and failed.
+     */
+    private static void groupHeading(PdfPages pages, List<ScenarioResult> results, int first, Locale locale) {
+        ScenarioResult head = results.get(first);
+        int end = first + 1;
+        while (end < results.size() && sameGroup(head, results.get(end))) {
+            end++;
+        }
+        List<ScenarioResult> cases = results.subList(first, end);
+        long passed = cases.stream().filter(ScenarioResult::success).count();
+        pages.heading(head.sourceName() + " · " + head.group());
+        pages.muted(HtmlReportWriter.label("report.group.summary", locale, passed, cases.size() - passed,
+                cases.size()));
+    }
+
+    private static boolean sameGroup(ScenarioResult a, ScenarioResult b) {
+        return b.group() != null && a.group() != null && Objects.equals(a.sourceName(), b.sourceName());
+    }
+
     private static void scenario(PdfPages pages, ScenarioResult scenario, Locale locale) {
-        String name = scenario.name() != null && !scenario.name().equals(scenario.sourceName())
-                ? scenario.sourceName() + " · " + scenario.name() : scenario.sourceName();
+        String name = title(scenario);
         pages.heading((scenario.success() ? "✔ " : "✘ ") + name);
         List<String> facts = new ArrayList<>();
         String badge = scenarioBadge(scenario, locale);
@@ -161,6 +186,15 @@ public final class PdfReportWriter {
         }
     }
 
+    /** {@code file · group › case} for a test case of a group; else the file, with the scenario's name if it differs. */
+    private static String title(ScenarioResult scenario) {
+        if (scenario.testCase() != null) {
+            return scenario.sourceName() + " · " + scenario.group() + " › " + scenario.testCase();
+        }
+        return scenario.name() != null && !scenario.name().equals(scenario.sourceName())
+                ? scenario.sourceName() + " · " + scenario.name() : scenario.sourceName();
+    }
+
     private static void step(PdfPages pages, StepResult step, Locale locale) {
         // The step a stop interrupted: the engine marks it SETUP, but it is no setup problem.
         boolean interrupted = !step.success() && ScenarioResult.STOPPED_KEY.equals(step.messageKey());
@@ -175,9 +209,10 @@ public final class PdfReportWriter {
         pages.table(List.of(List.of(
                 new Cell(step.success() ? "✔" : "✘", step.success() ? Style.PASS : Style.FAIL),
                 new Cell(badge, step.success() ? Style.NORMAL : Style.BADGE),
-                new Cell(String.valueOf(step.index() + 1), Style.MUTED),
+                new Cell(step.index() + 1 + ("setup".equals(step.section())
+                        ? " " + HtmlReportWriter.label("report.step.setup", locale) : ""), Style.MUTED),
                 new Cell(step.type(), Style.BOLD),
-                new Cell(time, Style.MUTED))), 0.05f, 0.17f, 0.06f, 0.42f, 0.30f);
+                new Cell(time, Style.MUTED))), 0.05f, 0.17f, 0.12f, 0.36f, 0.30f);
         if (step.description() != null) {
             pages.paragraph(step.description());
         }
@@ -235,8 +270,7 @@ public final class PdfReportWriter {
 
     private static List<Cell> scenarioRow(ScenarioResult scenario, Locale locale) {
         String badge = scenarioBadge(scenario, locale);
-        String name = scenario.name() != null && !scenario.name().equals(scenario.sourceName())
-                ? scenario.sourceName() + " · " + scenario.name() : scenario.sourceName();
+        String name = title(scenario);
         return List.of(
                 new Cell(scenario.success() ? "✔" : "✘", scenario.success() ? Style.PASS : Style.FAIL),
                 new Cell(badge, scenario.success() ? Style.NORMAL : Style.BADGE),

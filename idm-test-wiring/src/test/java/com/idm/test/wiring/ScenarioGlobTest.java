@@ -87,4 +87,59 @@ class ScenarioGlobTest {
     void testYmlExtensionIsStripped() {
         assertThat(ScenarioGlob.select(List.of("a.yml", "b.yaml"), "a")).containsExactly("a.yml");
     }
+
+    @Test
+    @DisplayName("A pattern splits at the first # into file glob and case glob")
+    void testPatternSplit() {
+        assertThat(ScenarioPattern.parse("app*.yaml#mod*")).isEqualTo(new ScenarioPattern("app*.yaml", "mod*"));
+        assertThat(ScenarioPattern.parse("app.yaml")).isEqualTo(new ScenarioPattern("app.yaml", null));
+        assertThat(ScenarioPattern.parse("a#b#c")).isEqualTo(new ScenarioPattern("a", "b#c"));
+        assertThatThrownBy(() -> ScenarioPattern.parse("app.yaml#"))
+                .isInstanceOf(ScenarioGlob.InvalidPatternException.class);
+    }
+
+    @Test
+    @DisplayName("An escaped case name matches exactly that name")
+    void testEscapedCaseMatchesExactly() {
+        assertThat(ScenarioGlob.matchesCase(ScenarioGlob.escape("create [admin]"), "create [admin]")).isTrue();
+        assertThat(ScenarioGlob.matchesCase(ScenarioGlob.escape("create [admin]"), "create a")).isFalse();
+        assertThat(ScenarioGlob.matchesCase(ScenarioGlob.escape("a*b"), "a*b")).isTrue();
+        assertThat(ScenarioGlob.matchesCase(ScenarioGlob.escape("a*b"), "axxb")).isFalse();
+        assertThat(ScenarioGlob.matchesCase(ScenarioGlob.escape("a#b{1}"), "a#b{1}")).isTrue();
+        assertThat(ScenarioGlob.matchesCase("mod*", "modify")).isTrue();
+        assertThat(ScenarioGlob.matchesCase("mod*", "Modify")).isFalse();
+    }
+
+    @Test
+    @DisplayName("A bad case glob is refused")
+    void testBadCaseGlob() {
+        assertThatThrownBy(() -> ScenarioGlob.matchesCase("[", "x"))
+                .isInstanceOf(ScenarioGlob.InvalidPatternException.class);
+    }
+
+    @Test
+    @DisplayName("A case name is plain text: * and ? match /, odd characters match, case matters")
+    void testCaseNamesArePlainText() {
+        assertThat(ScenarioGlob.matchesCase("create*", "create/delete user")).isTrue();
+        assertThat(ScenarioGlob.matchesCase("a?b", "a/b")).isTrue();
+        assertThat(ScenarioGlob.matchesCase(ScenarioGlob.escape("a//b"), "a//b")).isTrue();
+        assertThat(ScenarioGlob.matchesCase(ScenarioGlob.escape("trailing/"), "trailing/")).isTrue();
+        assertThat(ScenarioGlob.matchesCase("Create user: *", "Create user: admin")).isTrue();
+        assertThat(ScenarioGlob.matchesCase(ScenarioGlob.escape("say \"hi\" <x>|y"), "say \"hi\" <x>|y")).isTrue();
+        assertThat(ScenarioGlob.matchesCase("create*", "Create user")).isFalse();
+        assertThat(ScenarioGlob.matchesCase("[a-c]x", "bx")).isTrue();
+        assertThat(ScenarioGlob.matchesCase("[!a-c]x", "bx")).isFalse();
+        assertThat(ScenarioGlob.matchesCase("{foo,bar}*", "bar baz")).isTrue();
+        assertThat(ScenarioGlob.matchesCase("{foo,bar}*", "baz")).isFalse();
+    }
+
+    @Test
+    @DisplayName("An escaped # stays in the file glob, so escape() and parse() agree")
+    void testEscapedHashStaysInFileGlob() {
+        assertThat(ScenarioPattern.parse(ScenarioGlob.escape("a#b.yaml")))
+                .isEqualTo(new ScenarioPattern("a\\#b.yaml", null));
+        assertThat(ScenarioGlob.select(List.of("a#b.yaml", "ab.yaml"), ScenarioPattern.parse(
+                ScenarioGlob.escape("a#b.yaml")).file())).containsExactly("a#b.yaml");
+        assertThat(ScenarioPattern.parse("a\\#b.yaml#case")).isEqualTo(new ScenarioPattern("a\\#b.yaml", "case"));
+    }
 }

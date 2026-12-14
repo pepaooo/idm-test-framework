@@ -1,6 +1,6 @@
 # Capability baseline
 
-Reviewed on **2026-09-25** against Git revision `fb35547c76bfecc0c4b4ca1c7fe71b81745d0729` (after ITF-23). The first baseline was taken on 2026-09-15 at `104e388`; rows changed since then say which ticket delivered them.
+Reviewed on **2026-12-13** against Git revision `d92b1d1d06053e1490090636bf295c6305a4d539` (after ITF-79). The first baseline was taken on 2026-09-15 at `104e388`; rows changed since then say which ticket delivered them.
 
 **Implemented** means supported by inspected source; execution evidence is recorded separately below. **Approved target** means described by the approved engine design but absent from the current adapter. **Future** means deferred and not delivered. These labels do not claim readiness for a real IdM deployment.
 
@@ -10,6 +10,7 @@ Reviewed on **2026-09-25** against Git revision `fb35547c76bfecc0c4b4ca1c7fe71b8
 |---|---|---|---|---|
 | Java scenario authoring | Implemented | Keep explicit Java workflows alongside YAML | [Java scenarios][scenarios], [test base][base] | Embedded examples simulate provisioning; they do not run a real IdM engine |
 | YAML discovery and execution | Implemented | Consultants author data files | [JUnit adapter][adapter] | Discovers sorted `.yaml` files directly in the classpath directory; `-Dscenario=<glob>` selects files (ITF-13). No standalone CLI or packaged-JAR discovery guarantee. A complete authoring reference, checked against the step registry by a test, is in docs/reference/writing-scenarios.md (ITF-10) |
+| Test groups (several test cases in one file) | Implemented (ITF-79) | Cover an application's whole lifecycle in one file, each case independent | [group loader][group-loader], [group example][group-example], [design][group-design], [ADR 0010][adr-0010], [guide](../guides/scenario-authoring.md#test-groups-several-test-cases-in-one-file) | `tests:` replaces top-level `steps:` (never both); shared `fixtures`, `setup` and `cleanup`; a case may replace fixtures by name and the whole setup (`setup: []` for none); group cleanup is kept and entries whose names the case never bound are SKIPPED. Expanded into ordinary scenarios when the file is read, so the engine is unchanged. Each case runs alone or with others by `file-glob#case-glob` (JUnit `-Dscenario`, `idmtest run` and `validate --scenario`, the workbench); a pattern that matches nothing fails. A problem in one case fails that case only; a broken file or group fixture fails the file. Counts, JUnit tests, HTML/PDF reports (per-group summary) and the workbench tree work per case; `results.json` adds `group`, `testCase` and a step `section` for group cases only. No state shared between cases, no setup once per group, no data tables |
 | YAML action `ldap.create` | Implemented and registered | Create LDAP users | [Create step][create], [adapter][adapter] | DN is relative to configured base; directory schema still constrains attributes |
 | YAML assertion `ldap.verify` | Implemented and registered | Assert directory attributes, or existence, with optional polling | [Verify step][verify] | Exactly one of `expect` or `exists`; presence checks do not constitute full nested schema validation. Multi-valued attributes compare as sets in any order, with `contains`/`excludes` and DN-aware values (ITF-38); `ldap.create`/`ldap.update` write lists as several values; count, matches and ignoreCase matchers, and add/remove of single values in ldap.update (ITF-39) |
 | Several LDAP directories | Implemented (ITF-34) | Check provisioning into more than one directory (eDirectory, Active Directory, …) | [LdapDirectories][ldap-directories], [LDAP steps][steps] | `idm.test.directories.<name>` and `directory:` on `ldap.*` steps, with a default directory; the older `idm.test.ldap` block is `default`. `ldap.create` takes `objectClass` |
@@ -168,3 +169,7 @@ All five diagrams rendered from their Mermaid sources. The eight-slide PowerPoin
 [workbench-design]: ../specs/2026-10-19-local-workbench-design.md
 [workbench-guide]: ../guides/workbench.md
 [adr-0007]: decisions/0007-end-user-runner-and-local-workbench.md
+[group-example]: ../../idm-test-scenarios/src/test/resources/scenarios/group-user-lifecycle-in-ldap.yaml
+[group-design]: ../specs/2026-12-13-test-groups-in-one-file-design.md
+[adr-0010]: decisions/0010-test-groups-expand-at-load.md
+[group-loader]: ../../idm-test-engine/src/main/java/com/idm/test/engine/ScenarioFiles.java

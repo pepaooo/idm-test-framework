@@ -120,18 +120,7 @@ public final class ScenarioValidator {
             throw new ValidationException(sourceName, Message.of("validation.noSteps"));
         }
 
-        for (Map.Entry<String, FixtureSpec> fixture : scenario.fixtures().entrySet()) {
-            if (ExpressionEvaluator.HELPERS.contains(fixture.getKey())) {
-                throw new ValidationException(sourceName, Message.of("validation.fixture.helperName", fixture.getKey()));
-            }
-
-            String generator = fixture.getValue().generate();
-            if (generator != null && !generatorNames.contains(generator)) {
-                throw new ValidationException(sourceName, Message.of("validation.fixture.unknownGenerator",
-                        fixture.getKey(), generator, new TreeSet<>(generatorNames)));
-            }
-            validatePasswordRules(fixture.getKey(), fixture.getValue(), sourceName);
-        }
+        validateFixtures(scenario.fixtures(), sourceName);
 
         Set<String> known = new LinkedHashSet<>(scenario.fixtures().keySet());
 
@@ -252,8 +241,39 @@ public final class ScenarioValidator {
         }
 
         // Cleanup runs after everything, so it may reference any name bound anywhere above.
-        for (int i = 0; i < scenario.cleanup().size(); i++) {
-            validateCleanupEntry(scenario.cleanup().get(i), i, known, sourceName);
+        validateCleanup(scenario.cleanup(), known, sourceName);
+    }
+
+    /**
+     * Checks fixtures on their own: no helper names, known generators, usable password rules. A
+     * group's fixtures are checked this way once, whatever its test cases do.
+     *
+     * @throws ValidationException on the first problem found
+     */
+    public void validateFixtures(Map<String, FixtureSpec> fixtures, String sourceName) {
+        for (Map.Entry<String, FixtureSpec> fixture : fixtures.entrySet()) {
+            if (ExpressionEvaluator.HELPERS.contains(fixture.getKey())) {
+                throw new ValidationException(sourceName, Message.of("validation.fixture.helperName", fixture.getKey()));
+            }
+
+            String generator = fixture.getValue().generate();
+            if (generator != null && !generatorNames.contains(generator)) {
+                throw new ValidationException(sourceName, Message.of("validation.fixture.unknownGenerator",
+                        fixture.getKey(), generator, new TreeSet<>(generatorNames)));
+            }
+            validatePasswordRules(fixture.getKey(), fixture.getValue(), sourceName);
+        }
+    }
+
+    /**
+     * Checks cleanup entries on their own, against the names they may reference. A group's cleanup
+     * is checked this way once, against the group fixtures and what the group setup binds.
+     *
+     * @throws ValidationException on the first problem found
+     */
+    public void validateCleanup(List<StepSpec> cleanup, Set<String> known, String sourceName) {
+        for (int i = 0; i < cleanup.size(); i++) {
+            validateCleanupEntry(cleanup.get(i), i, known, sourceName);
         }
     }
 

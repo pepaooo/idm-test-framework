@@ -21,7 +21,11 @@ function kindOf(path: string): TreeNode['kind'] {
 }
 
 /** The tree of `paths` as the server sends it (folders first, then names, like WorkspaceFiles). */
-export function treeOf(paths: string[], results: Record<string, TreeNode['lastResult']> = {}): TreeNode {
+export function treeOf(
+  paths: string[],
+  results: Record<string, TreeNode['lastResult']> = {},
+  testCases: Record<string, NonNullable<TreeNode['testCases']>> = {},
+): TreeNode {
   const root: TreeNode = { name: 'lab-tests', path: '', dir: true, kind: null, lastResult: null, children: [] };
   for (const path of paths) {
     const parts = path.split('/');
@@ -32,7 +36,7 @@ export function treeOf(paths: string[], results: Record<string, TreeNode['lastRe
       let child = node.children!.find((c) => c.name === part);
       if (!child) {
         child = leaf
-          ? { name: part, path: sub, dir: false, kind: kindOf(sub), lastResult: results[sub] ?? null, children: null }
+          ? { name: part, path: sub, dir: false, kind: kindOf(sub), lastResult: results[sub] ?? null, children: null, testCases: testCases[sub] ?? null }
           : { name: part, path: sub, dir: true, kind: null, lastResult: null, children: [] };
         node.children!.push(child);
       }

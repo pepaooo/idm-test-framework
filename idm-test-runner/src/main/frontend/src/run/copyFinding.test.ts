@@ -44,6 +44,12 @@ const run = {
 afterEach(() => setLanguage('en', false));
 
 describe('copyFinding', () => {
+  it('names a test case as file › case in the head', () => {
+    expect(copyFinding({ scenario: 'users/a.yaml#create', step: verify }, run).split('\n')[0]).toBe(
+      'idmtest finding · lab-tests / users/a.yaml › create',
+    );
+  });
+
   it("gives the spec's plain-text block, exactly", () => {
     expect(copyFinding({ scenario: 'users/create-user.yaml', step: verify }, run)).toBe(
       [

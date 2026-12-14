@@ -2,6 +2,9 @@ package com.idm.test.engine;
 
 import com.idm.test.engine.i18n.Messages;
 import com.idm.test.engine.model.Scenario;
+import com.idm.test.engine.model.ScenarioDocument;
+import com.idm.test.engine.model.ScenarioGroup;
+import com.idm.test.engine.model.TestCaseSpec;
 import com.idm.test.engine.model.WaitSpec;
 import com.idm.test.engine.spi.Message;
 import org.junit.jupiter.api.DisplayName;
@@ -433,5 +436,221 @@ class ScenarioLoaderTest {
                   - ldap.delete: { dn: "cn=x" }
                 """), "p.yaml");
         assertThat(scenario.fixtures().get("user").password()).containsEntry("policy", "usermgmt").containsEntry("length", 14);
+    }
+
+    private static final String GROUP = """
+            name: Group
+            description: shared
+            fixtures:
+              user:
+                generate: random-user
+            setup:
+              - ldap.create: { dn: "cn=a" }
+              - ldap.verify: { dn: "cn=a" }
+            cleanup:
+              - ldap.delete: { dn: "cn=a" }
+            tests:
+              - name: first
+                steps:
+                  - ldap.verify: { dn: "cn=a" }
+              - name: second
+                setup: []
+                steps:
+                  - ldap.verify: { dn: "cn=b" }
+              - name: third
+                description: third one
+                cleanup:
+                  - ldap.delete: { dn: "cn=c" }
+                steps:
+                  - ldap.verify: { dn: "cn=c" }
+            """;
+
+    private static ValidationException groupError(String yaml) {
+        return catchThrowableOfType(ValidationException.class,
+                () -> ScenarioLoader.loadDocument(stream(yaml), "g.yaml"));
+    }
+
+    private static Message problem(ValidationException e) {
+        return (Message) e.detail().args().getLast();
+    }
+
+    @Test
+    @DisplayName("loadDocument gives Single with the same scenario as load for a single file")
+    void testLoadDocumentSingleFile() {
+        Scenario expected = ScenarioLoader.load(classpath("scenarios/minimal.yaml"), "minimal.yaml");
+        ScenarioDocument document = ScenarioLoader.loadDocument(classpath("scenarios/minimal.yaml"), "minimal.yaml");
+
+        assertThat(document).isEqualTo(new ScenarioDocument.Single(expected));
+    }
+
+    @Test
+    @DisplayName("loadDocument reads a group with shared sections and tests in file order")
+    void testLoadDocumentGroup() {
+        ScenarioDocument document = ScenarioLoader.loadDocument(stream(GROUP), "g.yaml");
+
+        ScenarioGroup group = (ScenarioGroup) document;
+        assertThat(group.name()).isEqualTo("Group");
+        assertThat(group.description()).isEqualTo("shared");
+        assertThat(group.fixtures()).containsKey("user");
+        assertThat(group.setup()).hasSize(2);
+        assertThat(group.cleanup()).hasSize(1);
+        assertThat(group.tests()).extracting(TestCaseSpec::name).containsExactly("first", "second", "third");
+        assertThat(group.tests().get(0).setup()).isNull();
+        assertThat(group.tests().get(1).setup()).isEmpty();
+        assertThat(group.tests().get(2).cleanup()).hasSize(1);
+        assertThat(group.tests().get(2).description()).isEqualTo("third one");
+        assertThat(group.tests().get(0).steps()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("A group without setup or cleanup has empty lists, not null")
+    void testGroupWithoutSetupHasEmptyLists() {
+        ScenarioGroup group = (ScenarioGroup) ScenarioLoader.loadDocument(stream("""
+                name: g
+                tests:
+                  - name: a
+                    steps:
+                      - ldap.verify: { dn: "cn=a" }
+                """), "g.yaml");
+
+        assertThat(group.setup()).isEmpty();
+        assertThat(group.cleanup()).isEmpty();
+        assertThat(group.fixtures()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Should name each group structure error by its message key")
+    void testGroupStructureErrors() {
+        String step = "steps:\n      - ldap.verify: { dn: \"cn=a\" }\n";
+        assertThat(problem(groupError("name: g\nsteps:\n  - ldap.verify: { dn: x }\ntests:\n  - name: a\n    " + step))
+                .key()).isEqualTo("validation.load.stepsAndTests");
+        assertThat(problem(groupError("name: g\ntests: nope\n")).key()).isEqualTo("validation.load.testsNotList");
+        assertThat(problem(groupError("name: g\ntests: []\n")).key()).isEqualTo("validation.load.testsEmpty");
+
+        Message notMap = problem(groupError("name: g\ntests:\n  - name: a\n    " + step + "  - just text\n"));
+        assertThat(notMap.key()).isEqualTo("validation.load.testNotMap");
+        assertThat(notMap.args()).containsExactly(2);
+
+        Message noName = problem(groupError("name: g\ntests:\n  - name: \" \"\n    " + step));
+        assertThat(noName.key()).isEqualTo("validation.load.testNameRequired");
+        assertThat(noName.args()).containsExactly(1);
+        assertThat(problem(groupError("name: g\ntests:\n  - " + step)).key())
+                .isEqualTo("validation.load.testNameRequired");
+
+        Message duplicate = problem(groupError(
+                "name: g\ntests:\n  - name: a\n    " + step + "  - name: a\n    " + step));
+        assertThat(duplicate.key()).isEqualTo("validation.load.testNameDuplicate");
+        assertThat(duplicate.args()).containsExactly("a");
+
+        assertThat(problem(groupError("name: g\ntests:\n  - name: \"a#b\"\n    " + step)).key())
+                .isEqualTo("validation.load.testNameInvalid");
+        assertThat(problem(groupError("name: g\ntests:\n  - name: \"a\\nb\"\n    " + step)).key())
+                .isEqualTo("validation.load.testNameInvalid");
+
+        Message unknown = problem(groupError("name: g\ntests:\n  - name: a\n    colour: red\n    " + step));
+        assertThat(unknown.key()).isEqualTo("validation.load.testUnknownKey");
+        assertThat(unknown.args()).containsExactly("a", "colour");
+
+        Message topLevel = problem(groupError("name: g\nowner: me\ntests:\n  - name: a\n    " + step));
+        assertThat(topLevel.key()).isEqualTo("validation.load.groupUnknownKey");
+        assertThat(topLevel.args()).containsExactly("owner");
+    }
+
+    private static final String CASE_OK = "  - name: a\n    steps:\n      - ldap.verify: { dn: \"cn=a\" }\n";
+
+    @Test
+    @DisplayName("A misshapen entry in a test case names the case and its part (ITF-79)")
+    void testGroupCaseShapeErrorsNameTheCase() {
+        ValidationException steps = groupError("name: g\ntests:\n" + CASE_OK
+                + "  - name: b\n    steps:\n      - ldap.verify: { dn: x }\n      - just text\n");
+        assertThat(steps).hasMessage("g.yaml, test case \"b\", steps step 2: must be a map with exactly one "
+                + "step type, for example '- ldap.create:'");
+        assertThat(spanish(steps)).isEqualTo("g.yaml, caso de prueba \"b\", pasos, paso 2: debe ser un mapa con "
+                + "exactamente un tipo de paso, por ejemplo '- ldap.create:'");
+        assertThat(steps.where()).get().satisfies(where -> {
+            assertThat(where.section()).isEqualTo(ValidationException.Section.STEP);
+            assertThat(where.index()).isEqualTo(1);
+        });
+
+        ValidationException setup = groupError("name: g\ntests:\n"
+                + "  - name: b\n    setup:\n      - just text\n    steps:\n      - ldap.verify: { dn: x }\n");
+        assertThat(setup).hasMessageStartingWith("g.yaml, test case \"b\", setup step 1: must be a map");
+
+        ValidationException cleanup = groupError("name: g\ntests:\n"
+                + "  - name: b\n    steps:\n      - ldap.verify: { dn: x }\n    cleanup:\n      - ldap.delete: 5\n");
+        assertThat(cleanup).hasMessage("g.yaml, test case \"b\", cleanup step 1 (ldap.delete): "
+                + "parameters must be a map, not a Integer");
+        assertThat(cleanup.where()).get().extracting(ValidationException.Where::section)
+                .isEqualTo(ValidationException.Section.CLEANUP);
+
+        ValidationException params = groupError("name: g\ntests:\n"
+                + "  - name: b\n    steps:\n      - ldap.verify: 5\n");
+        assertThat(params).hasMessage("g.yaml, test case \"b\", steps step 1 (ldap.verify): "
+                + "parameters must be a map, not a Integer");
+    }
+
+    @Test
+    @DisplayName("A misshapen entry in the group setup or cleanup names the group part (ITF-79)")
+    void testGroupShapeErrorsNameTheGroupPart() {
+        ValidationException setup = groupError("name: g\nsetup:\n  - ldap.create: { dn: x }\n  - [a, b]\ntests:\n"
+                + CASE_OK);
+        assertThat(setup).hasMessage("g.yaml, group setup step 2: must be a map with exactly one step type, "
+                + "for example '- ldap.create:'");
+        assertThat(spanish(setup)).isEqualTo("g.yaml, preparación del grupo, paso 2: debe ser un mapa con "
+                + "exactamente un tipo de paso, por ejemplo '- ldap.create:'");
+
+        ValidationException setupParams = groupError("name: g\nsetup:\n  - ldap.create: 5\ntests:\n" + CASE_OK);
+        assertThat(setupParams).hasMessage("g.yaml, group setup step 1 (ldap.create): "
+                + "parameters must be a map, not a Integer");
+
+        ValidationException cleanup = groupError("name: g\ncleanup:\n  - just text\ntests:\n" + CASE_OK);
+        assertThat(cleanup).hasMessage("g.yaml, group cleanup entry 1: must be a map with exactly one step type, "
+                + "for example '- ldap.create:'");
+        assertThat(spanish(cleanup)).isEqualTo("g.yaml, entrada de limpieza del grupo 1: debe ser un mapa con "
+                + "exactamente un tipo de paso, por ejemplo '- ldap.create:'");
+
+        ValidationException cleanupParams = groupError("name: g\ncleanup:\n  - ldap.delete: 5\ntests:\n" + CASE_OK);
+        assertThat(cleanupParams).hasMessage("g.yaml, group cleanup entry 1 (ldap.delete): "
+                + "parameters must be a map, not a Integer");
+    }
+
+    @Test
+    @DisplayName("A single-test file keeps its shape messages (ITF-79)")
+    void testSingleFileShapeMessagesUnchanged() {
+        assertThatThrownBy(() -> ScenarioLoader.load(text("name: X\nsteps:\n  - just text\n"), "s.yaml"))
+                .hasMessage("s.yaml: step 1 must be a map with exactly one step type, for example '- ldap.create:'");
+        assertThatThrownBy(() -> ScenarioLoader.load(text("name: X\ncleanup:\n  - just text\n"), "s.yaml"))
+                .hasMessage("s.yaml: cleanup entry 1 must be a map with exactly one step type, "
+                        + "for example '- ldap.create:'");
+    }
+
+    @Test
+    @DisplayName("A test case's setup: with no value means no setup, like [] (ITF-79)")
+    void testCaseNullSetupMeansNoSetup() {
+        ScenarioGroup group = (ScenarioGroup) ScenarioLoader.loadDocument(stream("""
+                name: g
+                setup:
+                  - ldap.create: { dn: "cn=a" }
+                tests:
+                  - name: empty
+                    setup:
+                    steps:
+                      - ldap.verify: { dn: "cn=a" }
+                  - name: inherits
+                    steps:
+                      - ldap.verify: { dn: "cn=a" }
+                """), "g.yaml");
+
+        assertThat(group.tests().get(0).setup()).isNotNull().isEmpty();
+        assertThat(group.tests().get(1).setup()).isNull();
+    }
+
+    @Test
+    @DisplayName("load refuses a group file")
+    void testLoadRefusesGroup() {
+        ValidationException e = catchThrowableOfType(ValidationException.class,
+                () -> ScenarioLoader.load(stream(GROUP), "g.yaml"));
+
+        assertThat(problem(e).key()).isEqualTo("validation.load.isGroup");
     }
 }

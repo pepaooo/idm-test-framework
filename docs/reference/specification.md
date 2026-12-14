@@ -119,7 +119,11 @@ offers two guarantees in exchange:
 
 1. **A scenario's step list is its complete execution order.** There is no hidden setup, no
    implicit ordering and no inherited behaviour. What the file lists is what runs, top to
-   bottom.
+   bottom. A file is either one test (top-level `steps:`) or a **group** of test cases
+   (`tests:`) that share fixtures, a setup and a cleanup written once at the top. The group is
+   expanded when the file is read: each test case becomes an ordinary scenario of setup, its own
+   steps, its own cleanup and the group cleanup, so it still reads top to bottom, runs on its
+   own and never depends on another case ([ADR 0010](../architecture/decisions/0010-test-groups-expand-at-load.md)).
 2. **Expressions compute values; they never act.** A `js:{ }` expression is evaluated in a
    sandbox with no connector access, no filesystem, no network and no Java class access. It
    cannot change the system under test.

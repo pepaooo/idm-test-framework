@@ -22,12 +22,13 @@ import com.idm.test.wiring.ClasspathScenarioSource;
 import com.idm.test.wiring.EngineFactory;
 import com.idm.test.wiring.EngineSettings;
 import com.idm.test.wiring.RealEnvironmentGuards;
+import com.idm.test.wiring.ScenarioSelection.Selection;
 import com.idm.test.wiring.ScenarioSource;
 import com.idm.test.wiring.StepRegistry;
 import com.idm.test.wiring.RunInfos;
 import com.idm.test.wiring.ScenarioNeeds;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.DynamicNode;
 import org.junit.jupiter.api.TestFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -60,7 +61,7 @@ import java.util.stream.Stream;
  * IDM_TEST_PROFILE=dev ./mvnw test -pl idm-test-scenarios -am \
  *   -Dtest=RealEnvironmentScenarios -Dsurefire.failIfNoSpecifiedTests=false
  * </pre>
- * Add {@code -Dscenario=<file or glob>} to run only matching files, as with
+ * Add {@code -Dscenario=<file or glob>[#<case glob>]} to run only matching files and test cases, as with
  * {@link YamlScenarioTest}.
  * The guards below run before any scenario. A connection error is loud on its own. The
  * failure they prevent is the quiet one: a run against the embedded configuration, a
@@ -143,7 +144,7 @@ public class RealEnvironmentScenarios {
 
     @TestFactory
     @DisplayName("Each real-environment scenario file runs as its own test")
-    Stream<DynamicTest> scenarios() throws Exception {
+    Stream<DynamicNode> scenarios() throws Exception {
         // First, so an unsupported language stops the run before anything else, and every guard
         // below speaks the run's language.
         Locale locale = RunInfos.locale(environment, System.getenv("IDM_TEST_LOCALE"), System.getProperty("idm.test.locale"));
@@ -151,19 +152,21 @@ public class RealEnvironmentScenarios {
         ScenarioSource source = new ClasspathScenarioSource(scenarioDir);
         // Guards 1 and 3 ahead of the selection, so an unsupported profile or an empty directory
         // gets its own message and only a pattern that matches nothing gets the filter's;
-        // check() repeats them, harmlessly, before the guards that need the selection.
+        // checkSelected() repeats them, harmlessly, before the guards that need the selection.
         RealEnvironmentGuards.requireNotEmbedded(environment, locale);
         RealEnvironmentGuards.requireScenarios(source.names(), scenarioDir, locale);
-        List<String> selected = ScenarioSupport.selectedScenarioFiles(scenarioDir);
         CommandApproval commandApproval = commandApproval();
-        RealEnvironmentGuards.check(environment, source, selected, locale, restProperties, databaseProperties,
-                soapProperties, fileConnector, commandConnector, commandApproval);
-
         Map<String, StepType> registry = StepRegistry.of(
                 ldapDirectories, databaseConnector, roleServiceConnector.getIfAvailable(),
                 resourceServiceConnector.getIfAvailable(), idmRestConnector, restProperties, restAuthenticator,
                 fileConnector, commandConnector, commandApproval);
         ScenarioValidator validator = EngineFactory.validator(registry);
+        // The selection (files and, with file#case, test cases) comes before the guards, so they
+        // check only what the selected test cases use.
+        Selection selection = ScenarioSupport.selectedScenarios(scenarioDir, validator);
+        RealEnvironmentGuards.checkSelected(environment, source, selection.runnable(), locale, restProperties,
+                databaseProperties, soapProperties, fileConnector, commandConnector, commandApproval);
+
         // login passwords and tokens are secret by value in the results, as in idmtest run (ITF-78)
         com.idm.test.engine.result.SecretValues secretValues = new com.idm.test.engine.result.SecretValues();
         EngineSettings.maskLogins(restAuthenticator, restProperties, secretValues);
@@ -171,7 +174,7 @@ public class RealEnvironmentScenarios {
                 secretValues, EngineSettings.passwordPolicies(environment),
                 EngineSettings.encryptionKeys(environment));
 
-        return ScenarioSupport.buildTests(scenarioDir, selected, validator, engine, RESULTS,
+        return ScenarioSupport.buildTests(selection, engine, RESULTS,
                 scenarios -> RunInfos.of(runnerName(), environment, scenarios)).stream();
     }
 

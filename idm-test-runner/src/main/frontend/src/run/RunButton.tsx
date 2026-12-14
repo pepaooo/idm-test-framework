@@ -3,6 +3,7 @@ import { currentLanguage, t, useLanguage } from '../i18n';
 import { useWorkbench, type WorkbenchApi } from '../workbench/context';
 import { missingFor } from '../lab/labState';
 import type { TreeNode } from '../workbench/types';
+import { keyFile } from './types';
 import type { RunScope, RunStore } from './runStore';
 import './Run.css';
 
@@ -55,7 +56,7 @@ export function scopeScenarios(scope: RunScope, tree: TreeNode | null): string[]
   const names = (nodes: TreeNode[]) => nodes.map((node) => node.path.slice(SCENARIOS.length));
   switch (scope.kind) {
     case 'scenario':
-      return [scope.path.slice(SCENARIOS.length)];
+      return [keyFile(scope.path.slice(SCENARIOS.length))];
     case 'folder':
       return names(scenariosIn(tree, scope.folder));
     case 'findings':
@@ -95,7 +96,7 @@ function blockedReason(wb: WorkbenchApi, store: RunStore, scope: RunScope | null
  * Runs `scope`, saving the active file first when `save` (Save & Run): a save that fails or opens
  * the changed-on-disk choice means no run.
  */
-async function runScope(wb: WorkbenchApi, store: RunStore, scope: RunScope, save: boolean) {
+export async function runScope(wb: WorkbenchApi, store: RunStore, scope: RunScope, save: boolean) {
   if (blockedReason(wb, store, scope) !== null || wb.profile === null) {
     return;
   }

@@ -6,7 +6,7 @@ import { useWorkbench } from '../workbench/context';
 import { copyFinding, historyText, seconds, stepSubject, waitingChanged, waitingSummary, whenLabel } from './copyFinding';
 import { stepLines } from './scenarioYaml';
 import { isConnectionProblem, systemOf } from './systems';
-import { scenarioPath, type CleanupResult, type Evidence, type HistoryEntry, type StepResult } from './types';
+import { keyFile, scenarioPath, testPath, type CleanupResult, type Evidence, type HistoryEntry, type StepResult } from './types';
 
 const HISTORY_BADGE: Record<NonNullable<HistoryEntry['result']>, BadgeStatus> = { passed: 'ok', finding: 'finding', setup: 'error', stopped: 'warn' };
 
@@ -163,7 +163,7 @@ function Params({ params }: { params: Record<string, unknown> }) {
 export function SetupPanel({ scenario, step, message }: { scenario: string; step: StepResult | null; message: string | null }) {
   useLanguage();
   const wb = useWorkbench();
-  const system = step ? systemOf(step, scenario, wb.lab) : null;
+  const system = step ? systemOf(step, keyFile(scenario), wb.lab) : null;
   const connection = step !== null && isConnectionProblem(step);
   return (
     <section className="setup-panel" aria-labelledby="setup-title">
@@ -292,7 +292,8 @@ export function FindingPanel({ scenario, step, runId, profile, reportUrl, canRer
   const [history, setHistory] = useState<HistoryEntry[] | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const path = scenarioPath(scenario);
-  const system = systemOf(step, scenario, wb.lab);
+  const testKey = testPath(scenario);
+  const system = systemOf(step, keyFile(scenario), wb.lab);
   const checks = step.checks ?? [];
   const waiting = waitingSummary(step);
   const changed = waitingChanged(step);
@@ -302,13 +303,13 @@ export function FindingPanel({ scenario, step, runId, profile, reportUrl, canRer
     let live = true;
     setHistory(null);
     api
-      .get<HistoryEntry[]>(withQuery('/api/runs/history', { scenario: path }))
+      .get<HistoryEntry[]>(withQuery('/api/runs/history', { scenario: testKey }))
       .then((entries) => live && setHistory(entries))
       .catch(() => live && setHistory([]));
     return () => {
       live = false;
     };
-  }, [path, runId]);
+  }, [testKey, runId]);
 
   const newest = history?.[0];
   const lastPass = history?.find((entry) => entry.result === 'passed');

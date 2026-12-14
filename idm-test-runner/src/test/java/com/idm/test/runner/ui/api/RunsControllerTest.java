@@ -141,6 +141,13 @@ class RunsControllerTest {
         Files.setLastModifiedTime(file, FileTime.from(at));
     }
 
+    private static JsonNode history(String scenario) throws IOException {
+        Response response = UiHttp.get(server, "/api/runs/history?scenario="
+                + java.net.URLEncoder.encode(scenario, java.nio.charset.StandardCharsets.UTF_8));
+        assertThat(response.status()).as(response.body()).isEqualTo(200);
+        return JSON.readTree(response.body());
+    }
+
     private static String passed(String name) {
         return "{\"name\":\"" + name + "\",\"sourceName\":\"" + name + "\",\"success\":true,\"steps\":[],\"cleanup\":[]}";
     }
@@ -470,6 +477,78 @@ class RunsControllerTest {
         assertThat(key(shape)).isEqualTo("ui.request.invalid");
         Response profile = post("/api/runs", Map.of("profile", "../lab"));
         assertThat(key(profile)).isEqualTo("ui.lab.badProfile");
+    }
+
+    private static final String GROUP = """
+            name: Group
+            tests:
+              - name: create [admin]
+                steps:
+                  - ldap.verify:
+                      dn: "cn=nobody,ou=users"
+                      exists: false
+              - name: other
+                steps:
+                  - ldap.verify:
+                      dn: "cn=nobody,ou=users"
+                      exists: false
+            """;
+
+    @Test
+    @DisplayName("Should run one test case of a group by its path and name; an unknown case is not found")
+    void testRunOneCase() throws Exception {
+        Path ws = workspace();
+        scenario(ws, "g.yaml", GROUP);
+
+        startRun(Map.of("profile", "lab", "scenarios", List.of("scenarios/g.yaml#create [admin]")));
+        List<Sse> events = runToEnd();
+        assertThat(events.getFirst().name()).isEqualTo("runStarted");
+        assertThat(events.getFirst().data().get("scenarios").toString()).isEqualTo("[\"g.yaml#create [admin]\"]");
+
+        Response unknown = post("/api/runs", Map.of("profile", "lab", "scenarios", List.of("scenarios/g.yaml#nope")));
+        assertThat(unknown.status()).isEqualTo(404);
+        assertThat(key(unknown)).isEqualTo("ui.run.noSuchScenario");
+        Response notGroup = post("/api/runs", Map.of("profile", "lab",
+                "scenarios", List.of("scenarios/g.yaml#create [admin]#x")));
+        assertThat(notGroup.status()).isEqualTo(404);
+
+        // only the case whose last result was a finding runs again
+        results(ws, "20261001-090000-lab", Instant.parse("2026-10-01T09:00:00Z"), "["
+                + passed("g.yaml").replace("\"name\":\"g.yaml\"", "\"name\":\"create [admin]\",\"testCase\":\"create [admin]\"")
+                + "," + finding("g.yaml").replace("\"name\":\"g.yaml\"", "\"name\":\"other\",\"testCase\":\"other\"")
+                + "]");
+        // the case's history is its own runs: only the older one, a finding; the file's newest run passed
+        JsonNode other = history("scenarios/g.yaml#other");
+        assertThat(other).hasSize(1);
+        assertThat(other.get(0).get("runId").asString()).isEqualTo("20261001-090000-lab");
+        assertThat(other.get(0).get("result").asString()).isEqualTo("finding");
+        JsonNode file = history("scenarios/g.yaml");
+        assertThat(file).hasSize(2);
+        assertThat(file.get(0).get("result").asString()).isEqualTo("passed");
+
+        startRun(Map.of("profile", "lab", "scenarios", List.of("scenarios/g.yaml"), "onlyFindings", true));
+        assertThat(runToEnd().getFirst().data().get("scenarios").toString()).isEqualTo("[\"g.yaml#other\"]");
+    }
+
+    @Test
+    @DisplayName("Should run a group file as a whole when its newest result is a failure of the whole file")
+    void testOnlyFindingsWholeFileFailure() throws Exception {
+        Path ws = workspace();
+        scenario(ws, "g.yaml", "name: Group\nfixtures:\n  user:\n    generate: nope\n"
+                + GROUP.substring(GROUP.indexOf("tests:")));
+        scenario(ws, "wrong-sn.yaml", WRONG_SN);
+        String create = "\"name\":\"create [admin]\",\"testCase\":\"create [admin]\"";
+        String other = "\"name\":\"other\",\"testCase\":\"other\"";
+        results(ws, "20261001-090000-lab", Instant.parse("2026-10-01T09:00:00Z"), "["
+                + passed("g.yaml").replace("\"name\":\"g.yaml\"", create) + ","
+                + passed("g.yaml").replace("\"name\":\"g.yaml\"", other) + "," + passed("wrong-sn.yaml") + "]");
+        results(ws, "20261002-090000-lab", Instant.parse("2026-10-02T09:00:00Z"), "[" + setup("g.yaml") + "]");
+
+        startRun(Map.of("profile", "lab", "scenarios", List.of("scenarios/g.yaml"), "onlyFindings", true));
+        assertThat(runToEnd().getFirst().data().get("scenarios").toString()).isEqualTo("[\"g.yaml\"]");
+
+        startRun(Map.of("profile", "lab", "scenarios", "all", "onlyFindings", true));
+        assertThat(runToEnd().getFirst().data().get("scenarios").toString()).isEqualTo("[\"g.yaml\"]");
     }
 
     @Test

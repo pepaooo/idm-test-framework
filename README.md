@@ -114,6 +114,10 @@ ports, creates an H2 schema, runs 1129 tests, and tears everything down.
 ./mvnw -pl idm-test-scenarios -am test -Dtest=YamlScenarioTest -Dsurefire.failIfNoSpecifiedTests=false \
   -Dscenario='provisioning-*'
 
+# One test case of a group file: file glob, then # and a glob on the case name
+./mvnw -pl idm-test-scenarios -am test -Dtest=YamlScenarioTest -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dscenario='group-user-lifecycle-in-ldap#modify*'
+
 # Debug logging
 ./mvnw test -Dlogging.level.com.idm.test=DEBUG
 ```
@@ -334,7 +338,7 @@ scenarios reach real systems.
 ./mvnw test -pl idm-test-scenarios -am -Dtest=RealEnvironmentScenarios -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
-Both accept `-Dscenario=<glob>`. The real-environment runner checks only what the selected
+Both accept `-Dscenario=<glob>` (and `file#case`, see [Test groups](docs/guides/scenario-authoring.md#test-groups-several-test-cases-in-one-file)). The real-environment runner checks only what the selected
 scenarios use, and refuses to start, before any scenario runs, when it would test nothing real:
 the embedded profile, an empty directory, or — for repositories the scenarios use — an unset or
 placeholder LDAP/SOAP URL, REST target, database, or credentials. See
@@ -373,7 +377,7 @@ Organised by how much you should trust it.
 - [Project overview](docs/overview.md) — purpose, users, and a simple scenario
 - [Architecture guide](docs/architecture/README.md) — system context, modules, and execution diagrams
 - [Capability baseline](docs/architecture/capabilities.md) — implemented capabilities, planned work, and verification evidence
-- [Scenario authoring](docs/guides/scenario-authoring.md) — YAML and Java examples
+- [Scenario authoring](docs/guides/scenario-authoring.md) — YAML and Java examples, and test groups (several test cases in one file)
 - [Running scenarios with `idmtest`](docs/guides/runner.md) — install, workspace, settings, reports
 - [The workbench](docs/guides/workbench.md) — `idmtest ui`: editing, the lab panel, runs, findings
 - [Login-token APIs](docs/guides/login-token-apis.md) — APIs that log in for a token, encrypted passwords, password rules

@@ -331,4 +331,48 @@ class PdfReportWriterTest {
         assertThat(text).contains("broken.yaml").contains("NOSTEPS-CAUSE").contains("plain.yaml")
                 .contains("ldap.create");
     }
+
+    @Test
+    @DisplayName("a case's title in the detailed report is file · group › case")
+    void caseTitle() throws IOException {
+        ScenarioResult one = new ScenarioResult("modify", "app.yaml", true, 5,
+                List.of(new StepResult(0, "ldap.verify", Map.of(), true, 1, "ok", null, null)), List.of(), null,
+                null, null, null, false, List.of(), "App", "modify");
+        RunFolder folder = new RunFolder(RUN_ID, RUN, STARTED.plusSeconds(102), List.of(one, passed()), true);
+
+        String text = text(PdfReportWriter.render(folder, PdfReportWriter.Kind.DETAILED, "idmtest test"));
+
+        assertThat(text).contains("app.yaml · App › modify").contains("provisioning-resources.yaml");
+    }
+
+    @Test
+    @DisplayName("a group file's cases sit under a heading with the group's name and counts (ITF-79)")
+    void groupSummaryHeading() throws IOException {
+        ScenarioResult create = passed().withTestCase("Account lifecycle", "create");
+        ScenarioResult modify = finding().withTestCase("Account lifecycle", "modify");
+        ScenarioResult delete = passed().withTestCase("Account lifecycle", "delete");
+        List<ScenarioResult> cases = List.of(
+                rename(create, "life.yaml"), rename(modify, "life.yaml"), rename(delete, "life.yaml"));
+        List<ScenarioResult> results = new ArrayList<>(cases);
+        results.add(stoppedOnly());
+        RunFolder folder = new RunFolder(RUN_ID, RUN, STARTED.plusSeconds(102), results, true);
+
+        String text = summary(folder);
+
+        assertThat(text).containsOnlyOnce("Account lifecycle 2 passed, 1 failed, 3 total");
+        assertThat(text.indexOf("Account lifecycle 2 passed")).isLessThan(text.indexOf("create"));
+        assertThat(text).doesNotContain("stopped.yaml 0 passed");
+        assertThat(summary(folderOf(List.of(passed())))).doesNotContain(" total");
+
+        RunFolder spanish = new RunFolder(RUN_ID, RUN.withLocale(Locale.of("es")), STARTED.plusSeconds(102),
+                results, true);
+        assertThat(summary(spanish)).contains("Account lifecycle 2 superados, 1 fallidos, 3 en total");
+        assertThat(text(detailed(folder))).contains("Account lifecycle 2 passed, 1 failed, 3 total");
+    }
+
+    private static ScenarioResult rename(ScenarioResult result, String sourceName) {
+        return new ScenarioResult(result.testCase(), sourceName, result.success(), result.durationMillis(),
+                result.steps(), result.cleanup(), result.failureDetail(), result.description(), null, null,
+                false, List.of(), result.group(), result.testCase());
+    }
 }

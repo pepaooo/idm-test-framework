@@ -127,6 +127,140 @@ class ValidationControllerTest {
         assertThat(problem.get("key").asString()).isEqualTo("validation.load.nameRequired");
     }
 
+    private static final String GROUP = """
+            name: users
+            setup:
+              - ldap.create:
+                  dn: cn=a,o=lab
+                  attributes: {cn: a}
+            tests:
+              - name: fine
+                steps:
+                  - ldap.verify: {dn: "cn=a,o=lab", exists: true}
+              - name: typo
+                steps:
+                  - ldap.verify: {dn: "cn=a,o=lab", exists: true}
+                  - ldap.verify:
+                      dn: cn=a,o=lab
+                      expct: {cn: a}
+              - name: missing
+                setup: []
+                steps:
+                  - ldap.create: {attributes: {cn: x}}
+            """;
+
+    @Test
+    @DisplayName("A group file lists one problem per broken test case, each on its offending step's line")
+    void testGroupProblemsPerCase() throws Exception {
+        List<JsonNode> problems = problems(validate("scenarios/users/group.yaml", GROUP));
+
+        assertThat(problems).extracting(p -> p.get("key").asString(), p -> p.get("line").asInt())
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("validation.step.unknownParam", 15),
+                        org.assertj.core.groups.Tuple.tuple("validation.step.missingParam", 19));
+        assertThat(problems.get(0).get("message").asString()).contains("users/group.yaml").contains("typo")
+                .contains("step 2");
+        assertThat(problems.get(1).get("message").asString()).contains("missing").contains("step 1");
+    }
+
+    @Test
+    @DisplayName("A group's setup, cleanup, a case fixture and the group structure point at their own lines")
+    void testGroupLocations() throws Exception {
+        String setup = "name: g\nsetup:\n  - ldap.verify:\n      wait: nope\n      dn: a\n"
+                + "tests:\n  - name: one\n    steps:\n      - ldap.verify: {dn: a, exists: true}\n";
+        JsonNode problem = problems(validate("scenarios/g.yaml", setup)).getFirst();
+        assertThat(problem.get("line").asInt()).isEqualTo(4);
+        assertThat(problem.get("key").asString()).isEqualTo("validation.step.invalidWait");
+
+        String cleanup = "name: g\ncleanup:\n  - ldap.delete:\n      dn: a\n      wait: true\n"
+                + "tests:\n  - name: one\n    steps:\n      - ldap.verify: {dn: a, exists: true}\n";
+        problem = problems(validate("scenarios/g.yaml", cleanup)).getFirst();
+        assertThat(problem.get("line").asInt()).isEqualTo(5);
+
+        String fixture = "name: g\ntests:\n  - name: one\n    steps:\n      - ldap.verify: {dn: a, exists: true}\n"
+                + "  - name: two\n    fixtures:\n      user:\n        generate: nope\n"
+                + "    steps:\n      - ldap.verify: {dn: a, exists: true}\n";
+        problem = problems(validate("scenarios/g.yaml", fixture)).getFirst();
+        assertThat(problem.get("line").asInt()).isEqualTo(8);
+        assertThat(problem.get("key").asString()).isEqualTo("validation.fixture.unknownGenerator");
+
+        String unknownKey = "name: g\ntests:\n  - name: one\n    steps:\n      - ldap.verify: {dn: a, exists: true}\n"
+                + "    stpes: []\n";
+        problem = problems(validate("scenarios/g.yaml", unknownKey)).getFirst();
+        assertThat(problem.get("line").asInt()).isEqualTo(6);
+        assertThat(problem.get("key").asString()).isEqualTo("validation.load.testUnknownKey");
+
+        String duplicate = "name: g\ntests:\n  - name: one\n    steps: []\n  - name: one\n    steps: []\n";
+        problem = problems(validate("scenarios/g.yaml", duplicate)).getFirst();
+        assertThat(problem.get("line").asInt()).isEqualTo(5);
+
+        String shape = "name: g\nsetup:\n  - ldap.verify: {dn: a, exists: true}\ntests:\n  - name: one\n    steps:\n"
+                + "      - ldap.verify: {dn: a, exists: true}\n      - just text\n";
+        problem = problems(validate("scenarios/g.yaml", shape)).getFirst();
+        assertThat(problem.get("line").asInt()).isEqualTo(8);
+        assertThat(problem.get("key").asString()).isEqualTo("validation.load.entryShape");
+
+        String params = "name: g\ntests:\n  - name: one\n    steps:\n      - ldap.verify: {dn: a, exists: true}\n"
+                + "  - name: two\n    steps:\n      - ldap.verify: {dn: a, exists: true}\n      - ldap.verify: text\n";
+        problem = problems(validate("scenarios/g.yaml", params)).getFirst();
+        assertThat(problem.get("line").asInt()).isEqualTo(9);
+        assertThat(problem.get("key").asString()).isEqualTo("validation.load.paramsNotMap");
+
+        String notList = "name: g\ntests:\n  - name: one\n    steps:\n      - ldap.verify: {dn: a, exists: true}\n"
+                + "  - name: two\n    steps: nope\n";
+        problem = problems(validate("scenarios/g.yaml", notList)).getFirst();
+        assertThat(problem.get("line").asInt()).isEqualTo(7);
+        assertThat(problem.get("key").asString()).isEqualTo("validation.load.sectionNotList");
+
+        String noSteps = "name: g\ntests:\n  - name: one\n    steps: []\n";
+        problem = problems(validate("scenarios/g.yaml", noSteps)).getFirst();
+        assertThat(problem.get("line").asInt()).isEqualTo(4);
+        assertThat(problem.get("key").asString()).isEqualTo("validation.noSteps");
+    }
+
+    @Test
+    @DisplayName("A misshapen entry lands on the reported case's part, not another section's entry at that index")
+    void testGroupLoaderEntryBySection() throws Exception {
+        String ok = "      - ldap.verify: {dn: a, exists: true}\n";
+        String twoBad = "name: g\nsetup:\n  - ldap.verify: {dn: a, exists: true}\n  - just text\ntests:\n"
+                + "  - name: one\n    steps:\n" + ok + ok
+                + "  - name: two\n    steps:\n" + ok + "      - just text\n";
+        JsonNode problem = problems(validate("scenarios/g.yaml", twoBad)).getFirst();
+        assertThat(problem.get("key").asString()).isEqualTo("validation.load.entryShape");
+        assertThat(problem.get("message").asString()).contains("test case \"two\", steps step 2");
+        assertThat(problem.get("line").asInt()).isEqualTo(13);
+
+        String groupSetup = "name: g\nsetup:\n  - ldap.verify: {dn: a, exists: true}\n  - just text\ntests:\n"
+                + "  - name: one\n    setup: []\n    steps:\n" + ok + "      - just text\n";
+        problem = problems(validate("scenarios/g.yaml", groupSetup)).getFirst();
+        assertThat(problem.get("message").asString()).contains("test case \"one\", steps step 2");
+        assertThat(problem.get("line").asInt()).isEqualTo(10);
+
+        String caseSetup = "name: g\nsetup:\n  - ldap.verify: {dn: a, exists: true}\ntests:\n"
+                + "  - name: one\n    setup:\n      - ldap.verify: text\n    steps:\n" + ok;
+        problem = problems(validate("scenarios/g.yaml", caseSetup)).getFirst();
+        assertThat(problem.get("key").asString()).isEqualTo("validation.load.paramsNotMap");
+        assertThat(problem.get("message").asString()).contains("test case \"one\", setup step 1");
+        assertThat(problem.get("line").asInt()).isEqualTo(7);
+
+        String groupOnly = "name: g\nsetup:\n  - ldap.verify: {dn: a, exists: true}\n  - just text\ntests:\n"
+                + "  - name: one\n    steps:\n" + ok + "      - ldap.verify: {dn: a, exists: true}\n";
+        problem = problems(validate("scenarios/g.yaml", groupOnly)).getFirst();
+        assertThat(problem.get("message").asString()).contains("group setup step 2");
+        assertThat(problem.get("line").asInt()).isEqualTo(4);
+
+        String cleanups = "name: g\ncleanup:\n  - just text\ntests:\n  - name: one\n    steps:\n" + ok
+                + "    cleanup:\n      - ldap.delete: {dn: a}\n";
+        problem = problems(validate("scenarios/g.yaml", cleanups)).getFirst();
+        assertThat(problem.get("message").asString()).contains("group cleanup entry 1");
+        assertThat(problem.get("line").asInt()).isEqualTo(3);
+
+        String caseCleanup = "name: g\ncleanup:\n  - ldap.delete: {dn: a}\ntests:\n  - name: one\n    steps:\n" + ok
+                + "    cleanup:\n      - ldap.delete: text\n";
+        problem = problems(validate("scenarios/g.yaml", caseCleanup)).getFirst();
+        assertThat(problem.get("message").asString()).contains("test case \"one\", cleanup step 1");
+        assertThat(problem.get("line").asInt()).isEqualTo(9);
+    }
+
     @Test
     @DisplayName("A valid scenario whose password is a ${…} reference has no problems; ${IDM_TEST_PW} is no warning")
     void testValidHasNoProblems() throws Exception {

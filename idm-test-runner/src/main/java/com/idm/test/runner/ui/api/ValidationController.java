@@ -25,8 +25,9 @@ import java.util.Locale;
 /**
  * The editor's Problems panel and its schema. {@code POST /api/validate} checks text the user is
  * editing — never the file on disk, which it neither reads nor writes: a scenario
- * ({@code scenarios/**.yml|yaml}) is loaded and validated as {@code idmtest validate} does (first
- * error, red) and checked for plain-text passwords (warnings, amber); a settings file
+ * ({@code scenarios/**.yml|yaml}) is loaded and validated as {@code idmtest validate} does (errors,
+ * red: a single-test file's first; a group file's group problem and one per broken test case) and
+ * checked for plain-text passwords (warnings, amber); a settings file
  * ({@code config/*.yml|yaml}) only for plain-text passwords. {@code secrets.env} is never accepted.
  * The {@code path} is workspace-relative and only says what kind of file it is and how messages
  * name it, so this works whether or not a workspace is open. No problem text contains a value
@@ -68,7 +69,7 @@ class ValidationController {
         List<Problem> problems = new ArrayList<>();
         if (kind == Kind.SCENARIO) {
             String sourceName = request.path().substring(SCENARIOS.length() + 1);
-            ScenarioProblems.check(content, sourceName, validator).ifPresent(problems::add);
+            problems.addAll(ScenarioProblems.check(content, sourceName, validator));
         }
         problems.addAll(PlainSecretLint.check(content,
                 kind == Kind.SCENARIO ? PlainSecretLint.FileKind.SCENARIO : PlainSecretLint.FileKind.SETTINGS));

@@ -10,7 +10,7 @@ import { stepLines } from './scenarioYaml';
 import { PdfMenu } from './PdfMenu';
 import { CleanupList, FindingPanel, SetupPanel, StoppedView, stepTitle } from './FindingPanel';
 import type { RunState, RunStore, ScenarioRun } from './runStore';
-import { interruptedStep, isStopped, scenarioPath, type StepResult } from './types';
+import { interruptedStep, isStopped, keyFile, keyLabel, scenarioPath, testPath, type StepResult } from './types';
 import './Run.css';
 
 const STATE_BADGE: Record<'passed' | 'finding' | 'setup', BadgeStatus> = { passed: 'ok', finding: 'finding', setup: 'error' };
@@ -68,14 +68,21 @@ function rowDetail(scenario: ScenarioRun): string {
   }
 }
 
+/** The file name of a test key (its folders dropped), with `› case` when it names a test case. */
+function scenarioLabel(key: string): string {
+  const file = keyFile(key);
+  const name = file.split('/').pop() ?? file;
+  return key === file ? name : `${name} › ${key.slice(file.length + 1)}`;
+}
+
 function scopeLabel(run: RunState): string {
   const scope = run.scope;
   if (!scope) {
-    return run.scenarios.length === 1 ? run.scenarios[0].name : t('ui.run.scope.all');
+    return run.scenarios.length === 1 ? keyLabel(run.scenarios[0].name) : t('ui.run.scope.all');
   }
   switch (scope.kind) {
     case 'scenario':
-      return scope.path.split('/').pop() ?? scope.path;
+      return scenarioLabel(scope.path.slice('scenarios/'.length));
     case 'folder':
       return `${scope.folder.slice('scenarios/'.length)}/`;
     case 'findings':
@@ -171,12 +178,12 @@ function ScenarioDetail({ run, store, scenario, rerunBlocked }: { run: RunState;
   }, [markWhenOpen, path, markIndex]);
   const rerun = () => {
     if (wb.profile !== null) {
-      void store.start({ kind: 'scenario', path: scenarioPath(scenario.name) }, wb.profile, currentLanguage());
+      void store.start({ kind: 'scenario', path: testPath(scenario.name) }, wb.profile, currentLanguage());
     }
   };
   return (
-    <section className="run-detail" aria-label={t('ui.run.stepsOf', { name: scenario.name })}>
-      <h3 className="run-detail-name">{scenario.name}</h3>
+    <section className="run-detail" aria-label={t('ui.run.stepsOf', { name: keyLabel(scenario.name) })}>
+      <h3 className="run-detail-name">{keyLabel(scenario.name)}</h3>
       {steps.length === 0 && scenario.state !== 'running' && scenario.state !== 'waiting' && (
         <p className="muted">{t('ui.run.noSteps')}</p>
       )}
@@ -191,6 +198,7 @@ function ScenarioDetail({ run, store, scenario, rerunBlocked }: { run: RunState;
             >
               <span>
                 <StepBadge step={step} stopped={step.index === stoppedStep} /> {stepTitle(step)}
+                {step.section === 'setup' && <span className="run-setup-tag">{t('ui.run.setupTag')}</span>}
               </span>
               <span className="muted">{seconds(step.durationMillis)}</span>
             </button>
@@ -256,7 +264,7 @@ export function RunPanel({ store }: { store: RunStore }) {
     ? commandsFor(wb.lab, scopeScenarios(isScenario(wb.activePath) ? { kind: 'scenario', path: wb.activePath } : { kind: 'all' }, wb.tree))
     : [];
   const rerunBlocked =
-    busy || wb.readOnly || wb.profile === null || (selected !== null && missingFor(wb.lab, [selected.name]) !== null);
+    busy || wb.readOnly || wb.profile === null || (selected !== null && missingFor(wb.lab, [keyFile(selected.name)]) !== null);
 
   return (
     <div className="run-panel">
@@ -335,7 +343,7 @@ export function RunPanel({ store }: { store: RunStore }) {
                     }}
                   >
                     <span className="run-row-name">
-                      <ScenarioMarker scenario={scenario} /> {scenario.name}
+                      <ScenarioMarker scenario={scenario} /> {keyLabel(scenario.name)}
                     </span>
                     <span className="muted">{rowDetail(scenario)}</span>
                   </button>

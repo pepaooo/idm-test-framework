@@ -28,6 +28,8 @@ import java.util.Locale;
  * @param stopped        true when the run was stopped while this scenario ran: its cleanup did not run
  * @param skippedCleanup the cleanup entries a stop skipped, SKIPPED, with the values they would have
  *                       used; empty unless {@code stopped}
+ * @param group          the group name of a test case of a group file, or null for a single-test file
+ * @param testCase       the test case's name, or null for a single-test file
  */
 public record ScenarioResult(
         String name,
@@ -41,7 +43,9 @@ public record ScenarioResult(
         @JsonInclude(JsonInclude.Include.NON_NULL) String failureDetailKey,
         @JsonInclude(JsonInclude.Include.NON_NULL) List<Object> failureDetailArgs,
         @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean stopped,
-        @JsonInclude(JsonInclude.Include.NON_EMPTY) List<CleanupResult> skippedCleanup) {
+        @JsonInclude(JsonInclude.Include.NON_EMPTY) List<CleanupResult> skippedCleanup,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String group,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String testCase) {
 
     /** The message key of the step a stop interrupted, and of a scenario stopped before its cleanup. */
     public static final String STOPPED_KEY = "engine.run.stopped";
@@ -51,6 +55,15 @@ public record ScenarioResult(
         failureDetailArgs = failureDetailArgs == null
                 ? null : Collections.unmodifiableList(Message.revived(failureDetailArgs));
         skippedCleanup = skippedCleanup == null ? List.of() : List.copyOf(skippedCleanup);
+    }
+
+    /** A result of a single-test file: no group, no test case. */
+    public ScenarioResult(String name, String sourceName, boolean success, long durationMillis,
+                          List<StepResult> steps, List<CleanupResult> cleanup, String failureDetail,
+                          String description, String failureDetailKey, List<Object> failureDetailArgs,
+                          boolean stopped, List<CleanupResult> skippedCleanup) {
+        this(name, sourceName, success, durationMillis, steps, cleanup, failureDetail, description,
+                failureDetailKey, failureDetailArgs, stopped, skippedCleanup, null, null);
     }
 
     /** A result of a run that was not stopped. */
@@ -78,6 +91,28 @@ public record ScenarioResult(
     public ScenarioResult(String name, String sourceName, boolean success, long durationMillis,
                           List<StepResult> steps, List<CleanupResult> cleanup, String failureDetail) {
         this(name, sourceName, success, durationMillis, steps, cleanup, failureDetail, null);
+    }
+
+    /** This result as the outcome of the test case {@code testCase} of the group {@code group}. */
+    public ScenarioResult withTestCase(String group, String testCase) {
+        return new ScenarioResult(name, sourceName, success, durationMillis, steps, cleanup, failureDetail,
+                description, failureDetailKey, failureDetailArgs, stopped, skippedCleanup, group, testCase);
+    }
+
+    /** This result with the given steps. */
+    public ScenarioResult withSteps(List<StepResult> steps) {
+        return new ScenarioResult(name, sourceName, success, durationMillis, steps, cleanup, failureDetail,
+                description, failureDetailKey, failureDetailArgs, stopped, skippedCleanup, group, testCase);
+    }
+
+    /** The test key: the file name, or {@code file#case} for a test case of a group. */
+    public String key() {
+        return testCase == null ? sourceName : sourceName + "#" + testCase;
+    }
+
+    /** For people: the file name, or {@code file › case}. */
+    public String label() {
+        return testCase == null ? sourceName : sourceName + " › " + testCase;
     }
 
     /**
@@ -111,15 +146,15 @@ public record ScenarioResult(
         if (failed != null) {
             Object text = text(failed.message(), failed.messageDetail());
             Message step = failed.description() == null
-                    ? Message.of("engine.summary.step", sourceName, failed.index() + 1, failed.type(), text)
-                    : Message.of("engine.summary.stepDescribed", sourceName, failed.index() + 1, failed.type(),
+                    ? Message.of("engine.summary.step", label(), failed.index() + 1, failed.type(), text)
+                    : Message.of("engine.summary.stepDescribed", label(), failed.index() + 1, failed.type(),
                             failed.description(), text);
             if (failed.attempts() != null) {
                 step = Message.of("engine.summary.gaveUp", step, failed.attempts(), failed.waitedMillis());
             }
             parts.add(Messages.render(step, locale));
         } else if (failureDetail != null) {
-            parts.add(Messages.render(Message.of("engine.summary.detail", sourceName,
+            parts.add(Messages.render(Message.of("engine.summary.detail", label(),
                     text(failureDetail, failureDetailMessage())), locale));
         }
 
@@ -127,15 +162,15 @@ public record ScenarioResult(
             if (entry.status() == CleanupStatus.FAILED) {
                 Object text = text(entry.message(), entry.messageDetail());
                 Message line = entry.description() == null
-                        ? Message.of("engine.summary.cleanup", sourceName, entry.index() + 1, entry.type(), text)
-                        : Message.of("engine.summary.cleanupDescribed", sourceName, entry.index() + 1, entry.type(),
+                        ? Message.of("engine.summary.cleanup", label(), entry.index() + 1, entry.type(), text)
+                        : Message.of("engine.summary.cleanupDescribed", label(), entry.index() + 1, entry.type(),
                                 entry.description(), text);
                 parts.add(Messages.render(line, locale));
             }
         }
 
         return parts.isEmpty()
-                ? Messages.render(Message.of("engine.summary.beforeAnyStep", sourceName), locale)
+                ? Messages.render(Message.of("engine.summary.beforeAnyStep", label()), locale)
                 : String.join("; ", parts);
     }
 

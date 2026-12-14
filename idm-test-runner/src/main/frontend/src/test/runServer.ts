@@ -3,7 +3,7 @@ import type { Answer } from './fakeServer';
 import { labRoutes, directory } from './labServer';
 import { treeOf, WORKSPACE, workbenchServer } from './workbenchServer';
 import type { LabViewInput } from './labServer';
-import type { HistoryEntry, ScenarioResult, StepResult } from '../run/types';
+import { resultKey, type HistoryEntry, ScenarioResult, StepResult } from '../run/types';
 import type { TreeNode } from '../workbench/types';
 
 export const RUN_EVENTS = '/api/runs/current/events';
@@ -22,19 +22,21 @@ export const FILES: Record<string, string> = {
 export interface RunServerOptions {
   files?: Record<string, string>;
   results?: Record<string, TreeNode['lastResult']>;
+  /** The test cases of the group files, by path. */
+  testCases?: Record<string, NonNullable<TreeNode['testCases']>>;
   history?: HistoryEntry[];
   lab?: LabViewInput;
   routes?: Record<string, Answer | ((request: { url: string; body: unknown }) => Answer | Promise<Answer>)>;
 }
 
 /** A workbench server with a lab, a tree with last results, and the runs API (202 for a start). */
-export function runServer({ files = FILES, results = {}, history = [], lab, routes = {} }: RunServerOptions = {}) {
+export function runServer({ files = FILES, results = {}, testCases = {}, history = [], lab, routes = {} }: RunServerOptions = {}) {
   const tree = { results };
   const server = workbenchServer({
     files,
     routes: {
       ...labRoutes({ views: { lab: lab ?? { systems: [directory('ready')] }, uat: lab ?? { systems: [directory('ready')] } } }),
-      'GET /api/files/tree': () => ({ body: treeOf([...Object.keys(files), 'secrets.env'], tree.results) }),
+      'GET /api/files/tree': () => ({ body: treeOf([...Object.keys(files), 'secrets.env'], tree.results, testCases) }),
       'POST /api/runs': { status: 202, body: { runId: RUN_ID } },
       'POST /api/runs/current/stop': { status: 202, body: { runId: RUN_ID } },
       'GET /api/runs/history': { body: history },
@@ -116,7 +118,7 @@ export function scenario(sourceName: string, steps: StepResult[], extra: Partial
 
 /** Runs one whole scenario through the events: started, its steps, finished. */
 export function playScenario(result: ScenarioResult, failureLine: string | null = null) {
-  emit('scenarioStarted', { name: result.sourceName });
+  emit('scenarioStarted', { name: resultKey(result) });
   for (const s of result.steps) {
     emit('stepStarted', { index: s.index, type: s.type, description: s.description });
     emit('stepFinished', s);

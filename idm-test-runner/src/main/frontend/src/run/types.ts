@@ -117,6 +117,8 @@ export interface StepResult {
   failureKind?: 'FINDING' | 'SETUP';
   waitHistory?: WaitObservation[];
   checks?: Check[];
+  /** Which part of a group's test case the step belongs to; absent for a single-test file. */
+  section?: 'setup' | 'steps';
 }
 
 export interface CleanupResult {
@@ -136,6 +138,9 @@ export interface ScenarioResult {
   name: string;
   /** The path under scenarios/, e.g. `users/create-user.yaml`. */
   sourceName: string;
+  /** The group file's test case this result is of; absent for a single-test file. */
+  group?: string;
+  testCase?: string;
   success: boolean;
   durationMillis: number;
   steps: StepResult[];
@@ -224,7 +229,34 @@ export function isStopped(result: ScenarioResult): boolean {
   return failed.length === 1 && failed[0].messageKey === STOPPED_KEY;
 }
 
-/** The workspace-relative path of a scenario named by its path under scenarios/. */
-export function scenarioPath(sourceName: string): string {
-  return `scenarios/${sourceName}`;
+/** The test key of a result (engine `ScenarioResult.key()`): the file, or `file#case` for a test case. */
+export function resultKey(result: Pick<ScenarioResult, 'sourceName' | 'testCase'>): string {
+  return result.testCase == null ? result.sourceName : `${result.sourceName}#${result.testCase}`;
+}
+
+/** For people: the file name, or `file › case` (engine `ScenarioResult.label()`). */
+export function resultLabel(result: Pick<ScenarioResult, 'sourceName' | 'testCase'>): string {
+  return result.testCase == null ? result.sourceName : `${result.sourceName} › ${result.testCase}`;
+}
+
+/** The file part of a test key (`users/a.yaml#create` is in `users/a.yaml`): split at the last `#`, as the server does. */
+export function keyFile(key: string): string {
+  const at = key.lastIndexOf('#');
+  return at < 0 ? key : key.slice(0, at);
+}
+
+/** The label of a test key, as `resultLabel` makes it. */
+export function keyLabel(key: string): string {
+  const at = key.lastIndexOf('#');
+  return at < 0 ? key : `${key.slice(0, at)} › ${key.slice(at + 1)}`;
+}
+
+/** The workspace-relative path of the file of a test key (a `#case` is stripped). */
+export function scenarioPath(key: string): string {
+  return `scenarios/${keyFile(key)}`;
+}
+
+/** The workspace-relative test key (`scenarios/<path>` or `scenarios/<path>#<case>`), as the runs API takes it. */
+export function testPath(key: string): string {
+  return `scenarios/${key}`;
 }

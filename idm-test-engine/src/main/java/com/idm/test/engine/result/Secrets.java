@@ -76,7 +76,7 @@ public final class Secrets {
                 result.steps() == null ? null : result.steps().stream().map(Secrets::paramsMasked).toList(),
                 result.cleanup().stream().map(Secrets::paramsMasked).toList(), result.failureDetail(),
                 result.description(), result.failureDetailKey(), result.failureDetailArgs(), result.stopped(),
-                result.skippedCleanup().stream().map(Secrets::paramsMasked).toList());
+                result.skippedCleanup().stream().map(Secrets::paramsMasked).toList(), result.group(), result.testCase());
     }
 
     /** {@code step} with its resolved parameters masked by key, as in {@link #paramsMasked(ScenarioResult)}. */
@@ -84,7 +84,7 @@ public final class Secrets {
         return new StepResult(step.index(), step.type(), byKey(step.resolvedParams()), step.success(),
                 step.durationMillis(), step.message(), step.attempts(), step.waitedMillis(), step.description(),
                 step.evidence(), step.messageKey(), step.messageArgs(), step.failureKind(), step.waitHistory(),
-                step.checks());
+                step.checks(), step.section());
     }
 
     /** {@code entry} with its resolved parameters masked by key, as in {@link #paramsMasked(ScenarioResult)}. */

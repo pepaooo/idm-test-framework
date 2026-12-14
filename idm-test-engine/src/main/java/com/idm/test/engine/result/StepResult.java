@@ -31,6 +31,8 @@ import java.util.Map;
  *                       step did not wait
  * @param checks         each comparison a verify step made on its last attempt, expected against
  *                       found (see {@link Check}); empty when the step compared nothing, never null
+ * @param section        {@code setup} when the step came from a group's or case's setup, {@code steps}
+ *                       when it is the case's own; null for a single-test file
  */
 public record StepResult(
         int index,
@@ -47,7 +49,8 @@ public record StepResult(
         @JsonInclude(JsonInclude.Include.NON_NULL) List<Object> messageArgs,
         @JsonInclude(JsonInclude.Include.NON_NULL) String failureKind,
         @JsonInclude(JsonInclude.Include.NON_NULL) List<WaitObservation> waitHistory,
-        @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Check> checks) {
+        @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Check> checks,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String section) {
 
     /** The most entries a waiting history keeps. */
     public static final int MAX_WAIT_HISTORY = 50;
@@ -56,6 +59,15 @@ public record StepResult(
         messageArgs = messageArgs == null ? null : Collections.unmodifiableList(Message.revived(messageArgs));
         waitHistory = waitHistory == null ? null : List.copyOf(waitHistory);
         checks = checks == null ? List.of() : List.copyOf(checks);
+    }
+
+    /** A result outside any group: no section. */
+    public StepResult(int index, String type, Map<String, Object> resolvedParams, boolean success,
+                      long durationMillis, String message, Integer attempts, Long waitedMillis, String description,
+                      Evidence evidence, String messageKey, List<Object> messageArgs, String failureKind,
+                      List<WaitObservation> waitHistory, List<Check> checks) {
+        this(index, type, resolvedParams, success, durationMillis, message, attempts, waitedMillis, description,
+                evidence, messageKey, messageArgs, failureKind, waitHistory, checks, null);
     }
 
     /** A result without checks. */
@@ -101,6 +113,12 @@ public record StepResult(
     public StepResult(int index, String type, Map<String, Object> resolvedParams, boolean success,
                       long durationMillis, String message, Integer attempts, Long waitedMillis) {
         this(index, type, resolvedParams, success, durationMillis, message, attempts, waitedMillis, null);
+    }
+
+    /** This result in the given section, {@code setup} or {@code steps}. */
+    public StepResult withSection(String section) {
+        return new StepResult(index, type, resolvedParams, success, durationMillis, message, attempts, waitedMillis,
+                description, evidence, messageKey, messageArgs, failureKind, waitHistory, checks, section);
     }
 
     /** The failure's kind, or null when the step passed; a failure recorded without one is a finding. */

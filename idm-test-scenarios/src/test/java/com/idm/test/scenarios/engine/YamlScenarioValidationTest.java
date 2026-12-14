@@ -1,6 +1,9 @@
 package com.idm.test.scenarios.engine;
 
 import com.idm.test.engine.ScenarioEngine;
+import com.idm.test.engine.ScenarioFiles;
+import com.idm.test.engine.model.ScenarioFile;
+import com.idm.test.engine.model.TestCase;
 import com.idm.test.engine.ScenarioLoader;
 import com.idm.test.engine.ScenarioValidator;
 import com.idm.test.engine.i18n.ReportLocale;
@@ -11,6 +14,8 @@ import com.idm.test.scenarios.base.BaseIntegrationTest;
 import com.idm.test.wiring.EngineFactory;
 import com.idm.test.wiring.StepRegistry;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.DynamicContainer;
+import org.junit.jupiter.api.DynamicNode;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -44,6 +49,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class YamlScenarioValidationTest extends BaseIntegrationTest {
 
     private static final String FIXTURE_DIR = "scenarios-validation-fixture";
+    private static final String GROUP_FIXTURE_DIR = "scenarios-group-fixture";
 
     @Test
     @DisplayName("Produces a test for every file; the invalid one fails by name, the valid one still passes")
@@ -56,7 +62,7 @@ class YamlScenarioValidationTest extends BaseIntegrationTest {
         ScenarioEngine engine = EngineFactory.engine(registry, testDataGenerator, testExecutor, executorProperties);
         Path results = tempDir.resolve("scenario-results.json");
 
-        List<DynamicTest> tests = ScenarioSupport.buildTests(FIXTURE_DIR, validator, engine, results);
+        List<DynamicTest> tests = tests(ScenarioSupport.buildTests(FIXTURE_DIR, validator, engine, results));
 
         // Every file on disk gets a dynamic test, whether or not it is valid.
         assertThat(tests).extracting(DynamicTest::getDisplayName)
@@ -111,10 +117,10 @@ class YamlScenarioValidationTest extends BaseIntegrationTest {
         ScenarioEngine engine = EngineFactory.engine(registry, testDataGenerator, testExecutor, executorProperties);
         Path results = tempDir.resolve("scenario-results.json");
 
-        List<DynamicTest> tests = ScenarioSupport.buildTests(FIXTURE_DIR, List.of("valid-user.yaml"), validator,
+        List<DynamicTest> tests = tests(ScenarioSupport.buildTests(FIXTURE_DIR, List.of("valid-user.yaml"), validator,
                 engine, results, scenarios -> {
                     throw new IllegalStateException("cannot bind properties");
-                });
+                }));
 
         assertThat(tests).hasSize(1);
         assertThatCode(() -> tests.get(0).getExecutable().execute()).doesNotThrowAnyException();
@@ -154,20 +160,80 @@ class YamlScenarioValidationTest extends BaseIntegrationTest {
         ScenarioEngine engine = EngineFactory.engine(registry, testDataGenerator, testExecutor, executorProperties);
         RunInfo spanish = RunInfo.minimal("Escenarios").withLocale(Locale.of("es"));
 
-        List<DynamicTest> invalid = ScenarioSupport.buildTests(FIXTURE_DIR, List.of("broken-wait.yaml"), validator,
-                engine, tempDir.resolve("invalid-results.json"), scenarios -> spanish);
+        List<DynamicTest> invalid = tests(ScenarioSupport.buildTests(FIXTURE_DIR, List.of("broken-wait.yaml"),
+                validator, engine, tempDir.resolve("invalid-results.json"), scenarios -> spanish));
         assertThatThrownBy(() -> invalid.get(0).getExecutable().execute())
                 .isInstanceOf(AssertionFailedError.class)
                 .hasMessageStartingWith("broken-wait.yaml, paso 2 (ldap.verify): ")
                 .hasMessageContaining("30s");
 
-        List<DynamicTest> failing = ScenarioSupport.buildTests("scenarios-locale-fixture",
+        List<DynamicTest> failing = tests(ScenarioSupport.buildTests("scenarios-locale-fixture",
                 List.of("missing-entry.yaml"), validator, engine, tempDir.resolve("failing-results.json"),
-                scenarios -> spanish);
+                scenarios -> spanish));
         assertThatThrownBy(() -> failing.get(0).getExecutable().execute())
                 .isInstanceOf(AssertionError.class)
                 .hasMessageContaining("missing-entry.yaml, paso 1 (ldap.verify): ldap.verify esperaba que "
                         + "cn=itf46-never-created,ou=users");
+    }
+
+    @Test
+    @DisplayName("The corpus group file validates, with its four test cases")
+    void testCorpusGroupFileValidates() {
+        Map<String, StepType> registry = StepRegistry.of(
+                ldapDirectories, databaseConnector, roleServiceConnector,
+                resourceServiceConnector, idmRestConnector, restProperties, restAuthenticator, fileConnector,
+                commandConnector, commandApproval);
+        ScenarioFile file;
+        try (InputStream yaml = getClass().getClassLoader()
+                .getResourceAsStream("scenarios/group-user-lifecycle-in-ldap.yaml")) {
+            assertThat(yaml).isNotNull();
+            file = ScenarioFiles.read(yaml, "group-user-lifecycle-in-ldap.yaml", EngineFactory.validator(registry));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+
+        assertThat(file.problems()).isEmpty();
+        assertThat(file.cases()).hasSize(4).allMatch(TestCase::valid);
+        assertThat(file.cases()).extracting(TestCase::name)
+                .containsExactly("create - attributes", "modify - department", "override - no setup",
+                        "fixture override");
+    }
+
+    @Test
+    @DisplayName("A group file's invalid case fails by itself, carrying its group; a valid neighbour still passes")
+    void testInvalidCaseFailsAloneInGroup(@TempDir Path tempDir) throws Exception {
+        Map<String, StepType> registry = StepRegistry.of(
+                ldapDirectories, databaseConnector, roleServiceConnector,
+                resourceServiceConnector, idmRestConnector, restProperties, restAuthenticator, fileConnector,
+                commandConnector, commandApproval);
+        ScenarioValidator validator = EngineFactory.validator(registry);
+        ScenarioEngine engine = EngineFactory.engine(registry, testDataGenerator, testExecutor, executorProperties);
+        Path results = tempDir.resolve("scenario-results.json");
+
+        List<DynamicNode> nodes = ScenarioSupport.buildTests(GROUP_FIXTURE_DIR, List.of("group-one-broken-case.yaml"),
+                validator, engine, results, scenarios -> RunInfo.minimal("Embedded"));
+
+        DynamicContainer container = (DynamicContainer) nodes.get(0);
+        assertThat(container.getDisplayName()).isEqualTo("group-one-broken-case.yaml");
+        List<DynamicTest> cases = container.getChildren().map(DynamicTest.class::cast).toList();
+        assertThat(cases).extracting(DynamicTest::getDisplayName).containsExactly("good case", "broken case");
+
+        assertThatCode(() -> cases.get(0).getExecutable().execute()).doesNotThrowAnyException();
+        assertThatThrownBy(() -> cases.get(1).getExecutable().execute())
+                .isInstanceOf(AssertionFailedError.class)
+                .hasMessageContaining("30s");
+
+        String json = java.nio.file.Files.readString(results);
+        assertThat(json).contains("\"testCase\" : \"good case\"").contains("\"testCase\" : \"broken case\"")
+                .contains("\"group\" : \"One broken case\"");
+        int broken = json.indexOf("\"testCase\" : \"broken case\"");
+        assertThat(json.lastIndexOf("\"success\" : false", broken))
+                .as("the broken case's result is a failure in %s", json).isNotEqualTo(-1);
+    }
+
+    /** The dynamic tests of a list of nodes that holds no container, as the single-test fixtures do. */
+    private static List<DynamicTest> tests(List<DynamicNode> nodes) {
+        return nodes.stream().map(DynamicTest.class::cast).toList();
     }
 
     @Test

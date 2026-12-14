@@ -1,5 +1,5 @@
 import { currentLanguage, t } from '../i18n';
-import type { HistoryEntry, StepResult } from './types';
+import { keyLabel, type HistoryEntry, type StepResult } from './types';
 
 /**
  * The plain-text "Copy finding" block (spec §4.8, mockup finding-panel.html) and the small
@@ -211,7 +211,7 @@ export interface RunToCopy {
 /** The plain-text summary "Copy finding" puts on the clipboard (spec §4.8). */
 export function copyFinding(result: FindingToCopy, run: RunToCopy): string {
   const { step } = result;
-  const lines: string[] = [t('ui.copy.head', { workspace: run.workspace, scenario: result.scenario })];
+  const lines: string[] = [t('ui.copy.head', { workspace: run.workspace, scenario: keyLabel(result.scenario) })];
   const where = [t('ui.copy.profile', { profile: run.profile ?? '—' })];
   if (run.runId) {
     where.push(t('ui.copy.run', { runId: run.runId }));

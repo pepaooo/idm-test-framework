@@ -1,0 +1,27 @@
+name: One broken case
+description: Deliberately invalid case in a group. Used only by YamlScenarioValidationTest, never by the real scenarios/ suite.
+
+fixtures:
+  user:
+    generate: random-user
+
+tests:
+  - name: good case
+    steps:
+      - ldap.create:
+          dn: "cn=${user.userId},ou=users"
+          as: createdDn
+          attributes:
+            cn: "${user.userId}"
+            sn: "${user.lastName}"
+    cleanup:
+      - ldap.delete:
+          dn: "${createdDn}"
+
+  - name: broken case
+    steps:
+      - ldap.verify:
+          dn: "cn=${user.userId},ou=users"
+          expect:
+            sn: "${user.lastName}"
+          wait: "30s"

@@ -428,6 +428,72 @@ class RunServiceTest {
         assertThat(resultsWhenTold).singleElement().asString().contains("provisioning-user-to-ldap.yaml");
     }
 
+    @Test
+    @DisplayName("Should hear test keys for a group, and start no more of its cases after a stop between them")
+    void testStopMidGroup() throws Exception {
+        Path ws = workspace();
+        corpusScenario(ws, "group-user-lifecycle-in-ldap.yaml");
+        Recorder recorder = new Recorder();
+        AtomicBoolean stop = new AtomicBoolean();
+        List<String> sections = new ArrayList<>();
+        recorder.onStepFinished = step -> sections.add(step.section());
+        recorder.onScenarioFinished = () -> stop.set(true);
+
+        RunOutcome outcome = new RunService(CLOCK, false).run(request(ws), recorder, stop::get);
+
+        String file = "group-user-lifecycle-in-ldap.yaml";
+        assertThat(recorder.events.getFirst()).isEqualTo("runStarted " + RUN_ID + " [" + file + "#create - attributes, "
+                + file + "#modify - department, " + file + "#override - no setup, " + file + "#fixture override]");
+        assertThat(recorder.events).contains("scenarioStarted " + file + "#create - attributes")
+                .doesNotContain("scenarioStarted " + file + "#modify - department");
+        assertThat(recorder.finished).singleElement().satisfies(result -> {
+            assertThat(result.key()).isEqualTo(file + "#create - attributes");
+            assertThat(result.group()).isEqualTo("User lifecycle in the directory");
+        });
+        // The live step events say which section each step came from.
+        assertThat(sections).containsExactly("setup", "setup", "steps");
+        assertThat(outcome.stopped()).isTrue();
+        assertThat(outcome.total()).isEqualTo(4);
+        assertThat(outcome.passed()).isEqualTo(1);
+        assertThat(outcome.stoppedScenarios()).isLessThanOrEqualTo(1);
+        assertThat(outcome.exitCode()).isEqualTo(ExitCodes.FAILED);
+    }
+
+    @Test
+    @DisplayName("Should give an invalid test case a failed result with its group and name, and run its neighbour")
+    void testInvalidCaseFailsAlone() throws Exception {
+        Path ws = workspace();
+        scenario(ws, "cases.yaml", """
+                name: Cases
+                tests:
+                  - name: bad one
+                    steps:
+                      - no.such.step:
+                          dn: x
+                  - name: good one
+                    steps:
+                      - ldap.verify:
+                          dn: "ou=users"
+                          exists: true
+                """);
+        scenario(ws, "broken.yaml", "name: Broken\ntests: [ not, a, case ]\n");
+        Recorder recorder = new Recorder();
+
+        RunOutcome outcome = new RunService(CLOCK, false).run(request(ws), recorder, () -> false);
+
+        assertThat(outcome.total()).isEqualTo(3);
+        assertThat(outcome.passed()).isEqualTo(1);
+        assertThat(recorder.events).doesNotContain("scenarioStarted cases.yaml#bad one", "scenarioStarted broken.yaml")
+                .contains("scenarioStarted cases.yaml#good one");
+        assertThat(recorder.finished).extracting(ScenarioResult::key)
+                .containsExactly("broken.yaml", "cases.yaml#bad one", "cases.yaml#good one");
+        assertThat(recorder.finished.get(0).group()).isNull();
+        assertThat(recorder.finished.get(1).group()).isEqualTo("Cases");
+        assertThat(recorder.finished.get(1).success()).isFalse();
+        assertThat(recorder.finished.get(2).group()).isEqualTo("Cases");
+        assertThat(recorder.finished.get(2).success()).isTrue();
+    }
+
     private static void assertNoSecret(Recorder recorder) {
         String all = String.join("\n", recorder.texts.stream().map(String::valueOf).toList())
                 + String.join("\n", recorder.events);

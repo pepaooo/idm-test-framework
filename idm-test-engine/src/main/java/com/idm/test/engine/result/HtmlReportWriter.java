@@ -154,8 +154,10 @@ public final class HtmlReportWriter {
 
     private static void appendGroup(StringBuilder html, String file, List<ScenarioResult> cases, Locale locale) {
         long passed = cases.stream().filter(ScenarioResult::success).count();
+        // the caller groups a file only when one of its results has a group
+        String groupName = cases.stream().map(ScenarioResult::group).filter(Objects::nonNull).findFirst().orElseThrow();
         html.append("<section class=\"group\">\n<h2><span class=\"file\">").append(esc(file)).append("</span> ")
-                .append("<span class=\"group-name\">").append(esc(cases.stream().map(ScenarioResult::group).filter(Objects::nonNull).findFirst().orElseThrow())).append("</span> ")
+                .append("<span class=\"group-name\">").append(esc(groupName)).append("</span> ")
                 .append("<span class=\"counts\">")
                 .append(esc(label("report.group.summary", locale, passed, cases.size() - passed, cases.size())))
                 .append("</span></h2>\n");

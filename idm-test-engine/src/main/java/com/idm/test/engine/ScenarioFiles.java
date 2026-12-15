@@ -31,8 +31,6 @@ import java.util.Set;
  */
 public final class ScenarioFiles {
 
-    private static final String SET_STEP = "set";
-
     private ScenarioFiles() {
     }
 

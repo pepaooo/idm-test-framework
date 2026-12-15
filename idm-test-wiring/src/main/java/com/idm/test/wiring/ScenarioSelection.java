@@ -22,7 +22,9 @@ import java.util.Set;
 public final class ScenarioSelection {
 
     /**
-     * @param files     the selected files in source order, each with only the selected cases
+     * @param files     the selected files, each with only the selected cases: in the order of the first
+     *                  pattern that names each, in source order among the files of one pattern (in source
+     *                  order when no pattern is given)
      * @param unmatched the patterns that matched no file, or (with a case part) no case of a loadable file
      */
     public record Selection(List<ScenarioFile> files, List<String> unmatched) {

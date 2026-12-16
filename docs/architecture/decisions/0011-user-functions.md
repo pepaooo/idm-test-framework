@@ -106,7 +106,10 @@ before the person there has approved it (ADR 0008). A function library is code o
   reviewed the library.
 - A function that cannot be stopped (Rhino honours no interrupt; a blocking Java call may not either)
   keeps running after its timeout. The step fails with "the function may still be running", and the
-  process refuses further calls until that one ends. Restarting `idmtest ui` clears it.
+  process refuses further calls until that one ends. Restarting `idmtest ui` clears it. Stop does not
+  interrupt a running call either: it takes effect when the call returns or reaches its timeout.
+- Values cross the boundary as JavaScript values, so a Java `long` above 2^53 loses precision; a function
+  returns such a number as text.
 - Functions keep no state between calls: each evaluation and call starts from a fresh scope in which the
   library is run again.
 

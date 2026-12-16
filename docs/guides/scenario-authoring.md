@@ -169,7 +169,13 @@ The `function.call` step shows the call in the report: arguments, result, `conso
 ```
 
 A function that returns nothing cannot be captured with `as:`. A function that returns a Java object
-fails the step: return a plain value. An argument that is not plain data fails the step.
+fails the step: return a plain value. An argument that is not plain data fails the step. A value captured
+under a secret-looking name (`as: password`, `as: apiToken`) is masked in the report, as a `set:` value is.
+
+Numbers cross the boundary as JavaScript numbers, so a Java `long` above 2^53 (a large generated id) loses
+precision without warning: return it as text (`String.valueOf(id)` in Java, not `String(...)` in the
+function). Stop does not interrupt a running call: the scenario stops when the call returns or reaches its
+timeout.
 
 **Fixtures.** Values of a fixture are never evaluated as expressions, and cannot call functions yet. Use
 `setup:` with `set:` and refer to the variable:

@@ -7,6 +7,7 @@ import org.mozilla.javascript.NativeArray;
 import org.mozilla.javascript.Scriptable;
 import org.mozilla.javascript.ScriptableObject;
 import org.mozilla.javascript.Undefined;
+import org.mozilla.javascript.Wrapper;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -33,7 +34,7 @@ import java.util.Set;
  * of the walk itself, which matters because the walk happens <em>after</em> {@code evaluateString}
  * returns — the instruction budget that bounds a runaway expression has no reach here at all.
  */
-final class JsValues {
+public final class JsValues {
 
     /**
      * Real scenario values (variables handed in, or JSON-ish results computed by an expression)
@@ -72,7 +73,7 @@ final class JsValues {
      * @throws JsConversionException if the value nests too deeply, contains a cycle, or has too
      *                                many total nodes
      */
-    static Object toJs(Context cx, Scriptable scope, Object value) {
+    public static Object toJs(Context cx, Scriptable scope, Object value) {
         return toJs(cx, scope, value, Collections.newSetFromMap(new IdentityHashMap<>()), 0, new NodeBudget());
     }
 
@@ -125,8 +126,19 @@ final class JsValues {
      *                                plain Java equivalent, or contains {@code undefined} anywhere
      *                                (including an array hole)
      */
-    static Object fromJs(Object value) {
-        return fromJs(value, "result", Collections.newSetFromMap(new IdentityHashMap<>()), 0, new NodeBudget());
+    public static Object fromJs(Object value) {
+        return fromJs(value, "result", Collections.newSetFromMap(new IdentityHashMap<>()), 0, new NodeBudget(), false);
+    }
+
+    /**
+     * Like {@link #fromJs}, for a trusted call, where a script can hold Java objects: a boxed primitive, a
+     * {@link CharSequence}, or a {@code java.util.Map} or {@code List} of those (recursively) converts as
+     * the matching plain value; any other Java object is refused by class ({@code engine.function.javaObject}).
+     *
+     * @throws JsConversionException as {@link #fromJs} does, and for any other Java object
+     */
+    public static Object fromTrusted(Object value) {
+        return fromJs(value, "result", Collections.newSetFromMap(new IdentityHashMap<>()), 0, new NodeBudget(), true);
     }
 
     /**
@@ -134,7 +146,7 @@ final class JsValues {
      *             error can point at the exact spot
      */
     private static Object fromJs(
-            Object value, String path, Set<Object> ancestors, int depth, NodeBudget budget) {
+            Object value, String path, Set<Object> ancestors, int depth, NodeBudget budget, boolean java) {
         // JavaScript reads a missing property as undefined rather than failing, so a typo like
         // user.userid would otherwise become a silent null — and a null parameter can make a
         // step, or a cleanup DELETE, quietly do nothing. An array hole reads as NOT_FOUND, which
@@ -142,12 +154,21 @@ final class JsValues {
         if (value instanceof Undefined || value == Scriptable.NOT_FOUND) {
             throw new JsConversionException(Message.of("engine.js.undefined", path));
         }
+        if (java && value instanceof Wrapper wrapper) {
+            value = wrapper.unwrap();
+        }
         if (value == null) {
             return null;
         }
         budget.visit();
         if (depth > MAX_DEPTH) {
             throw new JsConversionException(Message.of("engine.js.resultTooDeep", MAX_DEPTH));
+        }
+        if (java) {
+            Object converted = fromJava(value, path, ancestors, depth, budget);
+            if (converted != NOT_JAVA) {
+                return converted;
+            }
         }
         if (value instanceof BigInteger || value instanceof BigDecimal) {
             throw new JsConversionException(Message.of("engine.js.bigInt", value));
@@ -169,7 +190,7 @@ final class JsValues {
                 }
                 List<Object> list = new ArrayList<>((int) length);
                 for (int i = 0; i < length; i++) {
-                    list.add(fromJs(array.get(i, array), path + "[" + i + "]", ancestors, depth + 1, budget));
+                    list.add(fromJs(array.get(i, array), path + "[" + i + "]", ancestors, depth + 1, budget, java));
                 }
                 return list;
             } finally {
@@ -188,14 +209,63 @@ final class JsValues {
                 for (Object id : object.getIds()) {
                     String key = String.valueOf(id);
                     Object property = id instanceof Integer index ? object.get(index, object) : object.get(key, object);
-                    map.put(key, fromJs(property, path + "." + key, ancestors, depth + 1, budget));
+                    map.put(key, fromJs(property, path + "." + key, ancestors, depth + 1, budget, java));
                 }
                 return map;
             } finally {
                 ancestors.remove(object);
             }
         }
+        if (java && !(value instanceof String) && !(value instanceof Boolean) && !(value instanceof Double)) {
+            throw new JsConversionException(Message.of("engine.function.javaObject", value.getClass().getTypeName()));
+        }
         return value;
+    }
+
+    /** Marks a value {@link #fromJava} leaves to the JS conversion. */
+    private static final Object NOT_JAVA = new Object();
+
+    /** A Java Map, List, CharSequence or Character as plain values; {@link #NOT_JAVA} for anything else. */
+    private static Object fromJava(Object value, String path, Set<Object> ancestors, int depth, NodeBudget budget) {
+        if (value instanceof Character character) {
+            return String.valueOf(character);
+        }
+        if (value instanceof CharSequence text && !(value instanceof Scriptable)) {
+            return text.toString();
+        }
+        if (value instanceof Map<?, ?> map && !(value instanceof Scriptable)) {
+            if (!ancestors.add(map)) {
+                throw new JsConversionException(Message.of("engine.js.selfMap"));
+            }
+            try {
+                Map<String, Object> converted = new LinkedHashMap<>();
+                for (Map.Entry<?, ?> entry : map.entrySet()) {
+                    String key = String.valueOf(entry.getKey());
+                    converted.put(key, fromJs(entry.getValue(), path + "." + key, ancestors, depth + 1, budget, true));
+                }
+                return converted;
+            } finally {
+                ancestors.remove(map);
+            }
+        }
+        if (value instanceof List<?> list && !(value instanceof Scriptable)) {
+            if (!ancestors.add(list)) {
+                throw new JsConversionException(Message.of("engine.js.selfList"));
+            }
+            try {
+                if (list.size() > MAX_ARRAY_LENGTH) {
+                    throw new JsConversionException(Message.of("engine.js.arrayTooLong", list.size(), MAX_ARRAY_LENGTH));
+                }
+                List<Object> converted = new ArrayList<>(list.size());
+                for (Object item : list) {
+                    converted.add(fromJs(item, path + "[" + converted.size() + "]", ancestors, depth + 1, budget, true));
+                }
+                return converted;
+            } finally {
+                ancestors.remove(list);
+            }
+        }
+        return NOT_JAVA;
     }
 
     /**
@@ -213,7 +283,7 @@ final class JsValues {
      * re-thrown by {@link ExpressionEvaluator} as an {@link ExpressionEvaluator.ExpressionException}
      * carrying the expression text, since this class never sees the expression itself.
      */
-    static final class JsConversionException extends RuntimeException {
+    public static final class JsConversionException extends RuntimeException {
 
         private final transient Message detail;
 
@@ -223,7 +293,7 @@ final class JsValues {
         }
 
         /** The problem by key, so it can be shown in the run's language. */
-        Message detail() {
+        public Message detail() {
             return detail;
         }
     }

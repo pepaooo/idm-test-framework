@@ -3,31 +3,20 @@ package com.idm.test.engine.functions;
 import com.idm.test.engine.expr.ConsoleObject;
 import com.idm.test.engine.expr.JsValues;
 import com.idm.test.engine.spi.Message;
-import org.mozilla.javascript.ClassShutter;
 import org.mozilla.javascript.Context;
 import org.mozilla.javascript.ContextFactory;
-import org.mozilla.javascript.EvaluatorException;
 import org.mozilla.javascript.Function;
-import org.mozilla.javascript.NativeJavaObject;
-import org.mozilla.javascript.NativeObject;
 import org.mozilla.javascript.RhinoException;
 import org.mozilla.javascript.ScriptRuntime;
-import org.mozilla.javascript.ScriptStackElement;
 import org.mozilla.javascript.Scriptable;
 import org.mozilla.javascript.ScriptableObject;
 import org.mozilla.javascript.Undefined;
-import org.mozilla.javascript.WrapFactory;
 import org.mozilla.javascript.WrappedException;
 
-import java.lang.reflect.Modifier;
 import java.time.Duration;
-import java.util.ArrayDeque;
-import java.util.Deque;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -40,13 +29,16 @@ import java.util.concurrent.TimeoutException;
  * Each call or evaluation runs in a fresh Rhino Context and a fresh scope, on a new daemon thread named
  * {@code idmtest-function-<name>}. The script sees the library, a read-only {@code settings}, a
  * {@code console} whose lines are captured, the classes of the allow-list, and every class inside the
- * run's JARs. There is no instruction budget: the timeout replaces it. Pure JavaScript past its deadline is
+ * run's JARs. Only library code gets Java and {@code settings}: the expression of a {@code js:{ }} value is
+ * scenario code, outside the approved library, and is refused them as in pure mode ({@link JavaGuard}).
+ * There is no instruction budget: the timeout replaces it. Pure JavaScript past its deadline is
  * stopped by the instruction observer; a blocking Java call may not stop, so at the timeout the thread is
  * interrupted and, if it is still alive 100ms later, left running and recorded in {@link AbandonedCalls}.
  * While such a call lives, every new call fails at once.
  * <p>
- * This class does not check the approval: callers check {@link FunctionEnvironment#approved()} before they
- * hand it trusted work, so that check stays in one place.
+ * Callers check {@link FunctionEnvironment#approved()} before they hand it trusted work (and pick pure mode
+ * otherwise); as defence in depth this class also refuses an unapproved environment
+ * ({@code engine.function.notApproved}) before anything runs.
  */
 public final class TrustedEvaluator {
 
@@ -113,6 +105,9 @@ public final class TrustedEvaluator {
     }
 
     private TrustedResult run(String label, String threadName, Duration timeout, Body body) {
+        if (!environment.approved()) {
+            return new TrustedResult(null, false, "", 0, false, Message.of("engine.function.notApproved"), null);
+        }
         Optional<AbandonedCalls.Abandoned> earlier = AbandonedCalls.current();
         if (earlier.isPresent()) {
             return new TrustedResult(null, false, "", 0, false, Message.of("engine.function.earlierStillRunning",
@@ -165,7 +160,7 @@ public final class TrustedEvaluator {
     }
 
     private Outcome work(String label, Body body, long deadline, ConsoleHolder console) {
-        Guard guard = new Guard(environment.javaClasses(), environment.jars());
+        JavaGuard guard = new JavaGuard(environment.javaClasses(), environment.jars());
         Context cx = FACTORY.enterContext();
         try {
             cx.putThreadLocal(DEADLINE, deadline);
@@ -176,26 +171,31 @@ public final class TrustedEvaluator {
                 cx.setApplicationClassLoader(scriptLoader);
             }
             cx.setClassShutter(guard);
-            cx.setWrapFactory(new VisibleTypeWrapFactory(guard));
+            cx.setWrapFactory(guard.wrapFactory());
             Scriptable scope = cx.initStandardObjects();
-            defineSettings(scope);
+            guard.guardGlobals(scope);
+            defineSettings(scope, guard);
             console.set(ConsoleObject.capturing(cx, scope));
             environment.library().defineIn(cx, scope);
 
             Object result = body.run(cx, scope);
+            if (guard.refused() != null) {
+                // Refused, though the script went on (a finally block that returned, say).
+                return new Outcome(null, false, false, guard.refused().message(), guard.refused().location());
+            }
             if (result == null || result instanceof Undefined) {
                 return new Outcome(null, true, false, null, null);
             }
             return new Outcome(JsValues.fromTrusted(result), false, false, null, null);
         } catch (DeadlinePassed e) {
             return new Outcome(null, false, true, null, null);
-        } catch (ClassNotAllowed e) {
-            return new Outcome(null, false, false, Message.of("engine.function.classNotAllowed", e.className),
-                    e.location);
+        } catch (JavaGuard.Refused e) {
+            JavaGuard.Refused first = guard.refused() != null ? guard.refused() : e;
+            return new Outcome(null, false, false, first.message(), first.location());
         } catch (JsValues.JsConversionException e) {
             return new Outcome(null, false, false, e.detail(), null);
         } catch (RhinoException e) {
-            return threw(label, detail(e), location(e));
+            return threw(label, detail(e), JavaGuard.location(e));
         } catch (Throwable e) {
             // A Java error outside any script frame (a StackOverflowError deep in Java, say): report it, never
             // let it end the thread silently.
@@ -205,13 +205,10 @@ public final class TrustedEvaluator {
         }
     }
 
-    /** {@code settings}: frozen, so assigning, adding or deleting does nothing; the name cannot be rebound. */
-    private void defineSettings(Scriptable scope) {
-        NativeObject settings = new NativeObject();
+    /** {@code settings}, read-only and readable only by library code; the name cannot be rebound. */
+    private void defineSettings(Scriptable scope, JavaGuard guard) {
+        SettingsObject settings = new SettingsObject(environment.settings(), guard);
         ScriptRuntime.setBuiltinProtoAndParent(settings, scope, org.mozilla.javascript.TopLevel.Builtins.Object);
-        environment.settings().forEach((key, value) -> settings.defineProperty(key, value,
-                ScriptableObject.READONLY | ScriptableObject.PERMANENT));
-        settings.preventExtensions();
         ScriptableObject.defineProperty(scope, "settings", settings,
                 ScriptableObject.READONLY | ScriptableObject.PERMANENT | ScriptableObject.DONTENUM);
     }
@@ -223,17 +220,6 @@ public final class TrustedEvaluator {
             return cause.getMessage() != null ? cause.getMessage() : cause.getClass().getName();
         }
         return e.details();
-    }
-
-    /** The innermost library frame, as {@code functions/<file>:<line>}; else the innermost frame; else null. */
-    static String location(RhinoException e) {
-        ScriptStackElement[] stack = e.getScriptStack();
-        for (ScriptStackElement frame : stack) {
-            if (frame.fileName != null && frame.fileName.startsWith("functions/")) {
-                return frame.fileName + ":" + frame.lineNumber;
-            }
-        }
-        return stack.length == 0 ? null : stack[0].fileName + ":" + stack[0].lineNumber;
     }
 
     /** A duration as a step's {@code timeout:} would write it: {@code 2m}, {@code 60s}, {@code 200ms}. */
@@ -263,140 +249,6 @@ public final class TrustedEvaluator {
     }
 
     /**
-     * Which Java classes a script may name: the allow-list, and every class the run's JARs define.
-     * <p>
-     * Naming any other existing class through a package path fails at once with its name, instead of Rhino's
-     * silent fallback to a package object. While {@link VisibleTypeWrapFactory} wraps an object of a hidden
-     * class as a visible type, a refusal is a {@link SecurityException}, which makes Rhino reflect the visible
-     * type instead of the object's own class. Anywhere else a refusal is a quiet {@code false}.
-     */
-    private static final class Guard implements ClassShutter {
-
-        private final JavaClassList javaClasses;
-        private final ClassLoader jars;
-        private boolean wrapping;
-
-        private Guard(JavaClassList javaClasses, ClassLoader jars) {
-            this.javaClasses = javaClasses;
-            this.jars = jars;
-        }
-
-        /** Whether {@code name} is on the allow-list or a class of the JARs. */
-        private boolean allows(String name) {
-            return javaClasses.allows(name) || jarDefines(name);
-        }
-
-        /** Whether {@code type} can stand in for an object of a hidden class: public and allowed. */
-        private boolean visible(Class<?> type) {
-            return Modifier.isPublic(type.getModifiers()) && allows(type.getName());
-        }
-
-        /** The first visible superclass or interface of {@code type}, nearest first; null when there is none. */
-        private Class<?> nearestVisible(Class<?> type) {
-            Deque<Class<?>> queue = new ArrayDeque<>(List.of(type));
-            Set<Class<?>> seen = new HashSet<>();
-            while (!queue.isEmpty()) {
-                Class<?> next = queue.removeFirst();
-                if (!seen.add(next)) {
-                    continue;
-                }
-                if (next != type && visible(next)) {
-                    return next;
-                }
-                if (next.getSuperclass() != null) {
-                    queue.addLast(next.getSuperclass());
-                }
-                queue.addAll(List.of(next.getInterfaces()));
-            }
-            return null;
-        }
-
-        @Override
-        public boolean visibleToScripts(String name) {
-            if (allows(name)) {
-                return true;
-            }
-            if (wrapping) {
-                throw new SecurityException(name + " is not in idm.test.functions.java-classes");
-            }
-            if (fromPackageLookup() && exists(name)) {
-                throw new ClassNotAllowed(name);
-            }
-            return false;
-        }
-
-        private boolean jarDefines(String name) {
-            if (jars == null) {
-                return false;
-            }
-            try {
-                return Class.forName(name, false, jars).getClassLoader() == jars;
-            } catch (ClassNotFoundException | LinkageError e) {
-                return false;
-            }
-        }
-
-        private static boolean exists(String name) {
-            ClassLoader loader = Context.getCurrentContext().getApplicationClassLoader();
-            try {
-                Class.forName(name, false, loader);
-                return true;
-            } catch (ClassNotFoundException | LinkageError e) {
-                return false;
-            }
-        }
-
-        /**
-         * Whether Rhino asks while resolving a package path such as {@code java.io.File}. It also asks when it
-         * builds a {@code catch} scope, where a refusal must stay a quiet {@code false}.
-         */
-        private static boolean fromPackageLookup() {
-            return StackWalker.getInstance().walk(frames -> frames.limit(4)
-                    .anyMatch(frame -> frame.getClassName().equals("org.mozilla.javascript.NativeJavaPackage")));
-        }
-    }
-
-    /**
-     * Wraps a returned Java object whose own class is not visible as its nearest visible public type: the
-     * method's declared type when that is visible, else the first visible superclass or interface. So
-     * {@code java.util.List.of(1, 2)}, an {@code ImmutableCollections$ListN}, is usable as a {@code List}.
-     * Rhino's own {@code List} and {@code Map} wrappers name the concrete class as their type, which would
-     * defeat the fallback, so such an object is wrapped as a plain Java object of the visible type.
-     */
-    private static final class VisibleTypeWrapFactory extends WrapFactory {
-
-        private final Guard guard;
-
-        private VisibleTypeWrapFactory(Guard guard) {
-            this.guard = guard;
-            // A String, number, boolean or char a Java method returns becomes the JS primitive, whatever the
-            // allow-list says: it is a value, not an object to call methods on.
-            setJavaPrimitiveWrap(false);
-        }
-
-        @Override
-        public Scriptable wrapAsJavaObject(Context cx, Scriptable scope, Object javaObject, Class<?> staticType) {
-            Class<?> type = javaObject.getClass();
-            if (guard.allows(type.getName())) {
-                return super.wrapAsJavaObject(cx, scope, javaObject, staticType);
-            }
-            Class<?> view = staticType != null && staticType.isInstance(javaObject) && guard.visible(staticType)
-                    ? staticType : guard.nearestVisible(type);
-            if (view == null) {
-                throw new ClassNotAllowed(type.getName());
-            }
-            guard.wrapping = true;
-            try {
-                return new NativeJavaObject(scope, javaObject, view);
-            } catch (SecurityException e) {
-                throw new ClassNotAllowed(type.getName());
-            } finally {
-                guard.wrapping = false;
-            }
-        }
-    }
-
-    /**
      * The loader Rhino resolves a script's package paths with: the run's JARs, whose parent is the platform
      * loader, plus Rhino's own classes, without which Rhino refuses the loader. The JAR classes are still
      * defined by the JAR loader, so code inside a JAR sees only the platform, never the framework.
@@ -415,21 +267,6 @@ public final class TrustedEvaluator {
                 return ContextFactory.class.getClassLoader().loadClass(name);
             }
             return super.loadClass(name, resolve);
-        }
-    }
-
-    /**
-     * A script named a class outside the allow-list. Not a Rhino exception, so a script's {@code catch}
-     * cannot swallow it; the library location is taken when it is thrown.
-     */
-    private static final class ClassNotAllowed extends RuntimeException {
-        private final String className;
-        private final String location;
-
-        private ClassNotAllowed(String className) {
-            super(className + " is not in idm.test.functions.java-classes", null, false, false);
-            this.className = className;
-            this.location = location(new EvaluatorException(""));
         }
     }
 

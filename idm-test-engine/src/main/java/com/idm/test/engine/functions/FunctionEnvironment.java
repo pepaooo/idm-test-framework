@@ -47,4 +47,12 @@ public record FunctionEnvironment(FunctionLibrary library, JavaClassList javaCla
     public boolean approved() {
         return approval.approved(libraryHash);
     }
+
+    /** Names the settings but never their values, which may be resolved secrets. */
+    @Override
+    public String toString() {
+        return "FunctionEnvironment[functions=" + library.functionNames() + ", javaClasses=" + javaClasses.patterns()
+                + ", jars=" + (jars != null) + ", settings=" + settings.keySet() + ", timeout=" + timeout
+                + ", libraryHash=" + libraryHash + ", runLabel=" + runLabel + "]";
+    }
 }

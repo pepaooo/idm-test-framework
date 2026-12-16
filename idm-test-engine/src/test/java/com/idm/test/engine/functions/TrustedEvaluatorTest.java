@@ -364,7 +364,7 @@ class TrustedEvaluatorTest {
         Map<String, Object> user = new LinkedHashMap<>();
         user.put("login", "ann");
 
-        TrustedResult result = evaluator.evaluate("mail(user.login) + '/' + java.lang.Math.max(1, 2)",
+        TrustedResult result = evaluator.evaluate("mail(user.login) + '/' + Math.max(1, 2)",
                 Map.of("user", user), TIMEOUT);
 
         assertThat(result.success()).as(String.valueOf(result.error())).isTrue();
@@ -392,5 +392,124 @@ class TrustedEvaluatorTest {
 
         assertThat(result.success()).as(String.valueOf(result.error())).isTrue();
         assertThat(result.value()).isEqualTo("idmtest-function-who");
+    }
+
+    private static TrustedEvaluator trusting(FunctionLibrary library, Map<String, String> settings) {
+        return new TrustedEvaluator(environment(library, JavaClassList.of(JavaClassList.DEFAULT_PATTERNS), null,
+                settings));
+    }
+
+    private static void assertExpressionRefused(TrustedResult result) {
+        assertThat(result.success()).as("expected a refusal, got %s", result.value()).isFalse();
+        assertThat(result.error().key()).isEqualTo("engine.function.expressionUsesJava");
+        assertThat(result.location()).startsWith("expression");
+    }
+
+    @Test
+    @DisplayName("An expression naming a Java class itself is refused")
+    void expressionNamingJavaRefused() {
+        TrustedEvaluator evaluator = trusting(library("a.js", "function f() { return 1; }"), Map.of());
+
+        TrustedResult result = evaluator.evaluate("f() + java.time.LocalDate.of(2026, 1, 1).getYear()", Map.of(), TIMEOUT);
+
+        assertExpressionRefused(result);
+        assertThat(result.location()).isEqualTo("expression:1");
+    }
+
+    @Test
+    @DisplayName("An expression cannot use a Java class or object the library already holds")
+    void expressionUsingLibraryJavaValuesRefused() {
+        TrustedEvaluator evaluator = trusting(library("a.js", """
+                var LD = java.time.LocalDate;
+                var AL = java.util.ArrayList;
+                function year() { return LD.of(2026, 1, 1).getYear(); }
+                function date() { return LD.of(2026, 1, 1); }
+                function list() { return java.util.List.of('a'); }
+                """), Map.of());
+
+        assertExpressionRefused(evaluator.evaluate("year() + java.time.LocalDate.of(2026, 1, 1).getYear()", Map.of(), TIMEOUT));
+        assertExpressionRefused(evaluator.evaluate("LD.of(2026, 1, 1)", Map.of(), TIMEOUT));
+        assertExpressionRefused(evaluator.evaluate("date().getYear()", Map.of(), TIMEOUT));
+        assertExpressionRefused(evaluator.evaluate("list()[0]", Map.of(), TIMEOUT));
+        assertExpressionRefused(evaluator.evaluate("Packages.java.time.LocalDate.now()", Map.of(), TIMEOUT));
+        assertExpressionRefused(evaluator.evaluate("new JavaAdapter(AL, {}).size()", Map.of(), TIMEOUT));
+        assertExpressionRefused(evaluator.evaluate("getClass(list())", Map.of(), TIMEOUT));
+        // A bare reference to a class the library holds is no Java use, but it is not a plain value either.
+        assertThat(evaluator.evaluate("LD", Map.of(), TIMEOUT).success()).isFalse();
+    }
+
+    @Test
+    @DisplayName("An expression reading settings itself is refused, by any route")
+    void expressionReadingSettingsRefused() {
+        TrustedEvaluator evaluator = trusting(library("a.js", "function f() { return 1; }"), Map.of("pw", "s3cret"));
+
+        assertExpressionRefused(evaluator.evaluate("settings.pw", Map.of(), TIMEOUT));
+        assertExpressionRefused(evaluator.evaluate("JSON.stringify(settings)", Map.of(), TIMEOUT));
+        assertExpressionRefused(evaluator.evaluate("globalThis.settings['pw']", Map.of(), TIMEOUT));
+        TrustedResult descriptor = evaluator.evaluate(
+                "String(Object.getOwnPropertyDescriptor(settings, 'pw') && Object.getOwnPropertyDescriptor(settings, 'pw').value)",
+                Map.of(), TIMEOUT);
+        assertThat(String.valueOf(descriptor.value())).doesNotContain("s3cret");
+    }
+
+    @Test
+    @DisplayName("An expression calling a library function that uses Java and settings works")
+    void expressionCallingJavaFunctionWorks() {
+        TrustedEvaluator evaluator = trusting(library("a.js", """
+                function year() { return java.time.LocalDate.of(2026, 1, 1).getYear(); }
+                function host() { return settings.host; }
+                function parse(t) { return java.lang.Integer.parseInt(t); }
+                """), Map.of("host", "idgen.example.test"));
+
+        TrustedResult result = evaluator.evaluate("year() + '@' + host()", Map.of(), TIMEOUT);
+        TrustedResult caught = evaluator.evaluate("(function () { try { return parse('x'); } catch (e) { return 'caught'; } })()",
+                Map.of(), TIMEOUT);
+
+        assertThat(result.success()).as(String.valueOf(result.error())).isTrue();
+        assertThat(result.value()).isEqualTo("2026@idgen.example.test");
+        assertThat(caught.value()).isEqualTo("caught");
+    }
+
+    @Test
+    @DisplayName("A callback the expression passes to a library function is expression code")
+    void callbackJavaRefused() {
+        TrustedEvaluator evaluator = trusting(library("a.js", """
+                function each(f) { return f(); }
+                function mapAll(xs, f) { return xs.map(f); }
+                """), Map.of("pw", "s3cret"));
+
+        assertExpressionRefused(evaluator.evaluate(
+                "each(function () { return java.time.LocalDate.of(2026, 1, 1).getYear(); })", Map.of(), TIMEOUT));
+        assertExpressionRefused(evaluator.evaluate("mapAll([1], () => settings.pw)", Map.of(), TIMEOUT));
+        assertThat(evaluator.evaluate("mapAll([1, 2], x => x * 2)", Map.of(), TIMEOUT).value())
+                .isEqualTo(List.of(2.0, 4.0));
+    }
+
+    @Test
+    @DisplayName("An unapproved library runs nothing")
+    void notApprovedRefused() {
+        FunctionLibrary library = library("a.js", "function f() { return 1; }");
+        TrustedEvaluator evaluator = new TrustedEvaluator(new FunctionEnvironment(library,
+                JavaClassList.of(JavaClassList.DEFAULT_PATTERNS), null, Map.of(), Duration.ofSeconds(60),
+                "test-library", com.idm.test.engine.spi.FunctionApproval.NONE, "run-1"));
+
+        assertThat(evaluator.call("f", List.of(), TIMEOUT).error().key()).isEqualTo("engine.function.notApproved");
+        assertThat(evaluator.evaluate("1", Map.of(), TIMEOUT).error().key()).isEqualTo("engine.function.notApproved");
+    }
+
+    @Test
+    @DisplayName("Neither catch nor finally in library code hides a refused class")
+    void tryCatchCannotHideClassNotAllowed() {
+        TrustedEvaluator evaluator = evaluator("a.js", """
+                function caught() { try { return new java.io.File('x').getName(); } catch (e) { return 'caught'; } }
+                function swallowed() { try { new java.io.File('x'); } finally { return 'swallowed'; } }
+                """);
+
+        TrustedResult caught = evaluator.call("caught", List.of(), TIMEOUT);
+        TrustedResult swallowed = evaluator.call("swallowed", List.of(), TIMEOUT);
+
+        assertThat(caught.error().key()).isEqualTo("engine.function.classNotAllowed");
+        assertThat(caught.error().args()).containsExactly("java.io.File");
+        assertThat(swallowed.error().key()).isEqualTo("engine.function.classNotAllowed");
     }
 }

@@ -68,10 +68,10 @@ export function languageOf(path: string): string {
   return /\.ya?ml$/i.test(path) ? 'yaml' : /\.js$/.test(path) ? 'javascript' : 'plaintext';
 }
 
-/** A function library file, as the library loads them: functions/**.js, not in functions/lib/, no dot-name. */
+/** A function library file, as the library loads them: functions/**.js (functions/lib/ included), no dot-name. */
 export function isFunctionFile(path: string): boolean {
   const parts = path.split('/');
-  return path.endsWith('.js') && parts.length >= 2 && parts[0] === 'functions' && parts[1] !== 'lib' && !parts.some((part) => part.startsWith('.'));
+  return path.endsWith('.js') && parts.length >= 2 && parts[0] === 'functions' && !parts.some((part) => part.startsWith('.'));
 }
 
 /** Whether `POST /api/validate` accepts the file: scenarios/**.y*ml, config/*.y*ml and library files. */

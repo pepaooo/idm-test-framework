@@ -20,7 +20,7 @@ function kindOf(path: string): TreeNode['kind'] {
   if (/^functions\/lib\/[^/]+\.jar$/.test(path)) {
     return 'jar';
   }
-  if (path.startsWith('functions/') && !path.startsWith('functions/lib/') && path.endsWith('.js')) {
+  if (path.startsWith('functions/') && path.endsWith('.js')) {
     return 'function';
   }
   return 'other';

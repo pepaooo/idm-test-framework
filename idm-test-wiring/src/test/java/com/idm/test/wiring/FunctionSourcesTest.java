@@ -35,16 +35,17 @@ class FunctionSourcesTest {
     }
 
     @Test
-    @DisplayName("Dot-files, files in dot-folders and the lib/ folder are skipped")
+    @DisplayName("Dot-files and files in dot-folders are skipped; a .js file in lib/ is a library file, a JAR is not")
     void testSkips(@TempDir Path dir) throws Exception {
         write(dir.resolve("a.js"), "function a() {}");
         write(dir.resolve(".hidden.js"), "function hidden() {}");
         write(dir.resolve(".git/x.js"), "function x() {}");
         write(dir.resolve("lib/helper.js"), "function helper() {}");
         write(dir.resolve("hr/lib/inner.js"), "function inner() {}");
+        write(dir.resolve("lib/acme.jar"), "PK");
 
         assertThat(FunctionSources.fromDirectory(dir)).extracting(FunctionSource::name)
-                .containsExactly("a.js", "hr/lib/inner.js");
+                .containsExactly("a.js", "hr/lib/inner.js", "lib/helper.js");
     }
 
     @Test

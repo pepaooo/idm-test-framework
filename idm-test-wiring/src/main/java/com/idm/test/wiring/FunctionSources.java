@@ -13,13 +13,11 @@ import java.util.stream.Stream;
 
 /**
  * Reads the function library's files: every {@code .js} file under a {@code functions/} folder, recursively, in
- * name order. A name is the path under the folder with {@code /} separators. Anything under a dot-name and the
- * top-level {@code lib/} folder (which holds JARs, not functions) is skipped. The files are read as bytes;
- * decoding is the library's job.
+ * name order. A name is the path under the folder with {@code /} separators. Anything under a dot-name is
+ * skipped. A {@code .js} file in {@code lib/} (the folder of the JARs) is a library file too. The files are read
+ * as bytes; decoding is the library's job.
  */
 public final class FunctionSources {
-
-    private static final String LIB = "lib";
 
     private FunctionSources() {
     }
@@ -66,9 +64,6 @@ public final class FunctionSources {
     }
 
     private static boolean skipped(String name) {
-        if (name.startsWith(LIB + "/")) {
-            return true;
-        }
         for (String segment : name.split("/")) {
             if (segment.startsWith(".")) {
                 return true;

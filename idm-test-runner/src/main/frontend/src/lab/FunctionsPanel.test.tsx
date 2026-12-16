@@ -16,6 +16,7 @@ const FILES = {
   'scenarios/a.yaml': 'name: A\n',
   'functions/naming.js': 'function loginName(a, b) { return a + b; }\n',
   'functions/lib/acme-idgen.jar': 'PK',
+  'functions/lib/helper.js': 'function helper() { return 1; }\n',
 };
 
 function library(extra: Partial<FunctionsView> = {}): FunctionsView {
@@ -143,5 +144,11 @@ describe('Function files in the tree', () => {
     expect(jar).toHaveAttribute('aria-disabled', 'true');
     await userEvent.click(jar);
     expect(server.sent.some((r) => r.url.includes('acme-idgen.jar'))).toBe(false);
+    // a .js file in functions/lib/ is a library file: it opens
+    await userEvent.click(screen.getByRole('button', { name: 'helper.js' }));
+    await waitFor(() => expect((screen.getByLabelText('Edit functions/lib/helper.js') as HTMLTextAreaElement).value).toContain('helper'));
+    await waitFor(() =>
+      expect(server.sent.some((r) => r.url === '/api/validate' && (r.body as { path: string }).path === 'functions/lib/helper.js')).toBe(true),
+    );
   });
 });

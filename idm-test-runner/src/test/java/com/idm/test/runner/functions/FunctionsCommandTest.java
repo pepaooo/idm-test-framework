@@ -44,6 +44,8 @@ class FunctionsCommandTest {
         ws = temp.resolve("ws");
         InitCommand.run(ws, new PrintStream(OutputStream.nullOutputStream()));
         Files.writeString(ws.resolve("functions/naming.js"), NAMING);
+        Files.createDirectories(ws.resolve("functions/lib"));
+        Files.writeString(ws.resolve("functions/lib/helper.js"), "function helper() {}\n");
         TestJars.jarOf(ws.resolve("functions/lib"), "employee-ids.jar", EmployeeIds.class);
         Files.writeString(ws.resolve("config/application-lab.yml"), """
                 idm:
@@ -82,6 +84,7 @@ class FunctionsCommandTest {
         long jarSize = Files.size(ws.resolve("functions/lib/employee-ids.jar"));
         assertThat(out()).contains("Function library of profile 'lab'",
                 "naming.js  (" + NAMING.length() + " bytes)",
+                "lib/helper.js  (21 bytes)",
                 "employee-ids.jar  (" + jarSize + " bytes)",
                 "Java classes (idm.test.functions.java-classes): java.util.*, java.time.*",
                 "idgenUrl: https://idgen.example.test",

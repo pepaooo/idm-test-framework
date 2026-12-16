@@ -417,6 +417,7 @@ class WorkspaceFilesTest {
         Files.writeString(ws.resolve("functions/hr/ids.js"), "function b() {}\n");
         Files.writeString(ws.resolve("functions/README.md"), "r\n");
         Files.write(ws.resolve("functions/lib/acme-idgen.jar"), new byte[] {'P', 'K', 3, 4});
+        Files.writeString(ws.resolve("functions/lib/helper.js"), "function c() {}\n");
         Files.writeString(ws.resolve("functions/.draft.js"), "x\n");
 
         Node root = files.tree();
@@ -430,6 +431,7 @@ class WorkspaceFilesTest {
                         org.assertj.core.groups.Tuple.tuple("functions/README.md", "other"));
         assertThat(child(child(functions, "functions/hr"), "functions/hr/ids.js").kind()).isEqualTo("function");
         assertThat(child(child(functions, "functions/lib"), "functions/lib/acme-idgen.jar").kind()).isEqualTo("jar");
+        assertThat(child(child(functions, "functions/lib"), "functions/lib/helper.js").kind()).isEqualTo("function");
     }
 
     @Test

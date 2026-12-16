@@ -391,7 +391,7 @@ class ValidationControllerTest {
         assertError(validate("config/secrets.env", "x"), "ui.validate.secretsFile");
         for (String path : List.of("", "/etc/x.yaml", "../x.yaml", "scenarios/../x.yaml", "notes.yaml",
                 "scenarios/x.txt", "config/sub/application-x.yml", "scenarios\\x.yaml", "scenarios//x.yaml",
-                "functions/notes.txt", "functions/lib/x.js", "functions/.x.js", "x.js")) {
+                "functions/notes.txt", "functions/lib/x.jar", "functions/.x.js", "x.js")) {
             assertError(validate(path, "name: x\n"), "ui.validate.badPath");
         }
         assertError(UiHttp.send(server, "POST", "/api/validate", "{\"path\":\"scenarios/x.yaml\"}"), "ui.request.invalid");
@@ -495,6 +495,10 @@ class ValidationControllerTest {
             Files.delete(naming);
         }
         assertThat(workspace.resolve("functions/hr")).doesNotExist();
+
+        // a .js file in functions/lib/ is a library file too
+        assertThat(problems(validate("functions/lib/helper.js", "function helper( {\n"))).extracting(p -> p.get("key").asString())
+                .containsExactly("validation.functions.syntax");
     }
 
     // --- schema -------------------------------------------------------------------------------

@@ -131,7 +131,7 @@ public final class WorkspaceFiles {
 
     /**
      * A tree entry. {@code kind} is {@code scenario}, {@code config}, {@code function} (a library file:
-     * a {@code .js} file under {@code functions/} that the library loads, so not under {@code functions/lib/}),
+     * a {@code .js} file under {@code functions/}, {@code functions/lib/} included, as the library loads them),
      * {@code jar} (a JAR directly in {@code functions/lib/}, as the run loads them: listed, never opened), {@code secrets} or
      * {@code other} for files and null for folders; {@code lastResult} ({@code passed}, {@code finding},
      * {@code setup}) only for scenarios that ran; {@code children} only for folders. {@code testCases}
@@ -210,7 +210,7 @@ public final class WorkspaceFiles {
             kind = "config";
         } else if (path.equals(FUNCTIONS + "/lib/" + name) && name.endsWith(".jar")) {
             kind = "jar";
-        } else if (path.startsWith(FUNCTIONS + "/") && !path.startsWith(FUNCTIONS + "/lib/") && name.endsWith(".js")) {
+        } else if (path.startsWith(FUNCTIONS + "/") && name.endsWith(".js")) {
             kind = "function";
         } else {
             kind = "other";

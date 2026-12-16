@@ -59,6 +59,15 @@ class LibraryHashTest {
     }
 
     @Test
+    @DisplayName("Should cover a .js file in lib/, which is a library file")
+    void testCoversJsInLib() throws Exception {
+        String before = LibraryHash.of(functions, settings());
+        Files.writeString(functions.resolve("lib/helper.js"), "function helper() { return 1; }\n");
+
+        assertThat(LibraryHash.of(functions, settings())).isNotEqualTo(before);
+    }
+
+    @Test
     @DisplayName("Should be a stable SHA-256 hex of the same library")
     void testStable() {
         String hash = LibraryHash.of(functions, settings());

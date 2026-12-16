@@ -38,8 +38,8 @@ import java.util.regex.Pattern;
  * ({@code scenarios/**.yml|yaml}) is loaded and validated as {@code idmtest validate} does (errors,
  * red: a single-test file's first; a group file's group problem and one per broken test case) and
  * checked for plain-text passwords (warnings, amber); a settings file
- * ({@code config/*.yml|yaml}) only for plain-text passwords; a library file ({@code functions/**.js}, not
- * under {@code functions/lib/}) as the function library loads it, with the text sent in place of the file on
+ * ({@code config/*.yml|yaml}) only for plain-text passwords; a library file ({@code functions/**.js},
+ * {@code functions/lib/} included) as the function library loads it, with the text sent in place of the file on
  * disk and the workspace's other library files as they are on disk (an error on the line of a syntax error,
  * or of the declaration a name problem is about). {@code secrets.env} is never accepted.
  * The {@code path} is workspace-relative and only says what kind of file it is and how messages
@@ -206,8 +206,8 @@ class ValidationController {
         if (yaml && parts.length == 2 && parts[0].equals(CONFIG)) {
             return Kind.CONFIG;
         }
-        // a library file as FunctionSources reads them: not in lib/ (JARs), no dot-name on the way
-        if (path.endsWith(".js") && parts.length >= 2 && parts[0].equals(FUNCTIONS) && !parts[1].equals("lib")
+        // a library file as FunctionSources reads them: no dot-name on the way
+        if (path.endsWith(".js") && parts.length >= 2 && parts[0].equals(FUNCTIONS)
                 && Arrays.stream(parts).noneMatch(part -> part.startsWith("."))) {
             return Kind.FUNCTION;
         }

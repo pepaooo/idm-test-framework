@@ -145,6 +145,7 @@ my-tests/
   config/application-lab.yml connection settings for the "lab" profile (every key commented out)
   secrets.env.example        the passwords the example settings refer to
   drivers/README.md          where extra JDBC drivers go
+  functions/README.md        where your own JavaScript functions go (see User functions)
   .gitignore                 lists secrets.env and reports/
   README.md
 ```
@@ -283,7 +284,7 @@ the whole file (a YAML error, a broken group structure) is one failed test.
 | `--scenario <glob>` | only scenarios whose name matches; `file-glob#case-glob` selects test cases of a group |
 | `--locale <en\|es>` | the language of messages and reports |
 | `--verbose` | `run`: also show the framework log on the console, and stack traces for start-up errors |
-| `--yes` | `commands approve`: approve without asking |
+| `--yes` | `commands approve`, `functions approve`: approve without asking |
 | `--help`, `-h` | the usage text |
 | `--version` | the version |
 
@@ -368,6 +369,43 @@ this machine's: a colleague who pulls the same workspace approves on their own m
 lasts until the definition changes, or, for a command on a host, until the host's settings change;
 rotating a secret in `secrets.env` does not ask again. **Stop** in the workbench ends a running
 command at once, here or on its host.
+
+## User functions
+
+A workspace may hold its own JavaScript functions in `functions/` (`*.js`, sub-folders allowed) and the
+JARs they use in `functions/lib/`. Scenarios call them from `js:{ }` and with the `function.call` step
+([authoring guide](scenario-authoring.md#user-functions)). A function that only computes needs no
+approval. A function that uses Java, or any `function.call`, runs only once **you have approved the
+library, exactly as it is now, on this machine** (ADR 0011). Until then `idmtest run` refuses a run whose
+scenarios contain `function.call`, before any step, with exit code `2`:
+
+```
+Scenarios call user functions, but the function library (<hash>) is not approved on this machine, or its files changed since. Review the library and run idmtest functions approve --profile <profile>, or approve it in the workbench's lab panel.
+```
+
+```bash
+idmtest functions list --profile lab
+```
+
+`list` (also the default) shows what one approval covers, and changes nothing: the files and the JARs
+with their sizes, the Java classes allowed (`idm.test.functions.java-classes`), the settings
+(`idm.test.functions.settings`) as written, a secret as its `${NAME}`, and the library's hash with
+whether it is approved.
+
+```bash
+idmtest functions approve --profile lab
+```
+
+`approve` shows the same and asks `y/N`. `--yes` approves without asking, for a pipeline whose operator
+has reviewed the library; it is accepted only with `approve`. `idmtest functions revoke --profile lab`
+removes the approval.
+
+The hash covers the `.js` files, the JARs, the allow-list and the settings as written. A change to any
+of them, or to a file in `functions/`, needs a new approval; rotating a secret in `secrets.env` does not.
+Approvals are kept in `~/.idmtest/function-approvals.json`, per workspace folder and profile, so they are
+yours and this machine's. A JAR is read once at the start of a run, so a JAR changed during a run does
+not take effect. A JAR whose manifest has a `Class-Path` attribute is refused: put every JAR it needs in
+`functions/lib/`.
 
 ## The workbench
 

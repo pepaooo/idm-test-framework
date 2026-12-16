@@ -681,6 +681,45 @@ scenarios' `wait: true`, and by a `wait:` map that leaves `timeout` or `poll` ou
 `database-provision-timeout-seconds` are how long the Java workflow tests wait for provisioning to
 reach the directory and the databases.
 
+### User functions
+
+Settings of the workspace's function library (`functions/`, see the
+[authoring reference](writing-scenarios.md#user-functions)). All keys are optional.
+
+```yaml
+idm:
+  test:
+    functions:
+      java-classes: [java.util.*, java.time.*, javax.naming.*, javax.naming.directory.*]
+      timeout: 60s
+      settings:
+        serviceUrl: https://idgen.example.test
+        servicePassword: ${IDGEN_PASSWORD}
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `java-classes` | `java.lang.String`, `java.lang.Math`, `java.lang.Integer`, `java.lang.Long`, `java.lang.Double`, `java.lang.Boolean`, `java.lang.StringBuilder`, `java.util.*`, `java.text.*`, `java.time.*`, `java.time.format.*`, `java.math.*`, `java.util.regex.*`, `java.nio.charset.*`, `java.security.MessageDigest`, `javax.naming.*`, `javax.naming.directory.*`, `java.net.http.*` | The Java classes a library function may use: exact class names or `package.*`, where `*` matches one package level. Setting it **replaces** the default. The classes of `functions/lib/*.jar` are always available. A class outside the list fails with `<class> is not in idm.test.functions.java-classes` |
+| `timeout` | `60s` | How long one call may run; a `function.call` can set its own `timeout` |
+| `settings` | none | Values a function reads as `settings.<key>` (read-only). Use them for the function's own connections; a secret goes in `secrets.env`, referenced as `${NAME}` |
+
+The allow-list is a guardrail, not a sandbox: approval is what protects a machine (ADR 0011). A resolved
+`${NAME}` value, and a literal value under a secret-looking key (`password`, `secret`, `token`, …), is masked
+in every report, log and screen. Pure `js:{ }` expressions never see `settings`.
+
+#### Approving the function library
+
+A workspace is shared through Git, so a pulled commit can change a library file or JAR. The library runs
+as trusted code only after the person on the machine approves it (ADR 0011):
+
+- The approval is a SHA-256 over the `.js` files (names and bytes), the JARs (names and bytes), the
+  effective `java-classes` list and `settings` as written (a `${NAME}` by its text, not its value). Any
+  change to `functions/` or to those settings needs a new approval.
+- Approvals are kept in `~/.idmtest/function-approvals.json`, per workspace folder and profile. A missing or
+  corrupt file approves nothing.
+- `idmtest functions approve --profile <p>` (see the [runner guide](../guides/runner.md#user-functions)), or
+  **Approve on this machine** in the workbench's Functions panel.
+
 ## Report language
 
 The HTML report and the messages in the JSON results are written in English by default. Set the

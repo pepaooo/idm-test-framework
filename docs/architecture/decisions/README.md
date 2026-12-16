@@ -12,5 +12,6 @@ These records extract decisions from the approved design and later implementatio
 - [0008 — Registered commands, approved on each machine](0008-registered-commands-and-machine-approval.md)
 - [0009 — Registered commands on remote hosts, over SSH](0009-registered-commands-on-remote-hosts.md)
 - [0010 — Test groups: one file may hold several tests, expanded when it is read](0010-test-groups-expand-at-load.md)
+- [0011 — User functions: a shared JavaScript library, approved on each machine](0011-user-functions.md)
 
 When a decision changes, add a new record and mark the previous one superseded, linking both. Include context, decision, recorded alternatives, consequences and source evidence.

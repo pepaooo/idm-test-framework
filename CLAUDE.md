@@ -112,7 +112,7 @@ idm-test-framework/
 │                            # RealEnvironmentGuards, scenario sources, RunRecorder
 ├── idm-test-scenarios/      # Java workflow tests; YAML corpus (scenarios/, scenarios-real/);
 │                            # runners: YamlScenarioTest, ContainerScenarios, RealEnvironmentScenarios
-├── idm-test-runner/         # End-user runner `idmtest` (init/validate/run/commands/ui), run/RunService,
+├── idm-test-runner/         # End-user runner `idmtest` (init/validate/run/commands/functions/ui), run/RunService,
 │                            # ui/ = local web workbench server; src/main/frontend = React+TS+Vite app;
 │                            # `dist` profile builds the jlink ZIPs
 └── docs/                    # reference/, guides/, architecture/, specs/ and plans/ per ticket
@@ -137,12 +137,17 @@ Each connector does ONE thing:
 - **DelimitedFileConnector**: delimited text files in named, access-controlled folders (`idm.test.files`)
 - **CommandConnector**: registered commands by name (`idm.test.commands`), argv without a shell, timeout kills the process tree; runs only definitions approved on the machine (ADR 0008, `~/.idmtest/command-approvals.json`); a command with `host:` runs on `idm.test.hosts.<name>` over SSH (RemoteRunner, Apache MINA SSHD, pinned host key, ADR 0009)
 
-### 3. Runner and Workbench (`idm-test-runner`)
+### 3. User Functions (`idm-test-engine` `functions/`, `idm-test-runner` `functions/`)
+- **Library**: every `.js` file under a workspace's `functions/` folder; each top-level `function` is callable from any `js:{ }` (pure, no approval) and from the `function.call` step. JARs in `functions/lib/`.
+- **Pure vs trusted**: expression code itself never gets Java. In a trusted place (`set:` values and parameters of action steps) with an approved library, a library function call goes through a bridge with plain-data arguments and results, and the function runs with the allow-listed Java classes (`idm.test.functions.java-classes`), JAR classes and read-only `settings`, on a worker thread under a timeout. Assertions, deferred checks and descriptions are pure places.
+- **Approval** (ADR 0011): a hash of files, JARs, allow-list and settings as written, approved per machine, workspace and profile in `~/.idmtest/function-approvals.json` (`idmtest functions approve`, or the workbench Functions panel). The allow-list is a guardrail; approval is the wall.
+
+### 4. Runner and Workbench (`idm-test-runner`)
 - **RunService** (`run/`): the one run path shared by `idmtest run` and the workbench (settings, secrets, guards, drivers, masking, `reports/<run-id>/`).
 - **`idmtest ui`** (`ui/`): loopback-only Spring MVC server with a session token (cookie per port, Host/Origin/Sec-Fetch-Site checks); JSON API + SSE for workspaces, files (versioned saves, 409 on stale), validation, lab settings, runs. Every workspace-scoped request carries `X-Idmtest-Workspace`.
 - Rules that bind changes here: no secret value in any response, event, log, report or DOM; saves never overwrite a changed file silently; the engine stays Spring-free; the workbench never approves a command on its own (only **Approve on this machine**, by the hash the panel showed).
 
-### 4. Test Scenarios (Explicit Workflows)
+### 5. Test Scenarios (Explicit Workflows)
 Tests orchestrate their own flows step-by-step:
 ```java
 @Test

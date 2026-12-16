@@ -105,7 +105,7 @@ Resolved parameter values are included as resolved, except values under secret-l
 
 ## 7. Expressions and state isolation
 
-[ADR 0006](decisions/0006-restricted-expressions.md) describes whole-value Rhino ES6 expressions. Scope values become native JavaScript values, Java class access is denied, and each evaluation gets a new scope. There is no custom `dates` or `strings` helper object in the current implementation.
+[ADR 0006](decisions/0006-restricted-expressions.md) describes whole-value Rhino ES6 expressions. Scope values become native JavaScript values, Java class access is denied, and each evaluation gets a new scope. There is no custom `dates` or `strings` helper object in the current implementation. The workspace's own JavaScript functions (`functions/`, the `function.call` step) extend this: expression code still never reaches Java, and library code that uses Java runs only once approved on the machine ([ADR 0011](decisions/0011-user-functions.md)).
 
 Instruction observation stops runaway script loops at the configured threshold, defaulting to 100,000 instructions. Conversion guards reject cycles and overly deep/large structures. Tests exercise these controls. They are not OS isolation or a blanket upper bound on heap allocation and wall-clock time. Standard JS time and randomness remain possible, so “computes values” does not imply determinism.
 

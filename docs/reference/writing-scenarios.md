@@ -819,14 +819,32 @@ allowed; `lib/` holds JARs and dot-files are ignored). Its name is then known in
 rebound by a fixture, `set:` or `as:`.
 
 - A function that uses **only JavaScript** is pure: it runs anywhere, with no approval, like any expression.
-- A function that **uses Java** (`java.time.LocalDate`, a JDBC call from a JAR in `functions/lib/`, …) runs as
-  trusted code, **only once the library, as it is now, is approved on this machine** (`idmtest functions approve`,
-  or the workbench). Changing any file, JAR or the allow-list changes the library's hash and withdraws the
-  approval. A run whose scenarios call such functions is refused up front when the library is not approved.
-- Trusted functions run in `set:` values, in the fields of non-retryable steps and in `function.call`; never in
-  assertions, deferred checks or descriptions.
-- Java classes must be on the allow-list (`idm.test.functions.java-classes`); a call that runs longer than
+- A function that **uses Java** (`java.time.LocalDate`, a JDBC call from a JAR in `functions/lib/`, …) or reads
+  `settings` runs as trusted code, **only once the library, as it is now, is approved on this machine**
+  (`idmtest functions approve`, or the workbench). The `js:{ }` text itself never gets Java: it always runs in the
+  restricted evaluator, and a call to a library function goes through a bridge, so its arguments and its result
+  must be plain data (text, numbers, true/false, null, lists and maps of those).
+- Changing any file, JAR, the allow-list or the function settings changes the library's hash and withdraws the
+  approval. A run whose scenarios contain `function.call` is refused up front, exit code `2`, when the library is
+  not approved.
+- **Trusted places:** `set:` values and the parameters of action (non-retryable) steps in `setup:`, `steps:` and
+  `cleanup:`, and `function.call`. Each is evaluated once, before the action.
+  **Pure places:** every parameter of an assertion (retryable) step, deferred checks (they repeat on each `wait`
+  poll) and descriptions. A description that would need a trusted call fails its step and never runs the function.
+- With the library not approved, trusted places fall back to pure evaluation: a function that only computes still
+  works, one that uses Java fails with `` `name` uses Java; the function library is not approved on this machine
+  (`idmtest functions approve`) ``. In an assertion it fails with `` `name` uses Java, which an assertion cannot
+  call. Call it in `set:` or `function.call` before this step and check the captured value. ``
+- Java classes must be on the allow-list (`idm.test.functions.java-classes`; the default and the settings are in
+  the [configuration reference](configuration.md#user-functions)); a call that runs longer than
   `idm.test.functions.timeout` (60s by default) is stopped and fails as a setup problem.
+- **Fixtures** cannot hold expressions or function calls (their values are literal). Bind the value in `setup:`
+  with `set:` and refer to the variable: `set: { employeeId: "js:{ nextEmployeeId('HR', user.lastName) }" }`.
+- Masking: values of `settings` that are `${NAME}` references, and literals under secret-looking keys, are masked
+  everywhere; a `function.call` argument is masked by the name of the library function's parameter (`password`,
+  `token`, …).
+- The allow-list is a guardrail, not a sandbox; approval is the wall. See
+  [ADR 0011](../architecture/decisions/0011-user-functions.md).
 
 #### `function.call`
 

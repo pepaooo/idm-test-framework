@@ -163,6 +163,7 @@ Actions change state; assertions check it and may retry.
 | `file.delete` | action | `folder`, `file` | — |
 | `exec.run` | action | `command` (a registered command's name) | `params` |
 | `exec.verify` | assertion | `command`, `expect` (`exitCode`, `stdout`, `stderr`) | `params`, `wait` |
+| `function.call` | action | `function` (a library function's name) | `args`, `timeout` |
 | `roles.grant` | action | `user`, `roles` | `reason` |
 | `roles.revoke` | action | `assignments` | — |
 | `resources.grant` | action | `user`, `resource` | `reason` |
@@ -180,7 +181,9 @@ APIs that want a password sent AES/GCM-encrypted, and a `random-user` fixture ca
 password to a system's rules; see [login-token APIs](docs/guides/login-token-apis.md).
 `exec.*` run a command registered under `idm.test.commands.<name>`, and only once its definition is
 approved on the machine (`idmtest commands approve`, or the workbench's lab panel). The
-[authoring guide](docs/guides/scenario-authoring.md) walks through it. The
+[authoring guide](docs/guides/scenario-authoring.md) walks through it.
+`function.call` calls a function from the workspace's own `functions/` library; a function that uses Java runs only
+once the library is approved on the machine (`idmtest functions approve`, [ADR 0011](docs/architecture/decisions/0011-user-functions.md)). The
 [authoring reference](docs/reference/writing-scenarios.md) documents every parameter, capture and failure mode.
 
 ### Waiting
@@ -196,7 +199,7 @@ wait: true                          # use the configured defaults
 ### Interpolation, expressions and captures
 
 `${path}` resolves against fixtures, `set:` variables and `as:` captures. Property paths only —
-no arithmetic, conditionals or function calls.
+no arithmetic, conditionals or function calls (a `js:{ }` expression can call the workspace's own library functions).
 
 When a value needs computing, a whole value can be a sandboxed JavaScript expression:
 `"js:{ user.firstName.toUpperCase() }"`. It reads scope names directly, cannot reach Java classes

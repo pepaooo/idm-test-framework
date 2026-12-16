@@ -53,7 +53,7 @@ The DN is relative to the LDAP base configured by the test context. In the embed
 
 ## 2. Fixtures and references
 
-`random-user` generates `userId`, `firstName`, `lastName`, `email`, `department`, `jobTitle`, `phoneNumber` and `employeeId`. Literal `values` override generated fields. A fixture can also contain only literal values. Fixture values are not evaluated as expressions.
+`random-user` generates `userId`, `firstName`, `lastName`, `email`, `department`, `jobTitle`, `phoneNumber` and `employeeId`. Literal `values` override generated fields. A fixture can also contain only literal values. Fixture values are not evaluated as expressions (use `setup:` with `set:`, see [User functions](#user-functions)).
 
 `${user.firstName}` looks up map keys and substitutes a string. It does not perform arithmetic or return a typed object. References must name a fixture or earlier binding; missing nested properties can still fail at execution.
 
@@ -71,7 +71,7 @@ An expression must occupy the whole value and should be quoted in YAML:
 
 Entries in `set` bind in order; the second entry can use the first. Existing names cannot be overwritten. Use simple identifier names such as `surname` or `created_user`.
 
-Expressions read scope variables directly: write `user.lastName`, not `${user.lastName}` inside `js:{ ... }`. JavaScript template-literal interpolation is handled by JS itself. Expressions may return plain strings, numbers, booleans, maps or lists, but cannot access Java classes or connectors. There is no custom helper library.
+Expressions read scope variables directly: write `user.lastName`, not `${user.lastName}` inside `js:{ ... }`. JavaScript template-literal interpolation is handled by JS itself. Expressions may return plain strings, numbers, booleans, maps or lists, but cannot access Java classes or connectors. For your own functions, see [User functions](#user-functions).
 
 A value such as `prefix js:{ ... }` is invalid. For an object literal, use parentheses: `"js:{ ({label: user.firstName}) }"`. Some regex literals containing braces, quotes or comment delimiters are rejected by the outer parser; ordinary string operations avoid this limitation. Expression syntax is checked up front, and so are root names: `js:{ usr.userId }` is rejected at load time exactly like `${usr.userId}`. A misspelled property such as `user.userid`, by contrast, is only caught when the step runs, and a result that contains `undefined` anywhere is an error, not a silent `null`; the message names where it sits (`result.dn`, `result[1]`). This includes an expression whose last statement produces no value, such as `var x = 1` or a call to a function with no `return`; end with the value you want, for example `var x = 1; x`. Write `null` explicitly when no value is intended.
 
@@ -110,6 +110,77 @@ approved on the machine that runs it; see
 For calling a SOAP service or any API with a raw body, see
 [`http.request`](../reference/writing-scenarios.md#httprequest); for how REST targets
 authenticate, see [targets and configuration](../reference/writing-scenarios.md#7-targets-and-configuration).
+
+## User functions
+
+When a built-in step cannot compute what you need (a naming rule, the next free id), write a function.
+Put it in a `.js` file under the workspace's `functions/` folder (sub-folders are fine). Every top-level
+`function` is available to every scenario, with no list to maintain:
+
+```js
+// functions/naming.js
+function loginName(first, last) {
+  return (first.charAt(0) + last).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 20);
+}
+```
+
+```yaml
+- set:
+    login: "js:{ loginName(user.firstName, user.lastName) }"
+```
+
+A function that only computes runs in any `js:{ }`, with no approval. Its name cannot be reused by a
+fixture, a `set:` entry, an `as:` capture or a built-in helper; a syntax error or a duplicate name is found
+when the scenarios load.
+
+**Functions that use Java.** A function may use the Java classes on the allow-list
+(`idm.test.functions.java-classes`) and the JARs in `functions/lib/`, and may read the read-only
+`settings` object (`idm.test.functions.settings`). Expression code never gets Java itself: the function is
+called through a bridge, so its arguments and its result must be plain data (text, numbers, true/false,
+null, lists and maps of those). Where this is allowed depends on where the call stands:
+
+| Place | Java-using function |
+|---|---|
+| `function.call` step | runs |
+| `set:` values, and the parameters of action steps, in `setup:`, `steps:` and `cleanup:` | runs, once, before the action |
+| every parameter of an assertion (`*.verify`), deferred checks, step descriptions | fails: the value would run again on each `wait` poll, or only describes something |
+
+Nothing of this runs until the library is approved on this machine (`idmtest functions approve`, or the
+workbench Functions panel); see the [runner guide](runner.md#user-functions). With the library not
+approved, fields fall back to plain JavaScript, so a function that uses Java fails with
+`` `name` uses Java; the function library is not approved on this machine (`idmtest functions approve`) ``.
+A run with `function.call` steps is refused before anything runs.
+
+The messages you will see when a call is in the wrong place:
+
+- in an assertion: `` `name` uses Java, which an assertion cannot call. Call it in `set:` or `function.call` before this step and check the captured value. ``
+- in a place that can never call Java: `name uses …, which an expression cannot. Call it with a function.call step or in an action field.`
+
+The `function.call` step shows the call in the report: arguments, result, `console.log` lines, duration:
+
+```yaml
+- function.call:
+    function: nextEmployeeId
+    args: [ "HR", "${user.lastName}" ]
+    as: employeeId
+- ldap.verify:
+    dn: cn=${employeeId},ou=users,o=data
+    exists: true
+```
+
+A function that returns nothing cannot be captured with `as:`. A function that returns a Java object
+fails the step: return a plain value. An argument that is not plain data fails the step.
+
+**Fixtures.** Values of a fixture are never evaluated as expressions, and cannot call functions yet. Use
+`setup:` with `set:` and refer to the variable:
+
+```yaml
+setup:
+  - set:
+      employeeId: "js:{ nextEmployeeId('HR', user.lastName) }"
+```
+
+The [reference](../reference/writing-scenarios.md#user-functions) lists every parameter and failure.
 
 ## 5. Waiting
 

@@ -3,6 +3,8 @@
 **Status:** Accepted direction (ITF-74). Design:
 [registered command steps](../../specs/2026-11-04-registered-command-steps-design.md).
 
+**Extended by:** [ADR 0011](0011-user-functions.md) applies the same machine approval to the workspace's function library.
+
 **Recorded:** 2026-11-04, decided with jangulo (ITF-74).
 
 **Provenance:** ITF-74 brainstorm. Builds on [ADR 0007](0007-end-user-runner-and-local-workbench.md)

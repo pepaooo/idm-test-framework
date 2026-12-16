@@ -28,7 +28,7 @@ Spring Boot 4.1.1 (runner and wiring only), JUnit 5, AssertJ, Maven; React + Typ
 **Spec:** `docs/specs/2026-12-15-user-functions-design.md` (approved). **ADRs:** 0006 (restricted
 expressions), 0008 (machine approval); this plan adds 0011.
 
-**Ticket:** one epic, with one task per Task below; `ITF-NN` stands for the epic id until it is filed.
+**Ticket:** epic ITF-92; Tasks 1–9 are ITF-93 … ITF-101 (Task N is ITF-(92+N)).
 Commit messages put the id on its own line before the trailers.
 
 ## Global Constraints
@@ -171,7 +171,7 @@ Commit messages put the id on its own line before the trailers.
   - Compile each file once, in interpreted mode, into a `Script` for `defineIn`. The source name is
     `functions/<name>`, so stack traces carry the file.
 - [ ] **Step 4: Run** the same command and confirm it passes.
-- [ ] **Step 5: Commit** `feat(engine): load and validate the function library (ITF-NN)`.
+- [ ] **Step 5: Commit** `feat(engine): load and validate the function library (ITF-93)`.
 
 ### Task 2: Pure use: library functions in every `js:{ }`
 
@@ -217,7 +217,7 @@ Commit messages put the id on its own line before the trailers.
     the new key. With no library frame, the old message stands.
 - [ ] **Step 4: Run** `./mvnw test -pl idm-test-engine` and confirm all tests pass, the existing expression
   tests included.
-- [ ] **Step 5: Commit** `feat(engine): library functions in expressions (ITF-NN)`.
+- [ ] **Step 5: Commit** `feat(engine): library functions in expressions (ITF-94)`.
 
 ### Task 3: Trusted runtime (allow-list, JARs, settings, timeout, abandoned calls)
 
@@ -305,7 +305,7 @@ Commit messages put the id on its own line before the trailers.
     On timeout it interrupts the thread, and registers it with `AbandonedCalls` if it is still alive
     after 100ms.
 - [ ] **Step 5: Run** `./mvnw test -pl idm-test-engine` and confirm it passes.
-- [ ] **Step 6: Commit** `feat(engine): trusted function runtime (ITF-NN)`.
+- [ ] **Step 6: Commit** `feat(engine): trusted function runtime (ITF-95)`.
 
 ### Task 4: The `function.call` step and `FunctionEvidence`
 
@@ -356,7 +356,7 @@ Commit messages put the id on its own line before the trailers.
   `FunctionEvidence.log`, `result` and `error`.
 - [ ] **Step 4: Implement** until green. Parse `timeout` with the parser `wait:` uses.
 - [ ] **Step 5: Run** `./mvnw test -pl idm-test-engine,idm-test-runner -am` and confirm it passes.
-- [ ] **Step 6: Commit** `feat(engine): function.call step and evidence (ITF-NN)`.
+- [ ] **Step 6: Commit** `feat(engine): function.call step and evidence (ITF-96)`.
 
 ### Task 5: Trusted evaluation in action fields
 
@@ -412,7 +412,7 @@ Commit messages put the id on its own line before the trailers.
   for non-retryable steps, and `null` everywhere else. It appends `calls` to the `StepResult`, and
   `EvidenceHtml` renders them under the step, each as *"field ← expression"*.
 - [ ] **Step 3: Run** `./mvnw test -pl idm-test-engine` and confirm it passes.
-- [ ] **Step 4: Commit** `feat(engine): trusted function calls in action fields (ITF-NN)`.
+- [ ] **Step 4: Commit** `feat(engine): trusted function calls in action fields (ITF-97)`.
 
 ### Task 6: Wiring, guards, the corpus and the step reference
 
@@ -455,7 +455,7 @@ Commit messages put the id on its own line before the trailers.
   `args` and `timeout`.
 - [ ] **Step 4: Run** `./mvnw test -pl idm-test-scenarios -am -Dtest='YamlScenarioTest,ScenarioReferenceTest,ScenarioSupportIsolationTest,RealEnvironmentGuardsTest,FunctionSourcesTest' -Dsurefire.failIfNoSpecifiedTests=false`
   and confirm it passes.
-- [ ] **Step 5: Commit** `feat(wiring): register function.call and guard the library (ITF-NN)`.
+- [ ] **Step 5: Commit** `feat(wiring): register function.call and guard the library (ITF-98)`.
 
 ### Task 7: Runner: workspace library, JARs, settings, hash, approvals, `idmtest functions`
 
@@ -530,7 +530,7 @@ Commit messages put the id on its own line before the trailers.
   `--yes`).
 - [ ] **Step 5: Run** `./mvnw test -pl idm-test-runner -am` and confirm it passes (this also runs the
   front-end tests).
-- [ ] **Step 6: Commit** `feat(runner): workspace function library and approvals (ITF-NN)`.
+- [ ] **Step 6: Commit** `feat(runner): workspace function library and approvals (ITF-99)`.
 
 ### Task 8: Workbench: files, Functions panel, evidence
 
@@ -566,7 +566,7 @@ Commit messages put the id on its own line before the trailers.
   - field calls render as *"dn ← js:{…}"*.
 - [ ] **Step 3: Implement** until green, and update `workbench.md`.
 - [ ] **Step 4: Run** `./mvnw test -pl idm-test-runner -am` and confirm it passes.
-- [ ] **Step 5: Commit** `feat(workbench): functions panel and evidence (ITF-NN)`.
+- [ ] **Step 5: Commit** `feat(workbench): functions panel and evidence (ITF-100)`.
 
 ### Task 9: ADR and user docs
 
@@ -588,7 +588,7 @@ Commit messages put the id on its own line before the trailers.
 - [ ] **Step 3: Update** the capability matrix rows for expressions and the new step.
 - [ ] **Step 4: Run** `./mvnw test -pl idm-test-scenarios -am -Dtest=ScenarioReferenceTest -Dsurefire.failIfNoSpecifiedTests=false`
   (doc-checked tables) and confirm it passes.
-- [ ] **Step 5: Commit** `docs: user functions ADR and guides (ITF-NN)`.
+- [ ] **Step 5: Commit** `docs: user functions ADR and guides (ITF-101)`.
 
 ### Follow-ups (not in this plan)
 

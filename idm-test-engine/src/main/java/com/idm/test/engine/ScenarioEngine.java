@@ -315,8 +315,13 @@ public final class ScenarioEngine {
 
         long started = System.currentTimeMillis();
 
-        // Pure, and never throws: a description must not change what a step does (ITF-97).
-        String description = describe(step, scope);
+        String description;
+        try {
+            description = resolvedDescription(step, scope);
+        } catch (RuntimeException e) {
+            return failed(index, step.type(), Map.of(), started,
+                    Message.of("engine.step.description", thrown(e)), writtenDescription(step));
+        }
 
         if (SET_STEP.equals(step.type())) {
             return runSet(step, index, scope, started, description);

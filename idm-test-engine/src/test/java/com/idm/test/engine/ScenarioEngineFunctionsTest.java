@@ -241,18 +241,20 @@ class ScenarioEngineFunctionsTest {
     }
 
     @Test
-    @DisplayName("A description never calls Java and never changes the step: it shows as written")
+    @DisplayName("A description is pure: one that needs Java fails its step, naming description, and never runs it")
     void descriptionNeverCallsJava() throws Exception {
         String written = "js:{ 'made ' + nextId() }";
         ScenarioResult result = approvedEngine().run(scenario(
                 new StepSpec("test.action", params("description", written, "dn", "x"))), "f.yaml");
 
-        assertThat(result.success()).as(result.steps().toString()).isTrue();
+        assertThat(result.success()).isFalse();
         StepResult step = result.steps().get(0);
-        assertThat(step.success()).isTrue();
+        assertThat(step.success()).isFalse();
         assertThat(step.description()).isEqualTo(written);
+        assertThat(step.message()).startsWith("could not resolve 'description': ")
+                .contains("`nextId` uses Java, which an assertion cannot call");
         assertThat(step.functionCalls()).isEmpty();
-        assertThat(actions).singleElement().satisfies(params -> assertThat(params).containsEntry("dn", "x"));
+        assertThat(actions).isEmpty();
         assertThat(calls()).isZero();
     }
 

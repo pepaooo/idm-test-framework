@@ -933,16 +933,16 @@ class ScenarioEngineTest {
     }
 
     @Test
-    @DisplayName("A description that can't be resolved shows as written and does not change the step (ITF-97)")
-    void testUnresolvableDescriptionShownAsWritten() {
+    @DisplayName("A description that can't be resolved fails the step, naming 'description'")
+    void testUnresolvableDescriptionFailsStep() {
         ScenarioEngine engine = engineWith(recordingAction("a"));
 
         ScenarioResult result = engine.run(scenario(
                 new StepSpec("a", params("description", "for ${nobody.here}", "dn", "x"))), "t.yaml");
 
-        assertThat(result.success()).isTrue();
-        assertThat(result.steps().get(0).description()).isEqualTo("for ${nobody.here}");
-        assertThat(events).containsExactly("run:a:x");
+        assertThat(result.success()).isFalse();
+        assertThat(result.steps().get(0).message()).startsWith("could not resolve 'description': ");
+        assertThat(events).isEmpty();
     }
 
     @Test

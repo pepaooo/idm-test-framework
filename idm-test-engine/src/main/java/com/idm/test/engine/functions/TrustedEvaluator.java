@@ -14,8 +14,8 @@ import org.mozilla.javascript.Undefined;
 import org.mozilla.javascript.WrappedException;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
@@ -23,14 +23,16 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 /**
- * Runs library functions as trusted code: the body of a {@code function.call} step, and a {@code js:{ }}
- * value in an action field.
+ * Runs one library function as trusted code: the body of a {@code function.call} step, and the library
+ * functions an action field's {@code js:{ }} value calls.
  * <p>
- * Each call or evaluation runs in a fresh Rhino Context and a fresh scope, on a new daemon thread named
- * {@code idmtest-function-<name>}. The script sees the library, a read-only {@code settings}, a
- * {@code console} whose lines are captured, the classes of the allow-list, and every class inside the
- * run's JARs. Only library code gets Java and {@code settings}: the expression of a {@code js:{ }} value is
- * scenario code, outside the approved library, and is refused them as in pure mode ({@link JavaGuard}).
+ * <strong>Only library code runs here.</strong> The one way in is {@link #call}, which takes a function name
+ * and plain data: no scenario code, no JS function and no Java object crosses into the trusted Context, and
+ * only plain values come back out. The approval covers everything that runs.
+ * <p>
+ * Each call runs in a fresh Rhino Context and a fresh scope, on a new daemon thread named
+ * {@code idmtest-function-<name>}. The library sees a read-only {@code settings}, a {@code console} whose
+ * lines are captured, the classes of the allow-list, and every class inside the run's JARs ({@link JavaGuard}).
  * There is no instruction budget: the timeout replaces it. Pure JavaScript past its deadline is
  * stopped by the instruction observer; a blocking Java call may not stop, so at the timeout the thread is
  * interrupted and, if it is still alive 100ms later, left running and recorded in {@link AbandonedCalls}.
@@ -39,6 +41,10 @@ import java.util.concurrent.TimeoutException;
  * Callers check {@link FunctionEnvironment#approved()} before they hand it trusted work (and pick pure mode
  * otherwise); as defence in depth this class also refuses an unapproved environment
  * ({@code engine.function.notApproved}) before anything runs.
+ * <p>
+ * <strong>The residual path is the approver's decision:</strong> a library function that compiles a string it
+ * was given ({@code new Function(s)()}, {@code eval(s)}) runs that string as library code, with Java and
+ * {@code settings}. Whoever approves such a library approves running scenario text as trusted code.
  */
 public final class TrustedEvaluator {
 
@@ -65,78 +71,65 @@ public final class TrustedEvaluator {
 
     /**
      * Calls library function {@code function} with {@code args}, converted to native JS values.
+     * <p>
+     * Safe to call from any thread, also concurrently: each call has its own thread, Context and scope, and
+     * this object holds no mutable state.
      *
+     * @param args    plain data only: text, numbers, booleans, null, and lists and maps (with text keys) of
+     *                those; anything else is refused before the call starts ({@code engine.function.argNotPlain})
      * @param timeout how long it may run; null for the environment's default
      */
     public TrustedResult call(String function, List<Object> args, Duration timeout) {
-        return run(function, function, timeout, (cx, scope) -> {
-            Object target = ScriptableObject.getProperty(scope, function);
-            if (!(target instanceof Function callable)) {
-                throw ScriptRuntime.notFunctionError(target, function);
+        if (!environment.approved()) {
+            return refused(Message.of("engine.function.notApproved"));
+        }
+        for (int i = 0; i < args.size(); i++) {
+            Object notPlain = PlainData.firstNotPlain(args.get(i));
+            if (notPlain != null) {
+                return refused(Message.of("engine.function.argNotPlain", function, i + 1, PlainData.describe(notPlain)));
             }
-            Object[] jsArgs = new Object[args.size()];
-            for (int i = 0; i < jsArgs.length; i++) {
-                jsArgs[i] = JsValues.toJs(cx, scope, args.get(i));
-            }
-            return callable.call(cx, scope, scope, jsArgs);
-        });
+        }
+        Optional<AbandonedCalls.Abandoned> earlier = AbandonedCalls.current();
+        if (earlier.isPresent()) {
+            return refused(Message.of("engine.function.earlierStillRunning",
+                    earlier.get().function(), earlier.get().runLabel()));
+        }
+        return run(function, new ArrayList<>(args), timeout);
     }
 
-    /**
-     * Evaluates {@code expression} as trusted code, with the scenario {@code variables} by name.
-     *
-     * @param timeout how long it may run; null for the environment's default
-     */
-    public TrustedResult evaluate(String expression, Map<String, Object> variables, Duration timeout) {
-        return run(expression, "expression", timeout, (cx, scope) -> {
-            variables.forEach((name, value) ->
-                    ScriptableObject.putProperty(scope, name, JsValues.toJs(cx, scope, value)));
-            return cx.evaluateString(scope, expression, "expression", 1, null);
-        });
-    }
-
-    @FunctionalInterface
-    private interface Body {
-        Object run(Context cx, Scriptable scope);
+    private static TrustedResult refused(Message error) {
+        return new TrustedResult(null, false, "", 0, false, error, null);
     }
 
     /** What the worker thread produced. */
     private record Outcome(Object value, boolean returnedNothing, boolean timedOut, Message error, String location) {
     }
 
-    private TrustedResult run(String label, String threadName, Duration timeout, Body body) {
-        if (!environment.approved()) {
-            return new TrustedResult(null, false, "", 0, false, Message.of("engine.function.notApproved"), null);
-        }
-        Optional<AbandonedCalls.Abandoned> earlier = AbandonedCalls.current();
-        if (earlier.isPresent()) {
-            return new TrustedResult(null, false, "", 0, false, Message.of("engine.function.earlierStillRunning",
-                    earlier.get().function(), earlier.get().runLabel()), null);
-        }
+    private TrustedResult run(String function, List<Object> args, Duration timeout) {
         Duration limit = timeout != null ? timeout : environment.timeout();
         long start = System.nanoTime();
         long deadline = start + limit.toNanos();
         ConsoleHolder console = new ConsoleHolder();
-        FutureTask<Outcome> task = new FutureTask<>(() -> work(label, body, deadline, console));
-        Thread thread = Thread.ofPlatform().daemon(true).name("idmtest-function-" + threadName).unstarted(task);
+        FutureTask<Outcome> task = new FutureTask<>(() -> work(function, args, deadline, console));
+        Thread thread = Thread.ofPlatform().daemon(true).name("idmtest-function-" + function).unstarted(task);
         thread.start();
 
         Outcome outcome;
         try {
             outcome = task.get(limit.toNanos(), TimeUnit.NANOSECONDS);
         } catch (TimeoutException e) {
-            stop(thread, label);
+            stop(thread, function);
             outcome = new Outcome(null, false, true, null, null);
         } catch (InterruptedException e) {
-            stop(thread, label);
+            stop(thread, function);
             Thread.currentThread().interrupt();
             outcome = new Outcome(null, false, true, null, null);
         } catch (ExecutionException e) {
             // work() catches every Throwable, so this means the task itself broke.
-            outcome = threw(label, String.valueOf(e.getCause()), null);
+            outcome = threw(function, String.valueOf(e.getCause()), null);
         }
         long millis = Duration.ofNanos(System.nanoTime() - start).toMillis();
-        Message error = outcome.timedOut() ? Message.of("engine.function.timedOut", label, text(limit)) : outcome.error();
+        Message error = outcome.timedOut() ? Message.of("engine.function.timedOut", function, text(limit)) : outcome.error();
         return new TrustedResult(outcome.value(), outcome.returnedNothing(), console.text(), millis,
                 outcome.timedOut(), error, outcome.location());
     }
@@ -159,7 +152,7 @@ public final class TrustedEvaluator {
         }
     }
 
-    private Outcome work(String label, Body body, long deadline, ConsoleHolder console) {
+    private Outcome work(String function, List<Object> args, long deadline, ConsoleHolder console) {
         JavaGuard guard = new JavaGuard(environment.javaClasses(), environment.jars());
         Context cx = FACTORY.enterContext();
         try {
@@ -173,12 +166,19 @@ public final class TrustedEvaluator {
             cx.setClassShutter(guard);
             cx.setWrapFactory(guard.wrapFactory());
             Scriptable scope = cx.initStandardObjects();
-            guard.guardGlobals(scope);
-            defineSettings(scope, guard);
+            defineSettings(scope);
             console.set(ConsoleObject.capturing(cx, scope));
             environment.library().defineIn(cx, scope);
 
-            Object result = body.run(cx, scope);
+            Object target = ScriptableObject.getProperty(scope, function);
+            if (!(target instanceof Function callable)) {
+                throw ScriptRuntime.notFunctionError(target, function);
+            }
+            Object[] jsArgs = new Object[args.size()];
+            for (int i = 0; i < jsArgs.length; i++) {
+                jsArgs[i] = JsValues.toJs(cx, scope, args.get(i));
+            }
+            Object result = callable.call(cx, scope, scope, jsArgs);
             if (guard.refused() != null) {
                 // Refused, though the script went on (a finally block that returned, say).
                 return new Outcome(null, false, false, guard.refused().message(), guard.refused().location());
@@ -195,19 +195,19 @@ public final class TrustedEvaluator {
         } catch (JsValues.JsConversionException e) {
             return new Outcome(null, false, false, e.detail(), null);
         } catch (RhinoException e) {
-            return threw(label, detail(e), JavaGuard.location(e));
+            return threw(function, detail(e), JavaGuard.location(e));
         } catch (Throwable e) {
             // A Java error outside any script frame (a StackOverflowError deep in Java, say): report it, never
             // let it end the thread silently.
-            return threw(label, String.valueOf(e), null);
+            return threw(function, String.valueOf(e), null);
         } finally {
             Context.exit();
         }
     }
 
     /** {@code settings}, read-only and readable only by library code; the name cannot be rebound. */
-    private void defineSettings(Scriptable scope, JavaGuard guard) {
-        SettingsObject settings = new SettingsObject(environment.settings(), guard);
+    private void defineSettings(Scriptable scope) {
+        SettingsObject settings = new SettingsObject(environment.settings());
         ScriptRuntime.setBuiltinProtoAndParent(settings, scope, org.mozilla.javascript.TopLevel.Builtins.Object);
         ScriptableObject.defineProperty(scope, "settings", settings,
                 ScriptableObject.READONLY | ScriptableObject.PERMANENT | ScriptableObject.DONTENUM);

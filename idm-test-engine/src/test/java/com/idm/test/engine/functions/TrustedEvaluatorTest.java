@@ -6,6 +6,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mozilla.javascript.Context;
 
 import java.net.MalformedURLException;
 import java.net.URL;
@@ -345,8 +346,6 @@ class TrustedEvaluatorTest {
         assertThat(next.success()).isFalse();
         assertThat(next.error().key()).isEqualTo("engine.function.earlierStillRunning");
         assertThat(next.error().args()).containsExactly("nap", "run-1");
-        assertThat(evaluator.evaluate("1", Map.of(), TIMEOUT).error().key())
-                .isEqualTo("engine.function.earlierStillRunning");
 
         AbandonedCallsTest.awaitNoAbandonedCall();
         assertThat(AbandonedCalls.current()).isEmpty();
@@ -356,19 +355,16 @@ class TrustedEvaluatorTest {
     }
 
     @Test
-    @DisplayName("An expression sees the library, the variables, settings and console")
-    void evaluateSeesLibraryVariablesSettings() {
+    @DisplayName("A call sees settings and logs to the captured console")
+    void callSeesSettingsAndConsole() {
         FunctionLibrary library = library("a.js", "function mail(n) { console.log('mail', n); return n + '@' + settings.domain; }");
         TrustedEvaluator evaluator = new TrustedEvaluator(environment(library,
                 JavaClassList.of(JavaClassList.DEFAULT_PATTERNS), null, Map.of("domain", "example.org")));
-        Map<String, Object> user = new LinkedHashMap<>();
-        user.put("login", "ann");
 
-        TrustedResult result = evaluator.evaluate("mail(user.login) + '/' + Math.max(1, 2)",
-                Map.of("user", user), TIMEOUT);
+        TrustedResult result = evaluator.call("mail", List.of("ann"), TIMEOUT);
 
         assertThat(result.success()).as(String.valueOf(result.error())).isTrue();
-        assertThat(result.value()).isEqualTo("ann@example.org/2");
+        assertThat(result.value()).isEqualTo("ann@example.org");
         assertThat(result.log()).isEqualTo("mail ann\n");
     }
 
@@ -394,97 +390,6 @@ class TrustedEvaluatorTest {
         assertThat(result.value()).isEqualTo("idmtest-function-who");
     }
 
-    private static TrustedEvaluator trusting(FunctionLibrary library, Map<String, String> settings) {
-        return new TrustedEvaluator(environment(library, JavaClassList.of(JavaClassList.DEFAULT_PATTERNS), null,
-                settings));
-    }
-
-    private static void assertExpressionRefused(TrustedResult result) {
-        assertThat(result.success()).as("expected a refusal, got %s", result.value()).isFalse();
-        assertThat(result.error().key()).isEqualTo("engine.function.expressionUsesJava");
-        assertThat(result.location()).startsWith("expression");
-    }
-
-    @Test
-    @DisplayName("An expression naming a Java class itself is refused")
-    void expressionNamingJavaRefused() {
-        TrustedEvaluator evaluator = trusting(library("a.js", "function f() { return 1; }"), Map.of());
-
-        TrustedResult result = evaluator.evaluate("f() + java.time.LocalDate.of(2026, 1, 1).getYear()", Map.of(), TIMEOUT);
-
-        assertExpressionRefused(result);
-        assertThat(result.location()).isEqualTo("expression:1");
-    }
-
-    @Test
-    @DisplayName("An expression cannot use a Java class or object the library already holds")
-    void expressionUsingLibraryJavaValuesRefused() {
-        TrustedEvaluator evaluator = trusting(library("a.js", """
-                var LD = java.time.LocalDate;
-                var AL = java.util.ArrayList;
-                function year() { return LD.of(2026, 1, 1).getYear(); }
-                function date() { return LD.of(2026, 1, 1); }
-                function list() { return java.util.List.of('a'); }
-                """), Map.of());
-
-        assertExpressionRefused(evaluator.evaluate("year() + java.time.LocalDate.of(2026, 1, 1).getYear()", Map.of(), TIMEOUT));
-        assertExpressionRefused(evaluator.evaluate("LD.of(2026, 1, 1)", Map.of(), TIMEOUT));
-        assertExpressionRefused(evaluator.evaluate("date().getYear()", Map.of(), TIMEOUT));
-        assertExpressionRefused(evaluator.evaluate("list()[0]", Map.of(), TIMEOUT));
-        assertExpressionRefused(evaluator.evaluate("Packages.java.time.LocalDate.now()", Map.of(), TIMEOUT));
-        assertExpressionRefused(evaluator.evaluate("new JavaAdapter(AL, {}).size()", Map.of(), TIMEOUT));
-        assertExpressionRefused(evaluator.evaluate("getClass(list())", Map.of(), TIMEOUT));
-        // A bare reference to a class the library holds is no Java use, but it is not a plain value either.
-        assertThat(evaluator.evaluate("LD", Map.of(), TIMEOUT).success()).isFalse();
-    }
-
-    @Test
-    @DisplayName("An expression reading settings itself is refused, by any route")
-    void expressionReadingSettingsRefused() {
-        TrustedEvaluator evaluator = trusting(library("a.js", "function f() { return 1; }"), Map.of("pw", "s3cret"));
-
-        assertExpressionRefused(evaluator.evaluate("settings.pw", Map.of(), TIMEOUT));
-        assertExpressionRefused(evaluator.evaluate("JSON.stringify(settings)", Map.of(), TIMEOUT));
-        assertExpressionRefused(evaluator.evaluate("globalThis.settings['pw']", Map.of(), TIMEOUT));
-        TrustedResult descriptor = evaluator.evaluate(
-                "String(Object.getOwnPropertyDescriptor(settings, 'pw') && Object.getOwnPropertyDescriptor(settings, 'pw').value)",
-                Map.of(), TIMEOUT);
-        assertThat(String.valueOf(descriptor.value())).doesNotContain("s3cret");
-    }
-
-    @Test
-    @DisplayName("An expression calling a library function that uses Java and settings works")
-    void expressionCallingJavaFunctionWorks() {
-        TrustedEvaluator evaluator = trusting(library("a.js", """
-                function year() { return java.time.LocalDate.of(2026, 1, 1).getYear(); }
-                function host() { return settings.host; }
-                function parse(t) { return java.lang.Integer.parseInt(t); }
-                """), Map.of("host", "idgen.example.test"));
-
-        TrustedResult result = evaluator.evaluate("year() + '@' + host()", Map.of(), TIMEOUT);
-        TrustedResult caught = evaluator.evaluate("(function () { try { return parse('x'); } catch (e) { return 'caught'; } })()",
-                Map.of(), TIMEOUT);
-
-        assertThat(result.success()).as(String.valueOf(result.error())).isTrue();
-        assertThat(result.value()).isEqualTo("2026@idgen.example.test");
-        assertThat(caught.value()).isEqualTo("caught");
-    }
-
-    @Test
-    @DisplayName("A callback the expression passes to a library function is expression code")
-    void callbackJavaRefused() {
-        TrustedEvaluator evaluator = trusting(library("a.js", """
-                function each(f) { return f(); }
-                function mapAll(xs, f) { return xs.map(f); }
-                """), Map.of("pw", "s3cret"));
-
-        assertExpressionRefused(evaluator.evaluate(
-                "each(function () { return java.time.LocalDate.of(2026, 1, 1).getYear(); })", Map.of(), TIMEOUT));
-        assertExpressionRefused(evaluator.evaluate("mapAll([1], () => settings.pw)", Map.of(), TIMEOUT));
-        assertThat(evaluator.evaluate("mapAll([1, 2], x => x * 2)", Map.of(), TIMEOUT).value())
-                .isEqualTo(List.of(2.0, 4.0));
-    }
-
     @Test
     @DisplayName("An unapproved library runs nothing")
     void notApprovedRefused() {
@@ -494,7 +399,6 @@ class TrustedEvaluatorTest {
                 "test-library", com.idm.test.engine.spi.FunctionApproval.NONE, "run-1"));
 
         assertThat(evaluator.call("f", List.of(), TIMEOUT).error().key()).isEqualTo("engine.function.notApproved");
-        assertThat(evaluator.evaluate("1", Map.of(), TIMEOUT).error().key()).isEqualTo("engine.function.notApproved");
     }
 
     @Test
@@ -511,5 +415,71 @@ class TrustedEvaluatorTest {
         assertThat(caught.error().key()).isEqualTo("engine.function.classNotAllowed");
         assertThat(caught.error().args()).containsExactly("java.io.File");
         assertThat(swallowed.error().key()).isEqualTo("engine.function.classNotAllowed");
+    }
+
+    @Test
+    @DisplayName("A JavaScript function as an argument is refused before the call starts")
+    void functionArgumentRefused() {
+        TrustedEvaluator evaluator = evaluator("a.js", "function each(f) { return f(); }");
+        Object jsFunction;
+        Context cx = Context.enter();
+        try {
+            jsFunction = cx.evaluateString(cx.initStandardObjects(), "(function () { return 1; })", "test", 1, null);
+        } finally {
+            Context.exit();
+        }
+
+        TrustedResult result = evaluator.call("each", List.of("x", jsFunction), TIMEOUT);
+
+        assertThat(result.success()).isFalse();
+        assertThat(result.error().key()).isEqualTo("engine.function.argNotPlain");
+        assertThat(result.error().args()).containsExactly("each", 2, "JavaScript function");
+        assertThat(result.durationMillis()).isZero();
+    }
+
+    @Test
+    @DisplayName("A Java object as an argument, even nested, is refused")
+    void javaObjectArgumentRefused() {
+        TrustedEvaluator evaluator = evaluator("a.js", "function f(x) { return 1; }");
+
+        TrustedResult direct = evaluator.call("f", List.of(new StringBuilder("x")), TIMEOUT);
+        TrustedResult nested = evaluator.call("f", List.of(Map.of("k", List.of(1.0, new java.io.File("x")))), TIMEOUT);
+        TrustedResult key = evaluator.call("f", List.of(Map.of(1, "one")), TIMEOUT);
+
+        assertThat(direct.error().key()).isEqualTo("engine.function.argNotPlain");
+        assertThat(direct.error().args()).containsExactly("f", 1, "java.lang.StringBuilder");
+        assertThat(nested.error().args()).containsExactly("f", 1, "java.io.File");
+        assertThat(key.error().args()).containsExactly("f", 1, "java.lang.Integer");
+    }
+
+    @Test
+    @DisplayName("Nested lists and maps of plain values are accepted")
+    void nestedPlainArgumentsAccepted() {
+        TrustedEvaluator evaluator = evaluator("a.js",
+                "function f(user) { return user.roles[1].name + ':' + user.ids.length + ':' + user.active + ':' + user.manager; }");
+        Map<String, Object> user = new LinkedHashMap<>();
+        user.put("roles", List.of(Map.of("name", "a"), Map.of("name", "b")));
+        user.put("ids", List.of(1, 2L, 3.5));
+        user.put("active", true);
+        user.put("manager", null);
+
+        TrustedResult result = evaluator.call("f", List.of(user), TIMEOUT);
+
+        assertThat(result.success()).as(String.valueOf(result.error())).isTrue();
+        assertThat(result.value()).isEqualTo("b:3:true:null");
+    }
+
+    @Test
+    @DisplayName("A library function that compiles a string it was given runs it as library code (the approver's call)")
+    void libraryCompilingGivenStringRunsAsLibrary() {
+        FunctionLibrary library = library("a.js", "function run(code) { return new Function(code)(); }");
+        TrustedEvaluator evaluator = new TrustedEvaluator(environment(library,
+                JavaClassList.of(JavaClassList.DEFAULT_PATTERNS), null, Map.of("pw", "s3cret")));
+
+        TrustedResult result = evaluator.call("run",
+                List.of("return settings.pw + ':' + java.time.LocalDate.of(2026, 1, 1).getYear()"), TIMEOUT);
+
+        assertThat(result.success()).as(String.valueOf(result.error())).isTrue();
+        assertThat(result.value()).isEqualTo("s3cret:2026");
     }
 }

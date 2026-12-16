@@ -118,3 +118,27 @@ export interface LabState {
   /** Why the last reload failed, while the state shown is the last good one; absent otherwise. */
   error?: string;
 }
+
+/** A file of the function library: its name under `functions/` (a JAR's under `functions/lib/`) and size in bytes. */
+export interface FunctionFile {
+  name: string;
+  size: number;
+}
+
+/**
+ * `GET /api/functions?profile=` (FunctionsController): the workspace's function library as one approval
+ * covers it. Settings are as written — a secret by its `${NAME}`, a literal under a secret-looking key as
+ * `***` — never a resolved value.
+ */
+export interface FunctionsView {
+  files: FunctionFile[];
+  jars: FunctionFile[];
+  /** The allow-list (`idm.test.functions.java-classes`). */
+  javaClasses: string[];
+  settings: Record<string, string>;
+  /** What **Approve on this machine** approves: exactly this, or 409 when the library changed since. */
+  hash: string;
+  approved: boolean;
+  /** A call an earlier run left running at its timeout: every new trusted call fails until it ends. */
+  abandoned: { function: string; run: string; since: string } | null;
+}

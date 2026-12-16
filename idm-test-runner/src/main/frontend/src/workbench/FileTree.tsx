@@ -71,11 +71,11 @@ const startsOpen = (path: string) => path === 'scenarios' || path.startsWith('sc
 
 /**
  * The workspace's files (spec §4.3): scenario badges for the last run, ● for unsaved files,
- * secrets.env locked and never opened. "Add files" and dropping .yaml/.yml files on the tree copy
- * them into scenarios/ through `POST /api/files/add`. "New scenario" (in `newFolder`, from the
- * template) and Duplicate on a scenario row (in its folder, copying what the editor shows) create a
- * file through `POST /api/files/new`, which never overwrites one. Delete on a scenario row asks
- * first ({@link DeleteDialog}) and then calls `onDelete`.
+ * secrets.env locked and never opened, a JAR of functions/lib/ listed but not opened. "Add files"
+ * and dropping .yaml/.yml files on the tree copy them into scenarios/ through `POST /api/files/add`.
+ * "New scenario" (in `newFolder`, from the template) and Duplicate on a scenario row (in its folder,
+ * copying what the editor shows) create a file through `POST /api/files/new`, which never overwrites
+ * one. Delete on a scenario row asks first ({@link DeleteDialog}) and then calls `onDelete`.
  */
 export function FileTree({
   tree,
@@ -319,6 +319,15 @@ export function FileTree({
             <span role="img" aria-label={t('ui.tree.locked')}>
               🔒
             </span>
+          </button>
+        </li>
+      );
+    }
+    if (node.kind === 'jar') {
+      return (
+        <li key={node.path}>
+          <button type="button" className="tree-row tree-locked" style={indent} aria-disabled="true" title={t('ui.tree.jar')}>
+            {node.name}
           </button>
         </li>
       );

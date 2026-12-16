@@ -9,9 +9,10 @@ interface Props {
   onOpen(path: string): void;
 }
 
+/** The files the editor can open (a JAR is listed in the tree, never opened), and secrets.env, shown locked. */
 function filesOf(node: TreeNode | null): TreeNode[] {
   if (!node) return [];
-  if (!node.dir) return [node];
+  if (!node.dir) return node.kind === 'jar' ? [] : [node];
   return (node.children ?? []).flatMap(filesOf);
 }
 

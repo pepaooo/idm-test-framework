@@ -73,6 +73,18 @@ public record FunctionSettings(List<String> javaClasses, Duration timeout,
                 .toList();
     }
 
+    /**
+     * {@code settings} as {@code idmtest functions} and the workbench show them: as written, a reference by its
+     * name ({@code ${NAME}}); a literal under a secret-looking key is a password written into the settings, and
+     * shows as {@link Secrets#MASK}.
+     */
+    public Map<String, String> settingsShown() {
+        Map<String, String> shown = new TreeMap<>();
+        settingsAsWritten.forEach((key, value) ->
+                shown.put(key, Secrets.isSecret(key) && !value.contains("${") ? Secrets.MASK : value));
+        return Collections.unmodifiableMap(shown);
+    }
+
     /** Names the settings but never their values. */
     @Override
     public String toString() {

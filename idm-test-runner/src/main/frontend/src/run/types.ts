@@ -97,7 +97,34 @@ export interface CommandEvidence {
   host?: string | null;
 }
 
-export type Evidence = HttpEvidence | SqlEvidence | LdapEvidence | FileEvidence | CommandEvidence;
+/**
+ * One call of a library function (engine `FunctionEvidence`): a `function.call` step's evidence, or a
+ * call made from a `js:{ }` value of an action field (`field` and `expression` then set). Arguments,
+ * result and log are masked by the server.
+ */
+export interface FunctionEvidence {
+  kind: 'function';
+  function: string;
+  /** The library file that declares it (`hr/ids.js`); null when unknown. */
+  file: string | null;
+  /** The action field it was evaluated for (`dn`, `set: employeeId`); null for `function.call`. */
+  field: string | null;
+  /** The expression as written; null for `function.call`. */
+  expression: string | null;
+  args: unknown[];
+  /** Null when nothing was returned or the call failed. */
+  result: unknown;
+  /** The `console.log` lines, cut. */
+  log: string | null;
+  durationMillis: number;
+  timedOut: boolean;
+  error: string | null;
+  /** Where it failed in the library, e.g. `functions/hr/ids.js:3`. */
+  location: string | null;
+  libraryHash: string;
+}
+
+export type Evidence = HttpEvidence | SqlEvidence | LdapEvidence | FileEvidence | CommandEvidence | FunctionEvidence;
 
 /** What one step did (engine `StepResult`, as in results.json). */
 export interface StepResult {
@@ -112,6 +139,8 @@ export interface StepResult {
   waitedMillis: number | null;
   description: string | null;
   evidence?: Evidence;
+  /** The library functions its `js:{ }` values called before it ran (absent when none). */
+  functionCalls?: FunctionEvidence[];
   messageKey?: string;
   messageArgs?: unknown[];
   failureKind?: 'FINDING' | 'SETUP';
@@ -131,6 +160,8 @@ export interface CleanupResult {
   description: string | null;
   messageKey?: string;
   failureKind?: 'FINDING';
+  /** The library functions its `js:{ }` values called before it ran (absent when none). */
+  functionCalls?: FunctionEvidence[];
 }
 
 /** The outcome of one scenario (engine `ScenarioResult`). */

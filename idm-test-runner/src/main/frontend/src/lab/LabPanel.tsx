@@ -4,6 +4,7 @@ import { t } from '../i18n';
 import { useWorkbench } from '../workbench/context';
 import { CommandPanel } from './CommandPanel';
 import { DefaultDirectoryForm } from './DefaultDirectoryForm';
+import { FunctionsPanel } from './FunctionsPanel';
 import { DEFAULT_DIRECTORY_TAB } from './labState';
 import { SystemForm } from './SystemForm';
 import type { LabSystem, LabView } from './types';
@@ -26,6 +27,8 @@ interface Props {
 
 const STATUS_BADGE: Record<LabSystem['status'], BadgeStatus> = { ready: 'ok', untested: 'warn', missing: 'missing' };
 const ADD = '+add';
+/** The Functions tab's id: no system id starts with '+'. */
+const FUNCTIONS = '+functions';
 
 /** An id usable in the DOM for a system id (which may hold ':'). */
 function domId(systemId: string) {
@@ -36,11 +39,14 @@ function domId(systemId: string) {
  * The lab panel (spec §4.5, mockup "lab connection"): one tab per system, each its own form, all
  * kept mounted while the panel is open so switching tabs keeps what was typed; "+ add" for a
  * system no scenario uses yet. When steps without `directory:` have no directory, a first
- * "Default directory" tab asks which one they use. Closing (✕ or Escape) asks first when something
- * is not saved.
+ * "Default directory" tab asks which one they use. When the workspace has a `functions/` folder, a
+ * last "Functions" tab shows its function library and its approval here (FunctionsPanel). Closing
+ * (✕ or Escape) asks first when something is not saved.
  */
 export function LabPanel({ view, error, profile, readOnly, selected, onSelect, onClose, onSaved, onTested, onDirtyChange }: Props) {
-  const { refreshTree } = useWorkbench();
+  const { refreshTree, tree } = useWorkbench();
+  const hasFunctions = tree?.children?.some((node) => node.dir && node.path === 'functions') ?? false;
+  const [functionsStatus, setFunctionsStatus] = useState<LabSystem['status']>('untested');
   const panelRef = useRef<HTMLDivElement>(null);
   const systems = view?.systems ?? [];
   const defaultDirectory = view?.defaultDirectory ?? null;
@@ -48,6 +54,7 @@ export function LabPanel({ view, error, profile, readOnly, selected, onSelect, o
   const tabs: { id: string; name: string; status: LabSystem['status'] }[] = [
     ...(defaultDirectory ? [{ id: DEFAULT_DIRECTORY_TAB, name: t('ui.lab.defaultDirectory.title'), status: 'missing' as const }] : []),
     ...systems.map((system) => ({ id: system.id, name: system.name, status: system.status })),
+    ...(hasFunctions ? [{ id: FUNCTIONS, name: t('ui.functions.title'), status: functionsStatus }] : []),
   ];
   const adding = selected === ADD;
   const current = adding ? ADD : (tabs.find((tab) => tab.id === selected)?.id ?? tabs[0]?.id ?? (view ? ADD : null));
@@ -267,6 +274,15 @@ export function LabPanel({ view, error, profile, readOnly, selected, onSelect, o
               onDirty={onDirtyFor(system.id)}
             />
             ),
+          )}
+          {hasFunctions && (
+            <FunctionsPanel
+              profile={profile}
+              readOnly={readOnly}
+              hidden={current !== FUNCTIONS}
+              panelId={`lab-tabpanel-${domId(FUNCTIONS)}`}
+              onStatus={setFunctionsStatus}
+            />
           )}
           {addKey > 0 && (
             <SystemForm

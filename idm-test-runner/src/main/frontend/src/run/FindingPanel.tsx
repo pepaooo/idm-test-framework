@@ -4,6 +4,7 @@ import { Badge, type BadgeStatus } from '../components/Badge';
 import { t, useLanguage } from '../i18n';
 import { useWorkbench } from '../workbench/context';
 import { copyFinding, historyText, seconds, stepSubject, waitingChanged, waitingSummary, whenLabel } from './copyFinding';
+import { fieldCallsText, functionCallText } from './functionEvidence';
 import { stepLines } from './scenarioYaml';
 import { isConnectionProblem, systemOf } from './systems';
 import { keyFile, scenarioPath, testPath, type CleanupResult, type Evidence, type HistoryEntry, type StepResult } from './types';
@@ -47,7 +48,7 @@ function headers(lines: string[], values: Record<string, string[]> | null) {
 /**
  * A step's evidence as plain text, in the shape the HTML report shows it (EvidenceHtml): the HTTP
  * request and response, the SQL with its rows, the LDAP entry's attributes, the file's rows (those
- * `where:` selected marked ▸). Already masked; a file is named by its folder, never its path.
+ * `where:` selected marked ▸), the command line and what it wrote, the library call. Already masked; a file is named by its folder, never its path.
  */
 export function evidenceText(evidence: Evidence): string {
   const lines: string[] = [];
@@ -133,6 +134,9 @@ export function evidenceText(evidence: Evidence): string {
       }
       break;
     }
+    case 'function':
+      lines.push(functionCallText(evidence));
+      break;
   }
   return lines.join('\n');
 }
@@ -298,6 +302,9 @@ export function FindingPanel({ scenario, step, runId, profile, reportUrl, canRer
   const waiting = waitingSummary(step);
   const changed = waitingChanged(step);
   const now = new Date();
+  const evidence = [fieldCallsText(step.functionCalls), step.evidence ? evidenceText(step.evidence) : '']
+    .filter((text) => text !== '')
+    .join('\n');
 
   useEffect(() => {
     let live = true;
@@ -385,10 +392,10 @@ export function FindingPanel({ scenario, step, runId, profile, reportUrl, canRer
         </>
       )}
 
-      {step.evidence && (
+      {evidence && (
         <>
           <h4>{t('ui.finding.evidence')}</h4>
-          <pre className="finding-evidence">{evidenceText(step.evidence)}</pre>
+          <pre className="finding-evidence">{evidence}</pre>
         </>
       )}
 

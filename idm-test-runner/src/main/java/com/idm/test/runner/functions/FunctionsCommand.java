@@ -2,7 +2,6 @@ package com.idm.test.runner.functions;
 
 import com.idm.test.engine.functions.FunctionSource;
 import com.idm.test.engine.i18n.Messages;
-import com.idm.test.engine.result.Secrets;
 import com.idm.test.engine.spi.Message;
 import com.idm.test.runner.CommandLine;
 import com.idm.test.runner.ExitCodes;
@@ -54,10 +53,11 @@ public final class FunctionsCommand {
             return ExitCodes.OK;
         }
 
-        FunctionSettings settings = settings(workspace, profile);
-        List<FunctionSource> sources = FunctionSources.fromDirectory(workspace.functions());
-        List<FunctionJars.Jar> jars = FunctionJars.read(workspace.functionJars());
-        String hash = LibraryHash.of(sources, jars, settings);
+        Library library = library(workspace, profile);
+        FunctionSettings settings = library.settings();
+        List<FunctionSource> sources = library.files();
+        List<FunctionJars.Jar> jars = library.jars();
+        String hash = library.hash();
         boolean approved = approvals.forWorkspace(root, profile).approved(hash);
 
         out.println(text(Message.of("runner.functions.header", profile, root), locale));
@@ -79,12 +79,11 @@ public final class FunctionsCommand {
         }
         out.println(text(Message.of("runner.functions.javaClasses", String.join(", ", settings.javaClasses())), locale));
         out.println(text(Message.of("runner.functions.settings"), locale));
-        if (settings.settingsAsWritten().isEmpty()) {
+        if (settings.settingsShown().isEmpty()) {
             out.println(text(Message.of("runner.functions.none"), locale));
         }
-        for (Map.Entry<String, String> setting : settings.settingsAsWritten().entrySet()) {
-            out.println(text(Message.of("runner.functions.setting", setting.getKey(),
-                    shown(setting.getKey(), setting.getValue())), locale));
+        for (Map.Entry<String, String> setting : settings.settingsShown().entrySet()) {
+            out.println(text(Message.of("runner.functions.setting", setting.getKey(), setting.getValue()), locale));
         }
         out.println(text(Message.of("runner.functions.hash", hash, text(Message.of(approved
                 ? "runner.commands.state.approved" : "runner.commands.state.new"), locale)), locale));
@@ -105,19 +104,35 @@ public final class FunctionsCommand {
         return ExitCodes.OK;
     }
 
+    /**
+     * The library of a workspace as one approval covers it, read from disk now.
+     *
+     * @param files    the library files, in load order
+     * @param jars     the JARs of {@code functions/lib/}
+     * @param settings the profile's function settings
+     * @param hash     their {@link LibraryHash}: the hash a run of the same files asks the approval about
+     */
+    public record Library(List<FunctionSource> files, List<FunctionJars.Jar> jars, FunctionSettings settings,
+                          String hash) {
+    }
+
+    /**
+     * The library of {@code workspace} with the settings of {@code profile}, hashed as a run hashes it.
+     *
+     * @throws UsageException for a bad allow-list entry
+     */
+    public static Library library(Workspace workspace, String profile) {
+        FunctionSettings settings = settings(workspace, profile);
+        List<FunctionSource> sources = FunctionSources.fromDirectory(workspace.functions());
+        List<FunctionJars.Jar> jars = FunctionJars.read(workspace.functionJars());
+        return new Library(sources, jars, settings, LibraryHash.of(sources, jars, settings));
+    }
+
     /** The profile's function settings, bound as a run binds them. */
     public static FunctionSettings settings(Workspace workspace, String profile) {
         try (ConfigurableApplicationContext context = CommandsCommand.settingsContext(workspace, profile)) {
             return FunctionSettings.from(context.getEnvironment());
         }
-    }
-
-    /**
-     * A setting as written; a literal under a secret-looking key is a password written into the settings, and is
-     * not printed. A reference is shown by its name.
-     */
-    private static String shown(String key, String value) {
-        return Secrets.isSecret(key) && !value.contains("${") ? Secrets.MASK : value;
     }
 
     private static String text(Message message, Locale locale) {

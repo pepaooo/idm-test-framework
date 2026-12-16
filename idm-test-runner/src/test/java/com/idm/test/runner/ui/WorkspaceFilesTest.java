@@ -409,6 +409,44 @@ class WorkspaceFilesTest {
     }
 
     @Test
+    @DisplayName("The tree lists functions/: library files as kind function, the JARs of lib/ as kind jar")
+    void testTreeListsFunctions() throws Exception {
+        Files.createDirectories(ws.resolve("functions/hr"));
+        Files.createDirectories(ws.resolve("functions/lib"));
+        Files.writeString(ws.resolve("functions/naming.js"), "function a() {}\n");
+        Files.writeString(ws.resolve("functions/hr/ids.js"), "function b() {}\n");
+        Files.writeString(ws.resolve("functions/README.md"), "r\n");
+        Files.write(ws.resolve("functions/lib/acme-idgen.jar"), new byte[] {'P', 'K', 3, 4});
+        Files.writeString(ws.resolve("functions/.draft.js"), "x\n");
+
+        Node root = files.tree();
+
+        assertThat(root.children()).extracting(Node::path).containsExactly("config", "functions", "scenarios");
+        Node functions = child(root, "functions");
+        assertThat(functions.children()).extracting(Node::path, Node::kind)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("functions/hr", null),
+                        org.assertj.core.groups.Tuple.tuple("functions/lib", null),
+                        org.assertj.core.groups.Tuple.tuple("functions/naming.js", "function"),
+                        org.assertj.core.groups.Tuple.tuple("functions/README.md", "other"));
+        assertThat(child(child(functions, "functions/hr"), "functions/hr/ids.js").kind()).isEqualTo("function");
+        assertThat(child(child(functions, "functions/lib"), "functions/lib/acme-idgen.jar").kind()).isEqualTo("jar");
+    }
+
+    @Test
+    @DisplayName("A library file is saved with the version check: a stale version is refused, the file kept")
+    void testFunctionFileSaveIsVersioned() throws Exception {
+        Files.createDirectories(ws.resolve("functions"));
+        Files.writeString(ws.resolve("functions/naming.js"), "function a() {}\n");
+        String version = files.read("functions/naming.js").version();
+        String next = files.save("functions/naming.js", "function a() { return 1; }\n", version);
+        assertThat(Files.readString(ws.resolve("functions/naming.js"))).isEqualTo("function a() { return 1; }\n");
+
+        assertThatThrownBy(() -> files.save("functions/naming.js", "function a() { return 2; }\n", version))
+                .isInstanceOfSatisfying(ChangedException.class, e -> assertThat(e.currentVersion()).isEqualTo(next));
+        assertThat(Files.readString(ws.resolve("functions/naming.js"))).isEqualTo("function a() { return 1; }\n");
+    }
+
+    @Test
     @DisplayName("Each scenario's last result comes from the newest report that ran it")
     void testTreeLastResult() throws Exception {
         Files.writeString(ws.resolve("scenarios/sub/b.yml"), "name: b\n");

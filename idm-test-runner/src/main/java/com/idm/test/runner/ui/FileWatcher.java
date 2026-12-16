@@ -33,8 +33,8 @@ import java.util.concurrent.TimeUnit;
  * editor, {@code git pull}, the CLI — as Server-Sent Events {@code {"type":
  * "changed"|"created"|"deleted", "path": "<workspace-relative>"}}; events never carry content.
  * <p>
- * One {@link WatchService} for the open workspace, over {@code scenarios/} and {@code config/} at
- * every level (folders created later are added as they appear; names starting with a dot, such as
+ * One {@link WatchService} for the open workspace, over {@code scenarios/}, {@code config/} and
+ * {@code functions/} at every level (folders created later are added as they appear; names starting with a dot, such as
  * the temp files of a save, are ignored). Events of one path are coalesced until it has been quiet
  * for {@link #QUIET}; the type is then decided by the file: gone → {@code deleted}; there and first
  * seen being created → {@code created}; otherwise {@code changed}. When the session's workspace
@@ -63,7 +63,7 @@ public class FileWatcher implements SmartLifecycle {
     static final Duration RETRY = Duration.ofSeconds(3);
     static final String OVERFLOW = "overflow";
     private static final long SUBSCRIPTION_TIMEOUT = Duration.ofMinutes(30).toMillis();
-    private static final List<String> WATCHED = List.of("scenarios", "config");
+    private static final List<String> WATCHED = List.of("scenarios", "config", "functions");
     private static final WatchEvent.Modifier[] SENSITIVITY = sensitivity();
 
     private final UiSession session;
@@ -275,8 +275,8 @@ public class FileWatcher implements SmartLifecycle {
     }
 
     /**
-     * A WatchService on {@code root}'s top level (for scenarios/ and config/ appearing) and both
-     * folders; null when there is none (tried again later).
+     * A WatchService on {@code root}'s top level (for the watched folders appearing) and each of
+     * them; null when there is none (tried again later).
      */
     private WatchService open(Path root, Map<WatchKey, Path> keys) {
         try {
@@ -345,7 +345,7 @@ public class FileWatcher implements SmartLifecycle {
             Path changed = folder.resolve(name);
             Path relative = root.relativize(changed);
             if (folder.equals(root)) {
-                // the top level is watched only for scenarios/ or config/ appearing
+                // the top level is watched only for a watched folder appearing
                 if (WATCHED.contains(name.toString()) && event.kind() == StandardWatchEventKinds.ENTRY_CREATE) {
                     registerTree(service, changed, keys, pending, root);
                 }

@@ -159,4 +159,16 @@ public interface StepType {
     default Optional<Message> literalProblem(Map<String, Object> params) {
         return Optional.empty();
     }
+
+    /**
+     * The parameters as the results should record them, for a step whose own knowledge decides which
+     * values are secret (such as {@code function.call}'s arguments, secret by the library's parameter
+     * name). The engine applies this to the resolved parameters of every step and cleanup entry it
+     * records, after the step ran; the step itself still receives the real values. Must not throw.
+     *
+     * @return the parameters to record; the default records them as they are
+     */
+    default Map<String, Object> recordedParams(Map<String, Object> params) {
+        return params;
+    }
 }

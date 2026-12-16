@@ -326,7 +326,7 @@ public final class ScenarioEngine {
         Object asName = resolved.remove("as");
 
         if (wait != null && !type.retryable()) {
-            return failed(index, step.type(), reportable(resolved), started,
+            return failed(index, step.type(), reportable(type, resolved), started,
                     Message.of("engine.step.waitNotRetryable", step.type()), description);
         }
 
@@ -335,7 +335,7 @@ public final class ScenarioEngine {
         if (wait == null) {
             StepOutcome outcome = type.execute(resolved, captureRequested, context);
             outcome = bind(scope, asName, outcome, step.type());
-            return new StepResult(index, step.type(), reportable(resolved), outcome.success(),
+            return new StepResult(index, step.type(), reportable(type, resolved), outcome.success(),
                     System.currentTimeMillis() - started, outcome.message(), null, null, description,
                     outcome.evidence(), key(outcome.detail()), args(outcome.detail()), kindOf(outcome), null,
                     outcome.checks());
@@ -387,7 +387,7 @@ public final class ScenarioEngine {
 
         if (stopped.get()) {
             StepOutcome lastTry = last.get();
-            return new StepResult(index, step.type(), reportable(resolved), false,
+            return new StepResult(index, step.type(), reportable(type, resolved), false,
                     System.currentTimeMillis() - started, Messages.english(STOPPED), attempts.get(), waitedMillis,
                     description, lastTry == null ? null : lastTry.evidence(), key(STOPPED), args(STOPPED),
                     FailureKind.SETUP.name(), waitHistory, lastTry == null ? null : lastTry.checks());
@@ -424,7 +424,7 @@ public final class ScenarioEngine {
         // The kind stays the last outcome's through the suffixes above; no outcome at all means
         // the step never got an answer, a setup problem.
         String kind = success ? null : outcome == null ? FailureKind.SETUP.name() : kindOf(outcome);
-        return new StepResult(index, step.type(), reportable(resolved), success, elapsed, message,
+        return new StepResult(index, step.type(), reportable(type, resolved), success, elapsed, message,
                 attempts.get(), waitedMillis, description, outcome == null ? null : outcome.evidence(),
                 key(detail), args(detail), kind, waitHistory, outcome == null ? null : outcome.checks());
     }
@@ -535,10 +535,10 @@ public final class ScenarioEngine {
     }
 
     /** Resolved parameters as the results record them: deferred expressions as their source text. */
-    private static Map<String, Object> reportable(Map<String, Object> resolved) {
+    private static Map<String, Object> reportable(StepType type, Map<String, Object> resolved) {
         Map<String, Object> report = new LinkedHashMap<>();
         resolved.forEach((name, value) -> report.put(name, reportableValue(value)));
-        return report;
+        return type.recordedParams(report);
     }
 
     private static Object reportableValue(Object value) {
@@ -637,7 +637,9 @@ public final class ScenarioEngine {
             StepSpec entry = cleanup.get(i);
             Map<String, Object> params = new LinkedHashMap<>();
             withoutDescription(entry.params()).forEach((name, value) -> params.put(name, resolvedOrRaw(value, scope)));
-            skipped.add(new CleanupResult(i, entry.type(), params, CleanupStatus.SKIPPED, 0,
+            StepType type = registry.get(entry.type());
+            skipped.add(new CleanupResult(i, entry.type(), type == null ? params : type.recordedParams(params),
+                    CleanupStatus.SKIPPED, 0,
                     Messages.english(STOPPED), describe(entry, scope), key(STOPPED), args(STOPPED), null));
         }
         return skipped;
@@ -684,7 +686,7 @@ public final class ScenarioEngine {
         collectSecrets(null, resolved);
         StepOutcome outcome = type.execute(resolved, false, context);
 
-        return new CleanupResult(index, entry.type(), resolved,
+        return new CleanupResult(index, entry.type(), type.recordedParams(resolved),
                 outcome.success() ? CleanupStatus.SUCCEEDED : CleanupStatus.FAILED,
                 System.currentTimeMillis() - started, outcome.message(), description,
                 key(outcome.detail()), args(outcome.detail()), cleanupKind(outcome.success()));

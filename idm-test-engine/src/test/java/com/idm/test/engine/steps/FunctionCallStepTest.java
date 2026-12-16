@@ -1,5 +1,13 @@
 package com.idm.test.engine.steps;
 
+import com.idm.test.engine.FixtureFactory;
+import com.idm.test.engine.ScenarioEngine;
+import com.idm.test.engine.expr.ExpressionEvaluator;
+import com.idm.test.engine.model.Scenario;
+import com.idm.test.engine.model.StepSpec;
+import com.idm.test.engine.result.ScenarioResult;
+import com.idm.test.core.engine.TestExecutor;
+import com.idm.test.utils.data.TestDataGenerator;
 import com.idm.test.engine.functions.AbandonedCalls;
 import com.idm.test.engine.functions.FunctionEnvironment;
 import com.idm.test.engine.functions.FunctionLibrary;
@@ -205,5 +213,27 @@ class FunctionCallStepTest {
         assertThat(step.retryable()).isFalse();
         assertThat(step.requiredParams()).containsExactly("function");
         assertThat(step.acceptedParams()).containsExactlyInAnyOrder("function", "args", "timeout");
+    }
+
+    @Test
+    @DisplayName("The engine records a secret-named argument masked, while the function still receives it")
+    void recordedParamsMaskSecretArgument() {
+        Scenario scenario = new Scenario("s", null, Map.of(), List.of(
+                new StepSpec("function.call", new LinkedHashMap<>(call("login", "ann", "s3cret"))),
+                new StepSpec("function.call", new LinkedHashMap<>(Map.of("function", "login",
+                        "args", List.of("ann", "s3cret"), "as", "who")))),
+                List.of(new StepSpec("function.call", new LinkedHashMap<>(call("login", "bob", "pw2")))));
+        ScenarioEngine engine = new ScenarioEngine(Map.of("function.call", step()),
+                new FixtureFactory(new TestDataGenerator()), new TestExecutor(), Duration.ofSeconds(5),
+                Duration.ofMillis(100), new ExpressionEvaluator());
+
+        ScenarioResult result = engine.run(scenario, "s.yaml");
+
+        assertThat(result.success()).as(String.valueOf(result.failureDetail())).isTrue();
+        assertThat(result.steps().get(0).resolvedParams().get("args")).isEqualTo(List.of("ann", "***"));
+        assertThat(result.steps().get(1).resolvedParams().get("args")).isEqualTo(List.of("ann", "***"));
+        assertThat(result.cleanup().get(0).resolvedParams().get("args")).isEqualTo(List.of("bob", "***"));
+        assertThat(result.steps().get(0).evidence()).isInstanceOfSatisfying(FunctionEvidence.class,
+                evidence -> assertThat(evidence.args()).containsExactly("ann", "***"));
     }
 }

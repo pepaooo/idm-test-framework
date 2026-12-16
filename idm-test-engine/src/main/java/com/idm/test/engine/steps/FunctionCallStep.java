@@ -6,6 +6,7 @@ import com.idm.test.engine.functions.TrustedResult;
 import com.idm.test.engine.i18n.KeyedArgumentException;
 import com.idm.test.engine.i18n.Messages;
 import com.idm.test.engine.model.WaitSpec;
+import com.idm.test.engine.result.Secrets;
 import com.idm.test.engine.spi.FailureKind;
 import com.idm.test.engine.spi.FunctionEvidence;
 import com.idm.test.engine.spi.Message;
@@ -14,6 +15,7 @@ import com.idm.test.engine.spi.StepType;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -67,6 +69,25 @@ public final class FunctionCallStep implements StepType {
     @Override
     public Set<String> acceptedParams() {
         return Set.of(FUNCTION, ARGS, TIMEOUT);
+    }
+
+    /** The arguments at a position whose library parameter name looks secret, masked, as in the evidence. */
+    @Override
+    public Map<String, Object> recordedParams(Map<String, Object> params) {
+        if (environment == null || !(params.get(ARGS) instanceof List<?> args)
+                || !(params.get(FUNCTION) instanceof String function)) {
+            return params;
+        }
+        List<String> names = environment.library().parameterNames(function);
+        List<Object> shown = new ArrayList<>(args);
+        for (int i = 0; i < shown.size() && i < names.size(); i++) {
+            if (Secrets.isSecret(names.get(i))) {
+                shown.set(i, Secrets.MASK);
+            }
+        }
+        Map<String, Object> recorded = new LinkedHashMap<>(params);
+        recorded.put(ARGS, shown);
+        return recorded;
     }
 
     @Override

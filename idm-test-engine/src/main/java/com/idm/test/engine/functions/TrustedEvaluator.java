@@ -6,6 +6,7 @@ import com.idm.test.engine.spi.Message;
 import org.mozilla.javascript.Context;
 import org.mozilla.javascript.ContextFactory;
 import org.mozilla.javascript.Function;
+import org.mozilla.javascript.NativeFunction;
 import org.mozilla.javascript.RhinoException;
 import org.mozilla.javascript.ScriptRuntime;
 import org.mozilla.javascript.Scriptable;
@@ -16,6 +17,8 @@ import org.mozilla.javascript.WrappedException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
@@ -63,10 +66,23 @@ public final class TrustedEvaluator {
 
     private final FunctionEnvironment environment;
     private final ClassLoader scriptLoader;
+    /** The script source names of the library's files; only a function compiled from one of them is called. */
+    private final Set<String> libraryFiles;
 
     public TrustedEvaluator(FunctionEnvironment environment) {
         this.environment = environment;
         this.scriptLoader = environment.jars() == null ? null : new ScriptLoader(environment.jars());
+        this.libraryFiles = environment.library().sources().stream()
+                .map(source -> "functions/" + source.name())
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
+    /** The source a script-defined function was compiled from; null for a built-in or anything else. */
+    private static String sourceOf(Object target) {
+        if (target instanceof NativeFunction function && function.getDebuggableView() != null) {
+            return function.getDebuggableView().getSourceName();
+        }
+        return null;
     }
 
     /**
@@ -82,6 +98,10 @@ public final class TrustedEvaluator {
     public TrustedResult call(String function, List<Object> args, Duration timeout) {
         if (!environment.approved()) {
             return refused(Message.of("engine.function.notApproved"));
+        }
+        if (!environment.library().functionNames().contains(function)) {
+            // Only a function the library declares: never a built-in such as Function or eval.
+            return refused(Message.of("engine.function.unknown", function));
         }
         for (int i = 0; i < args.size(); i++) {
             Object notPlain = PlainData.firstNotPlain(args.get(i));
@@ -171,8 +191,10 @@ public final class TrustedEvaluator {
             environment.library().defineIn(cx, scope);
 
             Object target = ScriptableObject.getProperty(scope, function);
-            if (!(target instanceof Function callable)) {
-                throw ScriptRuntime.notFunctionError(target, function);
+            String source = sourceOf(target);
+            if (source == null || !libraryFiles.contains(source) || !(target instanceof Function callable)) {
+                // The library's top level rebound the name (f = eval, say): call library code only.
+                return new Outcome(null, false, false, Message.of("engine.function.notLibraryCode", function), null);
             }
             Object[] jsArgs = new Object[args.size()];
             for (int i = 0; i < jsArgs.length; i++) {

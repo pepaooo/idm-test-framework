@@ -482,4 +482,46 @@ class TrustedEvaluatorTest {
         assertThat(result.success()).as(String.valueOf(result.error())).isTrue();
         assertThat(result.value()).isEqualTo("s3cret:2026");
     }
+
+    @Test
+    @DisplayName("Only a function the library declares can be called, never a built-in")
+    void builtinsAreNotCallable() {
+        TrustedEvaluator evaluator = evaluator("a.js", "function f() { return 1; }");
+
+        for (TrustedResult result : List.of(
+                evaluator.call("Function", List.of("return 1"), TIMEOUT),
+                evaluator.call("eval", List.of("1"), TIMEOUT),
+                evaluator.call("JSON", List.of(), TIMEOUT),
+                evaluator.call("settings", List.of(), TIMEOUT))) {
+            assertThat(result.success()).isFalse();
+            assertThat(result.error().key()).isEqualTo("engine.function.unknown");
+            assertThat(result.timedOut()).isFalse();
+            assertThat(result.durationMillis()).isZero();
+        }
+        assertThat(evaluator.call("Function", List.of("return 1"), TIMEOUT).error().args()).containsExactly("Function");
+        assertThat(evaluator.call("f", List.of(), TIMEOUT).value()).isEqualTo(1.0);
+    }
+
+    @Test
+    @DisplayName("A library name its own top level rebinds to a built-in or to runtime-compiled code is refused")
+    void reboundLibraryNameRefused() {
+        TrustedEvaluator evaluator = evaluator("a.js", """
+                function f() { return 1; }
+                f = eval;
+                function g() { return 2; }
+                g = new Function('return 3');
+                function h() { return 4; }
+                function k() { return 5; }
+                k = h;
+                """);
+
+        TrustedResult viaEval = evaluator.call("f", List.of("1"), TIMEOUT);
+        TrustedResult viaFunction = evaluator.call("g", List.of(), TIMEOUT);
+
+        assertThat(viaEval.error().key()).as(String.valueOf(viaEval.error())).isEqualTo("engine.function.notLibraryCode");
+        assertThat(viaEval.error().args()).containsExactly("f");
+        assertThat(viaFunction.error().key()).isEqualTo("engine.function.notLibraryCode");
+        // Rebound to another library function: still library code.
+        assertThat(evaluator.call("k", List.of(), TIMEOUT).value()).isEqualTo(4.0);
+    }
 }

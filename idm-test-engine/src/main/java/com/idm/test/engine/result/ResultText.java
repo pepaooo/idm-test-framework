@@ -4,6 +4,7 @@ import com.idm.test.engine.spi.Check;
 import com.idm.test.engine.spi.CommandEvidence;
 import com.idm.test.engine.spi.Evidence;
 import com.idm.test.engine.spi.FileEvidence;
+import com.idm.test.engine.spi.FunctionEvidence;
 import com.idm.test.engine.spi.HttpEvidence;
 import com.idm.test.engine.spi.LdapEvidence;
 import com.idm.test.engine.spi.Message;
@@ -119,6 +120,10 @@ public final class ResultText {
                     command.argv().stream().map(this::apply).toList(), command.exitCode(), command.durationMillis(),
                     command.timedOut(), apply(command.stdout()), apply(command.stderr()), command.stdoutBytes(),
                     command.stderrBytes(), apply(command.host()));
+            case FunctionEvidence call -> new FunctionEvidence(apply(call.function()), apply(call.file()), apply(call.field()),
+                    apply(call.expression()), list(call.args()), value(call.result()), apply(call.log()),
+                    call.durationMillis(), call.timedOut(), apply(call.error()), apply(call.location()),
+                    call.libraryHash());
         };
     }
 

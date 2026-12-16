@@ -10,6 +10,7 @@ import com.idm.test.engine.model.StepSpec;
 import com.idm.test.engine.model.WaitSpec;
 import com.idm.test.engine.spi.Message;
 import com.idm.test.engine.spi.StepType;
+import com.idm.test.engine.steps.FunctionCallStep;
 
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -231,6 +232,10 @@ public final class ScenarioValidator {
             if (literal.isPresent()) {
                 throw new ValidationException(sourceName, i, step.type(), literal.get());
             }
+            Optional<Message> functionCall = functionCallProblem(step.type(), step.params());
+            if (functionCall.isPresent()) {
+                throw new ValidationException(sourceName, i, step.type(), functionCall.get());
+            }
 
             requireWellFormedExpressions(step.params(),
                     problem -> new ValidationException(sourceName, index, step.type(), problem));
@@ -415,6 +420,38 @@ public final class ScenarioValidator {
         return Message.of("validation.step.unrecognizedHint", unrecognized);
     }
 
+    /**
+     * What is wrong with a {@code function.call}'s literal values: a function the library does not declare,
+     * {@code args} that is not a list, a {@code timeout} that is no duration. A value still holding
+     * {@code ${...}} or {@code js:} is checked when the step runs.
+     */
+    private Optional<Message> functionCallProblem(String stepType, Map<String, Object> params) {
+        if (!FunctionCallStep.NAME.equals(stepType)) {
+            return Optional.empty();
+        }
+        Object function = params.get(FunctionCallStep.FUNCTION);
+        if (function instanceof String name && !isComputed(name) && !library.functionNames().contains(name)) {
+            return Optional.of(Message.of("validation.function.unknown", name, library.functionNames()));
+        }
+        Object args = params.get(FunctionCallStep.ARGS);
+        if (args != null && !(args instanceof List<?>)) {
+            return Optional.of(Message.of("validation.function.argsNotList"));
+        }
+        Object timeout = params.get(FunctionCallStep.TIMEOUT);
+        if (timeout != null && !(timeout instanceof String text && isComputed(text))) {
+            try {
+                WaitSpec.parseDuration(String.valueOf(timeout));
+            } catch (IllegalArgumentException e) {
+                return Optional.of(Message.of("validation.function.badTimeout", problemOf(e)));
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static boolean isComputed(String text) {
+        return text.contains("${") || text.startsWith("js:");
+    }
+
     /** An exception's problem by key; its plain text, unchanged, when it has no key. */
     private static Message problemOf(IllegalArgumentException e) {
         return e instanceof KeyedArgumentException keyed ? keyed.detail() : Message.of("engine.text", e.getMessage());
@@ -462,6 +499,10 @@ public final class ScenarioValidator {
         Optional<Message> literal = type.literalProblem(entry.params());
         if (literal.isPresent()) {
             throw locate.at(literal.get());
+        }
+        Optional<Message> functionCall = functionCallProblem(entry.type(), entry.params());
+        if (functionCall.isPresent()) {
+            throw locate.at(functionCall.get());
         }
 
         requireWellFormedExpressions(entry.params(), locate);

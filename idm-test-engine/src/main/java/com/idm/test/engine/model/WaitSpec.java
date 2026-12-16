@@ -45,7 +45,7 @@ public record WaitSpec(Duration timeout, Duration poll) {
     /**
      * Parses durations written the way a consultant would write them: 30s, 2m, 1h.
      */
-    static Duration parseDuration(String text) {
+    public static Duration parseDuration(String text) {
         String trimmed = text.trim();
         if (trimmed.length() < 2) {
             throw new KeyedArgumentException(Message.of("engine.duration.invalid", text));

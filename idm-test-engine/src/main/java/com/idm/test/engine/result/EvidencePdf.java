@@ -3,6 +3,7 @@ package com.idm.test.engine.result;
 import com.idm.test.engine.spi.CommandEvidence;
 import com.idm.test.engine.spi.Evidence;
 import com.idm.test.engine.spi.FileEvidence;
+import com.idm.test.engine.spi.FunctionEvidence;
 import com.idm.test.engine.spi.HttpEvidence;
 import com.idm.test.engine.spi.LdapEvidence;
 import com.idm.test.engine.spi.SqlEvidence;
@@ -42,6 +43,7 @@ final class EvidencePdf {
             case LdapEvidence ldap -> ldap(pages, ldap, locale);
             case FileEvidence file -> file(pages, file, locale);
             case CommandEvidence command -> command(pages, command, locale);
+            case FunctionEvidence call -> function(pages, call, locale);
         }
     }
 
@@ -232,6 +234,22 @@ final class EvidencePdf {
         pages.mono(EvidenceHtml.commandLine(command));
         stream(pages, label("evidence.command.stdout", locale), command.stdout());
         stream(pages, label("evidence.command.stderr", locale), command.stderr());
+    }
+
+    private static void function(PdfPages pages, FunctionEvidence call, Locale locale) {
+        pages.mono(call.function() + (call.file() != null ? " · " + label("evidence.function.file", locale, call.file()) : "")
+                + (call.field() != null ? "\n" + call.field() + " ← " + call.expression() : ""));
+        if (!call.args().isEmpty()) {
+            stream(pages, label("evidence.function.args", locale), EvidenceHtml.pretty(call.args()));
+        }
+        if (call.result() != null) {
+            stream(pages, label("evidence.function.result", locale), EvidenceHtml.pretty(call.result()));
+        }
+        stream(pages, label("evidence.function.log", locale), call.log());
+        if (call.error() != null) {
+            stream(pages, label("evidence.function.error", locale), call.error()
+                    + (call.location() != null ? "\n" + label("evidence.function.location", locale, call.location()) : ""));
+        }
     }
 
     private static void stream(PdfPages pages, String name, String text) {

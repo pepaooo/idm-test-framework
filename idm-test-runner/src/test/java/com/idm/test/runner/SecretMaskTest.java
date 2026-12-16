@@ -9,6 +9,7 @@ import com.idm.test.engine.result.StepResult;
 import com.idm.test.engine.spi.Check;
 import com.idm.test.engine.spi.HttpEvidence;
 import com.idm.test.engine.spi.CommandEvidence;
+import com.idm.test.engine.spi.FunctionEvidence;
 import com.idm.test.engine.spi.FileEvidence;
 import com.idm.test.engine.spi.LdapEvidence;
 import com.idm.test.engine.spi.Message;
@@ -98,7 +99,12 @@ class SecretMaskTest {
         StepResult command = new StepResult(4, "exec.run", Map.of(), true, 1, null, null, null, null,
                 CommandEvidence.ran("tool-" + secret, List.of("tool", "--for", secret), java.util.Set.of(), 0, 1, false,
                         "out " + secret, "err " + secret, 1, 1), null, null);
-        ScenarioResult result = new ScenarioResult("s.yaml", "s.yaml", false, 9, List.of(http, sql, ldap, file, command),
+        StepResult function = new StepResult(5, "function.call", Map.of(), false, 1, "failed " + secret, null, null,
+                null, new FunctionEvidence("f-" + secret, "a.js", "dn", "js:{ f('" + secret + "') }",
+                List.of("arg " + secret), Map.of("token", "x", "id", "id-" + secret), "log " + secret, 1, false,
+                "boom " + secret, "functions/a.js:" + secret, "hash"), null, null);
+        ScenarioResult result = new ScenarioResult("s.yaml", "s.yaml", false, 9,
+                List.of(http, sql, ldap, file, command, function),
                 List.of(cleanup), "detail " + secret, "scenario " + secret, "detail.key", List.of(secret),
                 true, List.of(skipped));
 
@@ -132,6 +138,16 @@ class SecretMaskTest {
             assertThat(evidence.stdout()).isEqualTo("out ****");
             assertThat(evidence.stderr()).isEqualTo("err ****");
         });
+        assertThat(masked.steps().get(5).evidence()).isInstanceOfSatisfying(FunctionEvidence.class, evidence -> {
+            assertThat(evidence.function()).isEqualTo("f-****");
+            assertThat(evidence.args()).containsExactly("arg ****");
+            assertThat(evidence.result()).isEqualTo(Map.of("token", "***", "id", "id-****"));
+            assertThat(evidence.log()).isEqualTo("log ****");
+            assertThat(evidence.error()).isEqualTo("boom ****");
+            assertThat(evidence.expression()).isEqualTo("js:{ f('****') }");
+            assertThat(evidence.location()).isEqualTo("functions/a.js:****");
+        });
+        assertThat(masked.steps().get(5).message()).isEqualTo("failed ****");
         assertThat(masked.stopped()).isTrue();
         assertThat(masked.skippedCleanup()).singleElement().satisfies(entry -> {
             assertThat(entry.resolvedParams()).containsEntry("dn", "cn=****");

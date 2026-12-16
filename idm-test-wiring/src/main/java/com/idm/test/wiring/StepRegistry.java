@@ -9,6 +9,7 @@ import com.idm.test.connector.rest.client.RestAuthenticator;
 import com.idm.test.connector.rest.config.RestProperties;
 import com.idm.test.connector.soap.client.ResourceServiceConnector;
 import com.idm.test.connector.soap.client.RoleServiceConnector;
+import com.idm.test.engine.functions.FunctionEnvironment;
 import com.idm.test.engine.spi.CommandApproval;
 import com.idm.test.engine.spi.StepType;
 import com.idm.test.engine.steps.DbExecuteStep;
@@ -18,6 +19,7 @@ import com.idm.test.engine.steps.ExecVerifyStep;
 import com.idm.test.engine.steps.FileDeleteStep;
 import com.idm.test.engine.steps.FileVerifyStep;
 import com.idm.test.engine.steps.FileWriteStep;
+import com.idm.test.engine.steps.FunctionCallStep;
 import com.idm.test.engine.steps.HttpRequestStep;
 import com.idm.test.engine.steps.HttpVerifyStep;
 import com.idm.test.engine.steps.LdapCreateStep;
@@ -36,8 +38,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The 19 step types, by name, wired to the connectors a run uses. The exec steps also take the approvals
- * of this machine ({@link CommandApproval}); {@link CommandApproval#NONE} refuses every command.
+ * The 20 step types, by name, wired to the connectors a run uses. The exec steps also take the approvals
+ * of this machine ({@link CommandApproval}); {@link CommandApproval#NONE} refuses every command. {@code function.call}
+ * runs with {@code functions}; null only for validation.
  */
 public final class StepRegistry {
 
@@ -54,7 +57,8 @@ public final class StepRegistry {
             RestAuthenticator restAuthenticator,
             DelimitedFileConnector fileConnector,
             CommandConnector commandConnector,
-            CommandApproval commandApproval) {
+            CommandApproval commandApproval,
+            FunctionEnvironment functions) {
         Map<String, StepType> registry = new LinkedHashMap<>();
         for (StepType type : List.of(
                 new LdapCreateStep(ldapDirectories),
@@ -75,7 +79,8 @@ public final class StepRegistry {
                 new FileVerifyStep(fileConnector),
                 new FileDeleteStep(fileConnector),
                 new ExecRunStep(commandConnector, commandApproval == null ? CommandApproval.NONE : commandApproval),
-                new ExecVerifyStep(commandConnector, commandApproval == null ? CommandApproval.NONE : commandApproval))) {
+                new ExecVerifyStep(commandConnector, commandApproval == null ? CommandApproval.NONE : commandApproval),
+                new FunctionCallStep(functions))) {
             registry.put(type.name(), type);
         }
         return registry;
@@ -87,6 +92,6 @@ public final class StepRegistry {
      * {@code requiredParams()} and {@code acceptedParams()}.
      */
     public static Map<String, StepType> forValidation() {
-        return of(null, null, null, null, null, null, null, null, null, null);
+        return of(null, null, null, null, null, null, null, null, null, null, null);
     }
 }

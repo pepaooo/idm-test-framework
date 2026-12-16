@@ -811,6 +811,46 @@ A malformed `expect` (empty, unknown keys, a `null` value, an invalid pattern, `
     wait: { timeout: 2m, poll: 5s }
 ```
 
+### User functions
+
+For what the built-in steps cannot compute: a naming rule, the next free id, a date in a site's format. A
+function is a top-level `function name(...) {}` in a `.js` file under the workspace's `functions/` folder (sub-folders
+allowed; `lib/` holds JARs and dot-files are ignored). Its name is then known in every `js:{ … }`, and may not be
+rebound by a fixture, `set:` or `as:`.
+
+- A function that uses **only JavaScript** is pure: it runs anywhere, with no approval, like any expression.
+- A function that **uses Java** (`java.time.LocalDate`, a JDBC call from a JAR in `functions/lib/`, …) runs as
+  trusted code, **only once the library, as it is now, is approved on this machine** (`idmtest functions approve`,
+  or the workbench). Changing any file, JAR or the allow-list changes the library's hash and withdraws the
+  approval. A run whose scenarios call such functions is refused up front when the library is not approved.
+- Trusted functions run in `set:` values, in the fields of non-retryable steps and in `function.call`; never in
+  assertions, deferred checks or descriptions.
+- Java classes must be on the allow-list (`idm.test.functions.java-classes`); a call that runs longer than
+  `idm.test.functions.timeout` (60s by default) is stopped and fails as a setup problem.
+
+#### `function.call`
+
+**Action.** Calls a library function as a step, so its result and evidence show in the report.
+
+| Parameter | Required | Meaning |
+|---|---|---|
+| `function` | yes | the library function's name |
+| `args` | no | a list of arguments, plain data only (text, numbers, true/false, lists, maps); `${…}` and `js:{ … }` work inside it |
+| `timeout` | no | how long the call may run, such as `30s`, `2m` or `1h`; the settings' default otherwise |
+
+**Captures:** the value the function returns (`as:` on a function that returns nothing fails the step).
+
+**Fails when:** the function throws (a finding). A timeout, an earlier call that is still running, a Java class that
+is not allowed, a returned Java object, an unknown function, an argument that is not plain data and a library that
+is not approved are setup problems. Not retryable. Usable in `cleanup:`, without `as:`.
+
+```yaml
+- function.call:
+    function: startYear
+    args: [ "HR-" ]
+    as: tag
+```
+
 ### SOAP: roles and resources
 
 These steps call the Identity Manager Role and Resource services. Unlike the LDAP steps, they take

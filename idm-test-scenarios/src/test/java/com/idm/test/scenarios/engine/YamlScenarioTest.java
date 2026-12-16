@@ -2,6 +2,8 @@ package com.idm.test.scenarios.engine;
 
 import com.idm.test.engine.ScenarioEngine;
 import com.idm.test.engine.ScenarioValidator;
+import com.idm.test.engine.expr.EncryptionKeys;
+import com.idm.test.engine.result.SecretValues;
 import com.idm.test.engine.spi.StepType;
 import com.idm.test.scenarios.base.BaseIntegrationTest;
 import com.idm.test.wiring.EngineFactory;
@@ -40,9 +42,10 @@ class YamlScenarioTest extends BaseIntegrationTest {
         Map<String, StepType> registry = StepRegistry.of(
                 ldapDirectories, databaseConnector, roleServiceConnector,
                 resourceServiceConnector, idmRestConnector, restProperties, restAuthenticator, fileConnector,
-                commandConnector, commandApproval);
-        ScenarioValidator validator = EngineFactory.validator(registry);
-        ScenarioEngine engine = EngineFactory.engine(registry, testDataGenerator, testExecutor, executorProperties);
+                commandConnector, commandApproval, TestFunctions.environment());
+        ScenarioValidator validator = EngineFactory.validator(registry, TestFunctions.library());
+        ScenarioEngine engine = EngineFactory.engine(registry, testDataGenerator, testExecutor, executorProperties,
+                new SecretValues(), Map.of(), EncryptionKeys.empty(), TestFunctions.environment());
 
         return ScenarioSupport.buildTests(ScenarioSupport.selectedScenarios(SCENARIO_DIR, validator), engine, RESULTS,
                 scenarios -> RunInfos.of("runner.name.embedded", environment, scenarios)).stream();

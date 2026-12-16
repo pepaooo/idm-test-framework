@@ -17,6 +17,8 @@ import com.idm.test.connector.ldap.config.LdapProperties;
 import com.idm.test.connector.rest.config.RestProperties;
 import com.idm.test.connector.soap.config.SoapProperties;
 import com.idm.test.engine.ScenarioFiles;
+import com.idm.test.engine.functions.FunctionEnvironment;
+import com.idm.test.engine.functions.FunctionLibrary;
 import com.idm.test.engine.ScenarioValidator;
 import com.idm.test.engine.model.TestCase;
 import com.idm.test.engine.i18n.Messages;
@@ -62,8 +64,17 @@ public final class RealEnvironmentGuards {
                              RestProperties rest, DatabaseProperties databases, SoapProperties soap,
                              DelimitedFileConnector files, CommandConnector commands,
                              CommandApproval approval) {
+        check(environment, source, selected, locale, rest, databases, soap, files, commands, approval,
+                FunctionEnvironment.pureOnly(FunctionLibrary.empty()));
+    }
+
+    /** As above, and a scenario that calls a function needs the library {@code functions} approved (ITF-98). */
+    public static void check(Environment environment, ScenarioSource source, List<String> selected, Locale locale,
+                             RestProperties rest, DatabaseProperties databases, SoapProperties soap,
+                             DelimitedFileConnector files, CommandConnector commands,
+                             CommandApproval approval, FunctionEnvironment functions) {
         checkSelected(environment, source, loadForGuards(source, selected), locale, rest, databases, soap,
-                files, commands, approval);
+                files, commands, approval, functions);
     }
 
     /**
@@ -75,6 +86,15 @@ public final class RealEnvironmentGuards {
                                      Locale locale, RestProperties rest, DatabaseProperties databases,
                                      SoapProperties soap, DelimitedFileConnector files, CommandConnector commands,
                                      CommandApproval approval) {
+        checkSelected(environment, source, selected, locale, rest, databases, soap, files, commands, approval,
+                FunctionEnvironment.pureOnly(FunctionLibrary.empty()));
+    }
+
+    /** As above, and a selected scenario that calls a function needs the library {@code functions} approved (ITF-98). */
+    public static void checkSelected(Environment environment, ScenarioSource source, List<Scenario> selected,
+                                     Locale locale, RestProperties rest, DatabaseProperties databases,
+                                     SoapProperties soap, DelimitedFileConnector files, CommandConnector commands,
+                                     CommandApproval approval, FunctionEnvironment functions) {
         requireNotEmbedded(environment, locale);
         List<String> all;
         try {
@@ -94,6 +114,7 @@ public final class RealEnvironmentGuards {
         requireDatabases(needs.databases(), databases, locale);
         requireFolders(needs, files, locale);
         requireCommands(needs.commands(), commands, approval, locale);
+        requireFunctions(needs.functionCalls(), functions, locale);
         requireCredentials(needs.restTargets(), needs.soap(), rest, soap, environment, locale);
         requirePasswordPolicies(needs.passwordPolicies(), environment, locale);
         requireEncryptionKeys(needs.encryptionKeys(), environment, locale);
@@ -493,6 +514,20 @@ public final class RealEnvironmentGuards {
         }
         if (!unapproved.isEmpty()) {
             throw refusal(locale, Message.of("runner.guard.commandNotApproved", unapproved));
+        }
+    }
+
+    /**
+     * A scenario that calls a user function runs library code: the library, as hashed now, must be approved on
+     * this machine ({@code idmtest functions approve}). The refusal names the hash to review (ITF-98).
+     */
+    public static void requireFunctions(boolean needed, FunctionEnvironment functions, Locale locale) {
+        if (!needed) {
+            return;
+        }
+        if (functions == null || !functions.approved()) {
+            throw refusal(locale, Message.of("runner.guard.functionsNotApproved",
+                    functions == null ? "" : functions.libraryHash()));
         }
     }
 

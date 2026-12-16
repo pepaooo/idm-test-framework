@@ -15,6 +15,8 @@ import com.idm.test.core.config.TestExecutorProperties;
 import com.idm.test.core.engine.TestExecutor;
 import com.idm.test.engine.ScenarioEngine;
 import com.idm.test.engine.ValidationException;
+import com.idm.test.engine.functions.FunctionEnvironment;
+import com.idm.test.engine.functions.FunctionLibrary;
 import com.idm.test.engine.i18n.Messages;
 import com.idm.test.engine.i18n.ReportLocale;
 import com.idm.test.engine.model.Scenario;
@@ -563,7 +565,7 @@ public final class RunService {
                     context.getBean(RestAuthenticator.class),
                     context.getBean(DelimitedFileConnector.class),
                     context.getBean(CommandConnector.class),
-                    commandApproval());
+                    commandApproval(), FunctionEnvironment.pureOnly(FunctionLibrary.empty()));
             // A login target's token and login password are secrets by value (ITF-78)
             EngineSettings.maskLogins(context.getBean(RestAuthenticator.class), context.getBean(RestProperties.class),
                     mask.live());

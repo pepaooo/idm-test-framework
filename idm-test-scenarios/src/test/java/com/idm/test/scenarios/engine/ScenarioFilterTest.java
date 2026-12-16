@@ -32,7 +32,7 @@ class ScenarioFilterTest {
     private static final String GROUP = "group-user-lifecycle-in-ldap.yaml";
 
     private final ScenarioValidator validator = EngineFactory.validator(StepRegistry.of(
-            null, null, null, null, null, null, null, null, null, null));
+            null, null, null, null, null, null, null, null, null, null, null), TestFunctions.library());
 
     @Test
     @DisplayName("A filter that matches nothing fails, listing what is available")

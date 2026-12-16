@@ -159,20 +159,21 @@ public class RealEnvironmentScenarios {
         Map<String, StepType> registry = StepRegistry.of(
                 ldapDirectories, databaseConnector, roleServiceConnector.getIfAvailable(),
                 resourceServiceConnector.getIfAvailable(), idmRestConnector, restProperties, restAuthenticator,
-                fileConnector, commandConnector, commandApproval);
-        ScenarioValidator validator = EngineFactory.validator(registry);
+                fileConnector, commandConnector, commandApproval, TestFunctions.environment());
+        ScenarioValidator validator = EngineFactory.validator(registry, TestFunctions.library());
         // The selection (files and, with file#case, test cases) comes before the guards, so they
         // check only what the selected test cases use.
         Selection selection = ScenarioSupport.selectedScenarios(scenarioDir, validator);
         RealEnvironmentGuards.checkSelected(environment, source, selection.runnable(), locale, restProperties,
-                databaseProperties, soapProperties, fileConnector, commandConnector, commandApproval);
+                databaseProperties, soapProperties, fileConnector, commandConnector, commandApproval,
+                TestFunctions.environment());
 
         // login passwords and tokens are secret by value in the results, as in idmtest run (ITF-78)
         com.idm.test.engine.result.SecretValues secretValues = new com.idm.test.engine.result.SecretValues();
         EngineSettings.maskLogins(restAuthenticator, restProperties, secretValues);
         ScenarioEngine engine = EngineFactory.engine(registry, testDataGenerator, testExecutor, executorProperties,
                 secretValues, EngineSettings.passwordPolicies(environment),
-                EngineSettings.encryptionKeys(environment));
+                EngineSettings.encryptionKeys(environment), TestFunctions.environment());
 
         return ScenarioSupport.buildTests(selection, engine, RESULTS,
                 scenarios -> RunInfos.of(runnerName(), environment, scenarios)).stream();

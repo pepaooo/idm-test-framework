@@ -38,7 +38,7 @@ class DelimitedFileScenarioTest extends BaseIntegrationTest {
     void testRoundTripLeavesFolderEmpty() throws Exception {
         Map<String, StepType> registry = StepRegistry.of(ldapDirectories, databaseConnector, roleServiceConnector,
                 resourceServiceConnector, idmRestConnector, restProperties, restAuthenticator, fileConnector,
-                commandConnector, commandApproval);
+                commandConnector, commandApproval, TestFunctions.environment());
         ScenarioValidator validator = EngineFactory.validator(registry);
         ScenarioEngine engine = EngineFactory.engine(registry, testDataGenerator, testExecutor, executorProperties);
 

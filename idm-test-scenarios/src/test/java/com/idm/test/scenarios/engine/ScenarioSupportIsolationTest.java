@@ -84,7 +84,7 @@ class ScenarioSupportIsolationTest {
                     .filter(method -> method.getName().equals("of"))
                     .findFirst().orElseThrow();
             registry.setAccessible(true);
-            registry.invoke(null, null, null, null, null, null, properties, withoutOAuth, null, null, null);
+            registry.invoke(null, null, null, null, null, null, properties, withoutOAuth, null, null, null, null);
 
             assertThat(files).as("the helper path really ran").isNotEmpty();
             assertThat(selected).as("selection read every scenario file").hasSize(files.size());

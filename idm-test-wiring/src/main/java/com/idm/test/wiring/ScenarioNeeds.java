@@ -19,12 +19,13 @@ import java.util.TreeSet;
  * time and is skipped; a null name is skipped; anything else is converted with
  * {@code String.valueOf}, as the steps themselves do. Also which directories a step sends a
  * password to or checks a login on ({@code password:}, {@code login:}), and which a step uses
- * Active Directory's parameters on ({@code password:}, {@code enabled:}) (ITF-33).
+ * Active Directory's parameters on ({@code password:}, {@code enabled:}) (ITF-33). {@code functionCalls} is
+ * whether any step is a {@code function.call}, which runs user code from the function library (ITF-98).
  */
 public record ScenarioNeeds(Set<String> directories, Set<String> databases, boolean roles, boolean resources,
                      Set<String> restTargets, Set<String> readFolders, Set<String> writeFolders,
                      Set<String> commands, Set<String> passwordDirectories, Set<String> adOnlyDirectories,
-                     Set<String> passwordPolicies, Set<String> encryptionKeys) {
+                     Set<String> passwordPolicies, Set<String> encryptionKeys, boolean functionCalls) {
 
     /** Stands for "the default directory" in {@link #directories()}: an ldap.* step that names none. */
     public static final String DEFAULT_DIRECTORY = "<default>";
@@ -41,6 +42,7 @@ public record ScenarioNeeds(Set<String> directories, Set<String> databases, bool
             Map.of(LDAP, "directory", DB, "database", REST, "target", FILE, "folder", EXEC, "command");
     /** The one file step that reads; every other file step writes. */
     private static final String FILE_VERIFY = "file.verify";
+    private static final String FUNCTION_CALL = "function.call";
 
     public ScenarioNeeds {
         directories = Collections.unmodifiableSortedSet(new TreeSet<>(directories));
@@ -57,6 +59,15 @@ public record ScenarioNeeds(Set<String> directories, Set<String> databases, bool
                 new TreeSet<>(passwordPolicies == null ? Set.of() : passwordPolicies));
         encryptionKeys = Collections.unmodifiableSortedSet(
                 new TreeSet<>(encryptionKeys == null ? Set.of() : encryptionKeys));
+    }
+
+    /** Needs that call no user function (ITF-98). */
+    public ScenarioNeeds(Set<String> directories, Set<String> databases, boolean roles, boolean resources,
+                         Set<String> restTargets, Set<String> readFolders, Set<String> writeFolders,
+                         Set<String> commands, Set<String> passwordDirectories, Set<String> adOnlyDirectories,
+                         Set<String> passwordPolicies, Set<String> encryptionKeys) {
+        this(directories, databases, roles, resources, restTargets, readFolders, writeFolders, commands,
+                passwordDirectories, adOnlyDirectories, passwordPolicies, encryptionKeys, false);
     }
 
     /** Needs with no named password policies or encryption keys (ITF-78). */
@@ -98,7 +109,11 @@ public record ScenarioNeeds(Set<String> directories, Set<String> databases, bool
         Set<String> commands = new TreeSet<>();
         Set<String> passwordDirectories = new TreeSet<>();
         Set<String> adOnlyDirectories = new TreeSet<>();
+        boolean functionCalls = false;
         for (StepSpec step : entries(scenarios)) {
+            if (FUNCTION_CALL.equals(step.type())) {
+                functionCalls = true;
+            }
             String kind = kind(step.type());
             if (kind == null) {
                 continue;
@@ -143,7 +158,7 @@ public record ScenarioNeeds(Set<String> directories, Set<String> databases, bool
             collectEncryptionKeys(step.params(), keys);
         }
         return new ScenarioNeeds(directories, databases, roles, resources, targets, readFolders, writeFolders,
-                commands, passwordDirectories, adOnlyDirectories, policies, keys);
+                commands, passwordDirectories, adOnlyDirectories, policies, keys, functionCalls);
     }
 
     /** {@code encrypt('name'} or {@code encrypt("name"} with a literal name, in any expression (ITF-78). */

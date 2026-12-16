@@ -3,6 +3,8 @@ package com.idm.test.wiring;
 import com.idm.test.core.config.TestExecutorProperties;
 import com.idm.test.core.engine.TestExecutor;
 import com.idm.test.engine.expr.ExpressionEvaluator;
+import com.idm.test.engine.functions.FunctionEnvironment;
+import com.idm.test.engine.functions.FunctionLibrary;
 import com.idm.test.engine.FixtureFactory;
 import com.idm.test.engine.ScenarioEngine;
 import com.idm.test.engine.expr.EncryptionKeys;
@@ -21,7 +23,12 @@ public final class EngineFactory {
     }
 
     public static ScenarioValidator validator(Map<String, StepType> registry) {
-        return new ScenarioValidator(registry, FixtureFactory.SUPPORTED_GENERATORS);
+        return validator(registry, FunctionLibrary.empty());
+    }
+
+    /** A validator that knows the user's function names: they are valid in expressions and may not be rebound (ITF-98). */
+    public static ScenarioValidator validator(Map<String, StepType> registry, FunctionLibrary library) {
+        return new ScenarioValidator(registry, FixtureFactory.SUPPORTED_GENERATORS, library);
     }
 
     public static ScenarioEngine engine(Map<String, StepType> registry, TestDataGenerator generator,
@@ -44,13 +51,26 @@ public final class EngineFactory {
                                         TestExecutor executor, TestExecutorProperties properties,
                                         SecretValues secretValues, Map<String, PasswordRules> policies,
                                         EncryptionKeys keys) {
+        return engine(registry, generator, executor, properties, secretValues, policies, keys,
+                FunctionEnvironment.pureOnly(FunctionLibrary.empty()));
+    }
+
+    /**
+     * An engine whose expressions can call the functions of {@code functions.library()}; a function that uses
+     * Java runs as trusted code, only when {@code functions} says the library is approved (ITF-98).
+     */
+    public static ScenarioEngine engine(Map<String, StepType> registry, TestDataGenerator generator,
+                                        TestExecutor executor, TestExecutorProperties properties,
+                                        SecretValues secretValues, Map<String, PasswordRules> policies,
+                                        EncryptionKeys keys, FunctionEnvironment functions) {
         return new ScenarioEngine(
                 registry,
                 new FixtureFactory(generator, policies),
                 executor,
                 properties.getDefaultTimeout(),
                 properties.getDefaultPollInterval(),
-                new ExpressionEvaluator(keys, secretValues),
-                secretValues);
+                new ExpressionEvaluator(keys, secretValues, functions.library()),
+                secretValues,
+                functions);
     }
 }

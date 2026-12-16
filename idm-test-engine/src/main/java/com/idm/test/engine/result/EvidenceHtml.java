@@ -35,15 +35,26 @@ final class EvidenceHtml {
 
     static void append(StringBuilder html, StepResult step, Locale locale) {
         Evidence evidence = step.evidence();
-        if (evidence == null) {
+        if (evidence == null && step.functionCalls().isEmpty()) {
             html.append("<div class=\"evidence\"></div>\n");
             return;
         }
-        html.append("<details class=\"evidence\"").append(step.success() ? "" : " open")
+        // The calls its fields made come first: they ran before the step's own action (ITF-97).
+        for (FunctionEvidence call : step.functionCalls()) {
+            appendOne(html, call, step.success() && call.error() == null, false, locale);
+        }
+        if (evidence != null) {
+            appendOne(html, evidence, step.success(), step.attempts() != null && step.attempts() > 1, locale);
+        }
+    }
+
+    private static void appendOne(StringBuilder html, Evidence evidence, boolean closed, boolean lastAttempt,
+                                  Locale locale) {
+        html.append("<details class=\"evidence\"").append(closed ? "" : " open")
                 .append("><summary>")
                 .append(label("evidence.title", locale)).append(" <span class=\"muted\">")
                 .append(esc(summary(evidence, locale)));
-        if (step.attempts() != null && step.attempts() > 1) {
+        if (lastAttempt) {
             html.append(" ").append(label("evidence.lastAttempt", locale));
         }
         html.append("</span></summary>\n");

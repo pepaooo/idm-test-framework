@@ -61,4 +61,20 @@ class EvidenceHtmlTest {
 
         assertThat(render(false, evidence)).contains("Function · spin · timed out after");
     }
+
+    @Test
+    @DisplayName("Calls from a step's fields show under the step, each as field ← expression, beside its own evidence")
+    void showsFieldCallsUnderTheStep() {
+        FunctionEvidence call = FunctionEvidence.called("nextId", "hr/ids.js", List.of("prefix"), List.of("HR"),
+                "HR-1", "", 5, false, null, null, "abc123").inField("dn", "js:{ 'cn=' + nextId('HR') }");
+        StepResult step = new StepResult(0, "ldap.create", Map.of(), true, 120, null, null, null, null, null, null,
+                null, null, null, null, null, List.of(call));
+
+        String html = HtmlReportWriter.render(RUN,
+                List.of(new ScenarioResult("S", "s.yaml", true, 1_000, List.of(step), List.of(), null, null)),
+                Instant.parse("2026-09-30T00:20:00Z"));
+
+        assertThat(html).contains("Function · nextId · dn · 5 ms").contains("dn ← ")
+                .contains("js:{ &#39;cn=&#39; + nextId(&#39;HR&#39;) }");
+    }
 }

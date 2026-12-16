@@ -1,6 +1,7 @@
 package com.idm.test.engine;
 
 import com.idm.test.engine.expr.ExpressionEvaluator;
+import com.idm.test.engine.functions.TrustedFields;
 import com.idm.test.engine.i18n.KeyedArgumentException;
 import com.idm.test.engine.spi.Message;
 import com.idm.test.engine.expr.JsReferences;
@@ -52,6 +53,31 @@ public final class Interpolator {
      */
     public static Object resolve(Object value, Map<String, Object> scope,
                                  ExpressionEvaluator evaluator) {
+        return resolve(value, scope, "", (source, body, field) -> evaluator.evaluate(body, scope));
+    }
+
+    /**
+     * Like {@link #resolve(Object, Map, ExpressionEvaluator)}, for a step's fields (ITF-97): each
+     * {@code js:{ }} value is evaluated by {@link TrustedFields#evaluate}, which lets it call the library's
+     * Java functions through {@code trusted}, and records each call under the value's field path:
+     * {@code dn}, {@code attributes.mail}, {@code args[2]}, or {@code fieldPath} itself for a single value.
+     *
+     * @param trusted   the step's trusted fields; null in a pure place (assertions, descriptions)
+     * @param fieldPath the field {@code value} is: empty for a step's whole parameter map
+     */
+    public static Object resolve(Object value, Map<String, Object> scope, ExpressionEvaluator evaluator,
+                                 TrustedFields trusted, String fieldPath) {
+        return resolve(value, scope, fieldPath,
+                (source, body, field) -> TrustedFields.evaluate(source, body, scope, evaluator, trusted, field));
+    }
+
+    /** Evaluates one expression value: its text as written, its body, and the path of its field. */
+    @FunctionalInterface
+    private interface Expressions {
+        Object evaluate(String source, String body, String field);
+    }
+
+    private static Object resolve(Object value, Map<String, Object> scope, String field, Expressions expressions) {
         if (value instanceof String text) {
             String expression = expressionBody(text);
             if (expression != null) {
@@ -59,7 +85,7 @@ public final class Interpolator {
                 // variables, so ${...} inside an expression would be redundant — and actively
                 // harmful, because ES6 template literals use the same ${...} syntax and our
                 // interpolator would mangle them before JavaScript ever saw them.
-                return evaluator.evaluate(expression, scope);
+                return expressions.evaluate(text, expression, field);
             }
             Matcher whole = WHOLE_REFERENCE.matcher(text);
             if (whole.matches()) {
@@ -72,12 +98,15 @@ public final class Interpolator {
         }
         if (value instanceof Map<?, ?> map) {
             Map<String, Object> resolved = new LinkedHashMap<>();
-            map.forEach((k, v) -> resolved.put(k.toString(), resolve(v, scope, evaluator)));
+            map.forEach((k, v) -> resolved.put(k.toString(), resolve(v, scope,
+                    field.isEmpty() ? k.toString() : field + "." + k, expressions)));
             return resolved;
         }
         if (value instanceof List<?> list) {
             List<Object> resolved = new ArrayList<>(list.size());
-            list.forEach(element -> resolved.add(resolve(element, scope, evaluator)));
+            for (int i = 0; i < list.size(); i++) {
+                resolved.add(resolve(list.get(i), scope, field + "[" + i + "]", expressions));
+            }
             return resolved;
         }
         return value;

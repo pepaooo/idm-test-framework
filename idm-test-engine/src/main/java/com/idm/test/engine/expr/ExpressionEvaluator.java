@@ -5,9 +5,11 @@ import com.idm.test.engine.i18n.Messages;
 import com.idm.test.engine.result.SecretValues;
 import com.idm.test.engine.spi.Explained;
 import com.idm.test.engine.spi.Message;
+import org.mozilla.javascript.BaseFunction;
 import org.mozilla.javascript.Context;
 import org.mozilla.javascript.ContextFactory;
 import org.mozilla.javascript.RhinoException;
+import org.mozilla.javascript.ScriptRuntime;
 import org.mozilla.javascript.ScriptStackElement;
 import org.mozilla.javascript.Scriptable;
 import org.mozilla.javascript.ScriptableObject;
@@ -111,6 +113,18 @@ public final class ExpressionEvaluator {
      *                             nests or recurses too deeply
      */
     public Explained evaluateExplained(String expression, Map<String, Object> variables) {
+        return evaluateExplained(expression, variables, null);
+    }
+
+    /**
+     * Like {@link #evaluateExplained(String, Map)}, with each library function name bound to a function that
+     * hands its calls to {@code bridge} (ITF-97). Everything else is as in pure use: the helpers, {@code encrypt},
+     * the instruction budget and the recursion limit all apply, and no Java class is reachable.
+     *
+     * @param bridge where library calls go; null for the library's own definitions (pure use)
+     * @throws ExpressionException as {@link #evaluate} does, and what {@code bridge} throws
+     */
+    public Explained evaluateExplained(String expression, Map<String, Object> variables, FunctionBridge bridge) {
         Context current = Context.getCurrentContext();
         if (current != null && current.getFactory() != contextFactory) {
             // A Context created by unrelated code (a different ExpressionEvaluator, or some other
@@ -127,7 +141,7 @@ public final class ExpressionEvaluator {
             // every other failure mode.
             throw new ExpressionException(Message.of("engine.expr.foreignContext", expression), null);
         }
-        return doEvaluate(expression, variables);
+        return doEvaluate(expression, variables, bridge);
     }
 
     /**
@@ -168,7 +182,7 @@ public final class ExpressionEvaluator {
         }
     }
 
-    private Explained doEvaluate(String expression, Map<String, Object> variables) {
+    private Explained doEvaluate(String expression, Map<String, Object> variables, FunctionBridge bridge) {
         Context cx = contextFactory.enterContext();
         ListHelpers helpers = null;
         EncryptHelper encrypt = null;
@@ -196,6 +210,15 @@ public final class ExpressionEvaluator {
             // validator refuses scenario names that would collide). Its top level runs here, inside
             // this Context, so it counts against the same instruction budget.
             library.defineIn(cx, scope);
+            if (bridge != null) {
+                // Replaces each definition, so library code calling another library function reaches the bridge too.
+                for (String name : library.functionNames()) {
+                    BridgedFunction function = new BridgedFunction(name, bridge);
+                    function.setParentScope(scope);
+                    function.setPrototype(ScriptableObject.getFunctionPrototype(scope));
+                    ScriptableObject.putProperty(scope, name, function);
+                }
+            }
             ConsoleObject.defineIn(cx, scope);
             variables.forEach((name, value) ->
                     ScriptableObject.putProperty(scope, name, JsValues.toJs(cx, scope, value)));
@@ -314,6 +337,33 @@ public final class ExpressionEvaluator {
         @Override
         protected void observeInstructionCount(Context cx, int instructionCount) {
             throw new InstructionBudgetExceeded();
+        }
+    }
+
+    /** A library function name in a bridged evaluation: hands each call to the bridge, and converts its result. */
+    private static final class BridgedFunction extends BaseFunction {
+
+        private final String name;
+        private final transient FunctionBridge bridge;
+
+        private BridgedFunction(String name, FunctionBridge bridge) {
+            this.name = name;
+            this.bridge = bridge;
+        }
+
+        @Override
+        public String getFunctionName() {
+            return name;
+        }
+
+        @Override
+        public Object call(Context cx, Scriptable scope, Scriptable thisObj, Object[] args) {
+            return JsValues.toJs(cx, scope, bridge.call(name, args));
+        }
+
+        @Override
+        public Scriptable construct(Context cx, Scriptable scope, Object[] args) {
+            throw ScriptRuntime.typeErrorById("msg.not.ctor", name);
         }
     }
 

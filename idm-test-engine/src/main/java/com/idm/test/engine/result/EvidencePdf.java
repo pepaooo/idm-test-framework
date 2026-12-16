@@ -31,12 +31,18 @@ final class EvidencePdf {
     }
 
     static void append(PdfPages pages, StepResult step, Locale locale) {
-        Evidence evidence = step.evidence();
-        if (evidence == null) {
-            return;
+        // The calls its fields made come first: they ran before the step's own action (ITF-97).
+        for (FunctionEvidence call : step.functionCalls()) {
+            appendOne(pages, call, false, locale);
         }
+        if (step.evidence() != null) {
+            appendOne(pages, step.evidence(), step.attempts() != null && step.attempts() > 1, locale);
+        }
+    }
+
+    private static void appendOne(PdfPages pages, Evidence evidence, boolean lastAttempt, Locale locale) {
         pages.muted(label("evidence.title", locale) + " · " + EvidenceHtml.summary(evidence, locale)
-                + (step.attempts() != null && step.attempts() > 1 ? " " + label("evidence.lastAttempt", locale) : ""));
+                + (lastAttempt ? " " + label("evidence.lastAttempt", locale) : ""));
         switch (evidence) {
             case HttpEvidence http -> http(pages, http, locale);
             case SqlEvidence sql -> sql(pages, sql, locale);

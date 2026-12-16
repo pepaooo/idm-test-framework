@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.idm.test.engine.spi.Check;
 import com.idm.test.engine.spi.Evidence;
 import com.idm.test.engine.spi.FailureKind;
+import com.idm.test.engine.spi.FunctionEvidence;
 import com.idm.test.engine.spi.Message;
 import com.idm.test.engine.spi.WaitObservation;
 
@@ -33,6 +34,8 @@ import java.util.Map;
  *                       found (see {@link Check}); empty when the step compared nothing, never null
  * @param section        {@code setup} when the step came from a group's or case's setup, {@code steps}
  *                       when it is the case's own; null for a single-test file
+ * @param functionCalls  the library functions the step's {@code js:{ }} values called before it ran, each
+ *                       with the field it was evaluated for (ITF-97); empty when none, never null
  */
 public record StepResult(
         int index,
@@ -50,7 +53,8 @@ public record StepResult(
         @JsonInclude(JsonInclude.Include.NON_NULL) String failureKind,
         @JsonInclude(JsonInclude.Include.NON_NULL) List<WaitObservation> waitHistory,
         @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Check> checks,
-        @JsonInclude(JsonInclude.Include.NON_NULL) String section) {
+        @JsonInclude(JsonInclude.Include.NON_NULL) String section,
+        @JsonInclude(JsonInclude.Include.NON_EMPTY) List<FunctionEvidence> functionCalls) {
 
     /** The most entries a waiting history keeps. */
     public static final int MAX_WAIT_HISTORY = 50;
@@ -59,6 +63,16 @@ public record StepResult(
         messageArgs = messageArgs == null ? null : Collections.unmodifiableList(Message.revived(messageArgs));
         waitHistory = waitHistory == null ? null : List.copyOf(waitHistory);
         checks = checks == null ? List.of() : List.copyOf(checks);
+        functionCalls = functionCalls == null ? List.of() : List.copyOf(functionCalls);
+    }
+
+    /** A result without function calls from its fields. */
+    public StepResult(int index, String type, Map<String, Object> resolvedParams, boolean success,
+                      long durationMillis, String message, Integer attempts, Long waitedMillis, String description,
+                      Evidence evidence, String messageKey, List<Object> messageArgs, String failureKind,
+                      List<WaitObservation> waitHistory, List<Check> checks, String section) {
+        this(index, type, resolvedParams, success, durationMillis, message, attempts, waitedMillis, description,
+                evidence, messageKey, messageArgs, failureKind, waitHistory, checks, section, List.of());
     }
 
     /** A result outside any group: no section. */
@@ -118,7 +132,13 @@ public record StepResult(
     /** This result in the given section, {@code setup} or {@code steps}. */
     public StepResult withSection(String section) {
         return new StepResult(index, type, resolvedParams, success, durationMillis, message, attempts, waitedMillis,
-                description, evidence, messageKey, messageArgs, failureKind, waitHistory, checks, section);
+                description, evidence, messageKey, messageArgs, failureKind, waitHistory, checks, section, functionCalls);
+    }
+
+    /** This result with {@code calls} as the function calls its fields made. */
+    public StepResult withFunctionCalls(List<FunctionEvidence> calls) {
+        return new StepResult(index, type, resolvedParams, success, durationMillis, message, attempts, waitedMillis,
+                description, evidence, messageKey, messageArgs, failureKind, waitHistory, checks, section, calls);
     }
 
     /** The failure's kind, or null when the step passed; a failure recorded without one is a finding. */

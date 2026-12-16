@@ -84,7 +84,7 @@ public final class Secrets {
         return new StepResult(step.index(), step.type(), byKey(step.resolvedParams()), step.success(),
                 step.durationMillis(), step.message(), step.attempts(), step.waitedMillis(), step.description(),
                 step.evidence(), step.messageKey(), step.messageArgs(), step.failureKind(), step.waitHistory(),
-                step.checks(), step.section());
+                step.checks(), step.section(), step.functionCalls());
     }
 
     /** {@code entry} with its resolved parameters masked by key, as in {@link #paramsMasked(ScenarioResult)}. */

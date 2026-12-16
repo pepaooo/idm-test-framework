@@ -22,7 +22,7 @@ import java.util.List;
  * @param field          the action field it was evaluated for ({@code dn}, {@code set: employeeId}); null for
  *                       {@code function.call}
  * @param expression     the expression as written; null for {@code function.call}
- * @param args           the arguments, masked; empty for a field evaluation
+ * @param args           the arguments, masked
  * @param result         the returned value, masked; null when nothing was returned or it failed
  * @param log            the {@code console.log} lines, cut
  * @param durationMillis from start to end, or to the timeout
@@ -59,6 +59,12 @@ public record FunctionEvidence(String function, String file, String field, Strin
         }
         return new FunctionEvidence(function, file, null, null, shown, result, log, durationMillis, timedOut, error,
                 location, libraryHash);
+    }
+
+    /** This call as made from {@code js:{ }} {@code expression}, evaluated for the action field {@code field}. */
+    public FunctionEvidence inField(String field, String expression) {
+        return new FunctionEvidence(function, file, field, expression, args, result, log, durationMillis, timedOut,
+                error, location, libraryHash);
     }
 
     private static List<Object> masked(List<Object> args) {

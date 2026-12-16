@@ -10,13 +10,13 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 
 /** Builds a real JAR from compiled test classes, as a workspace's {@code functions/lib/} would hold. */
-final class TestJars {
+public final class TestJars {
 
     private TestJars() {
     }
 
     /** Writes {@code classes} (their {@code .class} files as compiled) into {@code folder/name}. */
-    static Path jarOf(Path folder, String name, Class<?>... classes) {
+    public static Path jarOf(Path folder, String name, Class<?>... classes) {
         Path jar = folder.resolve(name);
         try (OutputStream file = Files.newOutputStream(jar); JarOutputStream out = new JarOutputStream(file)) {
             for (Class<?> type : classes) {

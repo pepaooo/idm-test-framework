@@ -78,7 +78,8 @@ public final class ResultText {
         return new StepResult(step.index(), step.type(), map(step.resolvedParams()), step.success(),
                 step.durationMillis(), apply(step.message()), step.attempts(), step.waitedMillis(),
                 apply(step.description()), evidence(step.evidence()), step.messageKey(), list(step.messageArgs()),
-                step.failureKind(), history(step.waitHistory()), checks(step.checks()), step.section());
+                step.failureKind(), history(step.waitHistory()), checks(step.checks()), step.section(),
+                step.functionCalls().stream().map(call -> (FunctionEvidence) evidence(call)).toList());
     }
 
     /** Each check's name, expected and found text masked; whether it matched kept. */

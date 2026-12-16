@@ -100,7 +100,8 @@ public final class ResultText {
     public CleanupResult cleanup(CleanupResult entry) {
         return new CleanupResult(entry.index(), entry.type(), map(entry.resolvedParams()), entry.status(),
                 entry.durationMillis(), apply(entry.message()), apply(entry.description()), entry.messageKey(),
-                list(entry.messageArgs()), entry.failureKind());
+                list(entry.messageArgs()), entry.failureKind(),
+                entry.functionCalls().stream().map(call -> (FunctionEvidence) evidence(call)).toList());
     }
 
     /** The evidence rebuilt from masked parts; its constructor masks and cuts it again as usual. */

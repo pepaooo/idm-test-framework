@@ -77,4 +77,19 @@ class EvidenceHtmlTest {
         assertThat(html).contains("Function · nextId · dn · 5 ms").contains("dn ← ")
                 .contains("js:{ &#39;cn=&#39; + nextId(&#39;HR&#39;) }");
     }
+
+    @Test
+    @DisplayName("Calls from a cleanup entry's fields show under the entry")
+    void showsFieldCallsUnderCleanup() {
+        FunctionEvidence call = FunctionEvidence.called("nextId", "hr/ids.js", List.of("prefix"), List.of("HR"),
+                "HR-1", "", 5, false, null, null, "abc123").inField("dn", "js:{ nextId('HR') }");
+        CleanupResult entry = new CleanupResult(0, "ldap.delete", Map.of(), CleanupStatus.SUCCEEDED, 10, "ok", null,
+                null, null, null, List.of(call));
+
+        String html = HtmlReportWriter.render(RUN,
+                List.of(new ScenarioResult("S", "s.yaml", true, 1_000, List.of(), List.of(entry), null, null)),
+                Instant.parse("2026-09-30T00:20:00Z"));
+
+        assertThat(html).contains("Function · nextId · dn · 5 ms").contains("dn ← ");
+    }
 }

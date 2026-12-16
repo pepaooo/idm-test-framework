@@ -315,13 +315,8 @@ public final class ScenarioEngine {
 
         long started = System.currentTimeMillis();
 
-        String description;
-        try {
-            description = resolvedDescription(step, scope);
-        } catch (RuntimeException e) {
-            return failed(index, step.type(), Map.of(), started,
-                    Message.of("engine.step.description", thrown(e)), writtenDescription(step));
-        }
+        // Pure, and never throws: a description must not change what a step does (ITF-97).
+        String description = describe(step, scope);
 
         if (SET_STEP.equals(step.type())) {
             return runSet(step, index, scope, started, description);
@@ -352,6 +347,7 @@ public final class ScenarioEngine {
             return fieldFailed(e, trusted, index, step.type(), started, description);
         }
         List<FunctionEvidence> calls = trusted == null ? List.of() : trusted.calls();
+        collectCallSecrets(trusted);
         collectSecrets(null, resolved);
         deferred.forEach((name, value) -> resolved.put(name, defer(value, scope)));
 
@@ -517,12 +513,36 @@ public final class ScenarioEngine {
      * the failure is a trusted field's ({@code engine.expr.inField}); otherwise {@code e} is rethrown, and reported
      * as any other exception.
      */
-    private static StepResult fieldFailed(ExpressionEvaluator.ExpressionException e, TrustedFields trusted, int index,
-                                          String type, long started, String description) {
-        if (trusted == null || e.detail() == null || !"engine.expr.inField".equals(e.detail().key())) {
+    private StepResult fieldFailed(ExpressionEvaluator.ExpressionException e, TrustedFields trusted, int index,
+                                   String type, long started, String description) {
+        if (!fieldFailure(e, trusted)) {
             throw e;
         }
+        collectCallSecrets(trusted);
         return failed(index, type, Map.of(), started, e.detail(), description).withFunctionCalls(trusted.calls());
+    }
+
+    /**
+     * Adds to the run's secret values what each field call returned for a field whose path has a secret-looking
+     * name ({@code password}, {@code attributes.userPassword}): also when a later field failed, so the step's
+     * failure message and evidence are masked.
+     */
+    private void collectCallSecrets(TrustedFields trusted) {
+        if (trusted == null) {
+            return;
+        }
+        trusted.results().forEach(call -> {
+            // Wider than a resolved value's password-key rule: a value a library function generated for any
+            // secret-looking field (userPassword, apiToken) is masked by value too, as its evidence is.
+            if (FunctionEvidence.secretField(call.getKey())) {
+                collectSecrets("password", call.getValue());
+            }
+        });
+    }
+
+    /** Whether {@code e} is a trusted field's failure ({@code engine.expr.inField}), which names the field. */
+    private static boolean fieldFailure(ExpressionEvaluator.ExpressionException e, TrustedFields trusted) {
+        return trusted != null && e.detail() != null && "engine.expr.inField".equals(e.detail().key());
     }
 
     /** A failure the engine records as a setup problem, with the evidence it has, if any. */
@@ -618,6 +638,7 @@ public final class ScenarioEngine {
             bound.put(entry.getKey(), value);
         }
 
+        collectCallSecrets(trusted);
         Message message = Message.of("engine.set.bound", bound.keySet());
         return new StepResult(index, SET_STEP, bound, true, System.currentTimeMillis() - started,
                 Messages.english(message), null, null, description, null, key(message), args(message))
@@ -734,15 +755,29 @@ public final class ScenarioEngine {
                     Message.of("engine.step.unknownType", entry.type(), new TreeSet<>(registry.keySet())), description);
         }
 
-        Map<String, Object> resolved =
-                (Map<String, Object>) Interpolator.resolve(withoutDescription(entry.params()), scope, evaluator);
+        // An action's fields may call Java functions here too, as in steps: (ITF-97).
+        TrustedFields trusted = type.retryable() ? null : TrustedFields.forStep(trustedEvaluator, functions);
+        Map<String, Object> resolved;
+        try {
+            resolved = (Map<String, Object>) Interpolator.resolve(withoutDescription(entry.params()), scope,
+                    evaluator, trusted, "");
+        } catch (ExpressionEvaluator.ExpressionException e) {
+            if (!fieldFailure(e, trusted)) {
+                throw e;
+            }
+            collectCallSecrets(trusted);
+            return cleanupResult(index, entry.type(), CleanupStatus.FAILED, started, e.detail(), description)
+                    .withFunctionCalls(trusted.calls());
+        }
+        collectCallSecrets(trusted);
         collectSecrets(null, resolved);
         StepOutcome outcome = type.execute(resolved, false, context);
 
         return new CleanupResult(index, entry.type(), type.recordedParams(resolved),
                 outcome.success() ? CleanupStatus.SUCCEEDED : CleanupStatus.FAILED,
                 System.currentTimeMillis() - started, outcome.message(), description,
-                key(outcome.detail()), args(outcome.detail()), cleanupKind(outcome.success()));
+                key(outcome.detail()), args(outcome.detail()), cleanupKind(outcome.success()),
+                trusted == null ? List.of() : trusted.calls());
     }
 
     /** A cleanup entry's result with no parameters recorded, its message by key. */

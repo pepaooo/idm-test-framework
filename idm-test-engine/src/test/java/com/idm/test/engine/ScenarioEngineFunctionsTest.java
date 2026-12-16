@@ -11,8 +11,11 @@ import com.idm.test.engine.functions.TestJars;
 import com.idm.test.engine.functions.testjar.Counter;
 import com.idm.test.engine.model.Scenario;
 import com.idm.test.engine.model.StepSpec;
+import com.idm.test.engine.result.CleanupResult;
+import com.idm.test.engine.result.CleanupStatus;
 import com.idm.test.engine.result.ScenarioResult;
 import com.idm.test.engine.result.SecretValues;
+import com.idm.test.engine.result.Secrets;
 import com.idm.test.engine.result.StepResult;
 import com.idm.test.engine.spi.DeferredExpression;
 import com.idm.test.engine.spi.FunctionApproval;
@@ -60,6 +63,8 @@ class ScenarioEngineFunctionsTest {
               throw new Error('boom');
             }
             function secretEcho(password) { return 'ok'; }
+            function genPassword() { return 'Gen-' + 'S3cretXyz'; }
+            function reject(value) { throw new Error('rejected ' + value); }
             """;
 
     @TempDir
@@ -236,16 +241,66 @@ class ScenarioEngineFunctionsTest {
     }
 
     @Test
-    @DisplayName("A description never calls Java: it shows as written")
+    @DisplayName("A description never calls Java and never changes the step: it shows as written")
     void descriptionNeverCallsJava() throws Exception {
         String written = "js:{ 'made ' + nextId() }";
         ScenarioResult result = approvedEngine().run(scenario(
                 new StepSpec("test.action", params("description", written, "dn", "x"))), "f.yaml");
 
+        assertThat(result.success()).as(result.steps().toString()).isTrue();
         StepResult step = result.steps().get(0);
+        assertThat(step.success()).isTrue();
         assertThat(step.description()).isEqualTo(written);
-        assertThat(step.message()).contains("`nextId` uses Java, which an assertion cannot call");
+        assertThat(step.functionCalls()).isEmpty();
+        assertThat(actions).singleElement().satisfies(params -> assertThat(params).containsEntry("dn", "x"));
         assertThat(calls()).isZero();
+    }
+
+    @Test
+    @DisplayName("A cleanup entry's field calls a Java function once and records it on the cleanup result")
+    void cleanupFieldCallsOnce() throws Exception {
+        ScenarioResult result = approvedEngine().run(new Scenario("Functions", null, Map.of(), List.of(),
+                List.of(new StepSpec("test.action", params("dn", "js:{ 'cn=' + nextId() }")))), "f.yaml");
+
+        assertThat(result.success()).as(result.cleanup().toString()).isTrue();
+        CleanupResult entry = result.cleanup().get(0);
+        assertThat(entry.status()).isEqualTo(CleanupStatus.SUCCEEDED);
+        assertThat(entry.functionCalls()).singleElement().satisfies(call -> {
+            assertThat(call.field()).isEqualTo("dn");
+            assertThat(call.expression()).isEqualTo("js:{ 'cn=' + nextId() }");
+            assertThat(call.result()).isEqualTo("E1");
+        });
+        assertThat(actions).singleElement().satisfies(params -> assertThat(params).containsEntry("dn", "cn=E1"));
+        assertThat(calls()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("A cleanup entry with an unapproved library keeps pure functions and refuses Java ones")
+    void cleanupUnapprovedFallsBackToPure() throws Exception {
+        ScenarioResult result = engine(FunctionApproval.NONE).run(new Scenario("Functions", null, Map.of(), List.of(),
+                List.of(new StepSpec("test.action", params("dn", "js:{ upper('a') }")),
+                        new StepSpec("test.action", params("dn", "js:{ nextId() }")))), "f.yaml");
+
+        assertThat(result.cleanup().get(0).status()).isEqualTo(CleanupStatus.SUCCEEDED);
+        assertThat(result.cleanup().get(0).functionCalls()).isEmpty();
+        assertThat(result.cleanup().get(1).status()).isEqualTo(CleanupStatus.FAILED);
+        assertThat(result.cleanup().get(1).message())
+                .contains("`nextId` uses Java; the function library is not approved on this machine");
+        assertThat(actions).singleElement().satisfies(params -> assertThat(params).containsEntry("dn", "A"));
+        assertThat(calls()).isZero();
+    }
+
+    @Test
+    @DisplayName("A failed field call in cleanup fails the entry before it runs, with the call recorded")
+    void cleanupFailedFieldRecorded() throws Exception {
+        ScenarioResult result = approvedEngine().run(new Scenario("Functions", null, Map.of(), List.of(),
+                List.of(new StepSpec("test.action", params("dn", "js:{ boom() }")))), "f.yaml");
+
+        CleanupResult entry = result.cleanup().get(0);
+        assertThat(entry.status()).isEqualTo(CleanupStatus.FAILED);
+        assertThat(entry.message()).contains("dn").contains("boom");
+        assertThat(entry.functionCalls()).singleElement().satisfies(call -> assertThat(call.error()).contains("boom"));
+        assertThat(actions).isEmpty();
     }
 
     @Test
@@ -347,5 +402,68 @@ class ScenarioEngineFunctionsTest {
         assertThat(json.writeValueAsString(result.steps().get(0))).doesNotContain("functionCalls");
         assertThat(json.writeValueAsString(result.steps().get(1))).contains("\"functionCalls\"")
                 .contains("\"field\":\"dn\"");
+        assertThat(json.writeValueAsString(new CleanupResult(0, "test.action", Map.of(), CleanupStatus.SUCCEEDED, 1,
+                "ok"))).doesNotContain("functionCalls");
+    }
+
+    @Test
+    @DisplayName("A call for a secret-named field shows *** for its expression and result; the value is masked")
+    void secretFieldCallMasked() throws Exception {
+        ScenarioResult result = approvedEngine().run(scenario(
+                new StepSpec("test.action", params("dn", "x", "password", "js:{ genPassword() }"))), "f.yaml");
+
+        assertThat(result.success()).as(result.steps().toString()).isTrue();
+        assertThat(actions.get(0)).containsEntry("password", "Gen-S3cretXyz");
+        assertThat(result.steps().get(0).functionCalls()).singleElement().satisfies(call -> {
+            assertThat(call.field()).isEqualTo("password");
+            assertThat(call.expression()).isEqualTo("***");
+            assertThat(call.result()).isEqualTo("***");
+        });
+        assertThat(JsonMappers.builder().build().writeValueAsString(result)).doesNotContain("S3cretXyz");
+    }
+
+    @Test
+    @DisplayName("When a later field fails, an earlier secret-named field call's result is still masked")
+    void secretFromEarlierFieldMaskedOnFailure() throws Exception {
+        ScenarioResult result = approvedEngine().run(scenario(
+                new StepSpec("test.action", params("password", "js:{ genPassword() }",
+                        "dn", "js:{ reject(genPassword()) }"))), "f.yaml");
+
+        assertThat(result.success()).isFalse();
+        StepResult step = result.steps().get(0);
+        assertThat(step.functionCalls()).hasSize(3);
+        assertThat(step.message()).contains("rejected").doesNotContain("S3cretXyz");
+        assertThat(JsonMappers.builder().build().writeValueAsString(result)).doesNotContain("S3cretXyz");
+        assertThat(actions).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A cleanup call for a secret-named field is masked too")
+    void cleanupSecretFieldMasked() throws Exception {
+        ScenarioResult result = approvedEngine().run(new Scenario("Functions", null, Map.of(), List.of(),
+                List.of(new StepSpec("test.action", params("attributes", params("userPassword",
+                        "js:{ genPassword() }"))))), "f.yaml");
+
+        assertThat(result.cleanup().get(0).functionCalls()).singleElement().satisfies(call -> {
+            assertThat(call.field()).isEqualTo("attributes.userPassword");
+            assertThat(call.result()).isEqualTo("***");
+            assertThat(call.expression()).isEqualTo("***");
+        });
+        assertThat(JsonMappers.builder().build().writeValueAsString(result)).doesNotContain("S3cretXyz");
+    }
+
+    @Test
+    @DisplayName("Secrets.paramsMasked masks a field call made for a secret-named field")
+    void paramsMaskedMasksSecretFieldCalls() {
+        FunctionEvidence raw = new FunctionEvidence("genPassword", "ids.js", "set: userPassword",
+                "js:{ genPassword() }", List.of("seed"), "Gen-S3cretXyz", "", 1, false, null, null, "h");
+        StepResult step = new StepResult(0, "set", Map.of(), true, 1, "ok", null, null, null, null, null, null, null,
+                null, null, null, List.of(raw));
+
+        FunctionEvidence masked = Secrets.paramsMasked(step).functionCalls().get(0);
+
+        assertThat(masked.result()).isEqualTo("***");
+        assertThat(masked.expression()).isEqualTo("***");
+        assertThat(masked.args()).containsExactly("***");
     }
 }

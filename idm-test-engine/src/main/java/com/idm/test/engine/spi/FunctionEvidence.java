@@ -3,6 +3,7 @@ package com.idm.test.engine.spi;
 import com.idm.test.engine.result.Secrets;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -61,10 +62,38 @@ public record FunctionEvidence(String function, String file, String field, Strin
                 location, libraryHash);
     }
 
-    /** This call as made from {@code js:{ }} {@code expression}, evaluated for the action field {@code field}. */
+    /**
+     * This call as made from {@code js:{ }} {@code expression}, evaluated for the action field {@code field}. When
+     * any name in the field's path looks secret ({@code password}, {@code attributes.userPassword}), the expression,
+     * every argument and the result are masked. Applying it again to its own output changes nothing.
+     */
     public FunctionEvidence inField(String field, String expression) {
+        if (secretField(field)) {
+            return new FunctionEvidence(function, file, field, Secrets.MASK,
+                    args.stream().map(arg -> (Object) Secrets.MASK).toList(), result == null ? null : Secrets.MASK,
+                    log, durationMillis, timedOut, error, location, libraryHash);
+        }
         return new FunctionEvidence(function, file, field, expression, args, result, log, durationMillis, timedOut,
                 error, location, libraryHash);
+    }
+
+    /**
+     * The names in a field path: {@code set: attributes.mail} gives {@code attributes, mail}, {@code args[2]} gives
+     * {@code args}.
+     */
+    public static List<String> fieldNames(String field) {
+        if (field == null) {
+            return List.of();
+        }
+        String path = field.startsWith("set: ") ? field.substring("set: ".length()) : field;
+        return Arrays.stream(path.split("[.\\[\\]]"))
+                .filter(name -> !name.isEmpty() && !name.chars().allMatch(Character::isDigit))
+                .toList();
+    }
+
+    /** Whether any name in the field path looks secret. */
+    public static boolean secretField(String field) {
+        return fieldNames(field).stream().anyMatch(Secrets::isSecret);
     }
 
     private static List<Object> masked(List<Object> args) {

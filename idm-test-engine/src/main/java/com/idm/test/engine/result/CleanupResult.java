@@ -2,6 +2,7 @@ package com.idm.test.engine.result;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.idm.test.engine.spi.FunctionEvidence;
 import com.idm.test.engine.spi.Message;
 
 import java.util.Collections;
@@ -23,6 +24,8 @@ import java.util.Map;
  * @param messageArgs    the arguments of {@code messageKey}, or null when there is no key
  * @param failureKind    {@code FINDING} when the entry FAILED (something may be left in the lab);
  *                       null when it succeeded or was skipped
+ * @param functionCalls  the library functions the entry's {@code js:{ }} values called before it ran, each with
+ *                       the field it was evaluated for (ITF-97); empty when none, never null
  */
 public record CleanupResult(
         int index,
@@ -34,10 +37,26 @@ public record CleanupResult(
         String description,
         @JsonInclude(JsonInclude.Include.NON_NULL) String messageKey,
         @JsonInclude(JsonInclude.Include.NON_NULL) List<Object> messageArgs,
-        @JsonInclude(JsonInclude.Include.NON_NULL) String failureKind) {
+        @JsonInclude(JsonInclude.Include.NON_NULL) String failureKind,
+        @JsonInclude(JsonInclude.Include.NON_EMPTY) List<FunctionEvidence> functionCalls) {
 
     public CleanupResult {
         messageArgs = messageArgs == null ? null : Collections.unmodifiableList(Message.revived(messageArgs));
+        functionCalls = functionCalls == null ? List.of() : List.copyOf(functionCalls);
+    }
+
+    /** A result without function calls from its fields. */
+    public CleanupResult(int index, String type, Map<String, Object> resolvedParams, CleanupStatus status,
+                         long durationMillis, String message, String description, String messageKey,
+                         List<Object> messageArgs, String failureKind) {
+        this(index, type, resolvedParams, status, durationMillis, message, description, messageKey, messageArgs,
+                failureKind, List.of());
+    }
+
+    /** This result with {@code calls} as the function calls its fields made. */
+    public CleanupResult withFunctionCalls(List<FunctionEvidence> calls) {
+        return new CleanupResult(index, type, resolvedParams, status, durationMillis, message, description, messageKey,
+                messageArgs, failureKind, calls);
     }
 
     /** A result without a failure kind. */

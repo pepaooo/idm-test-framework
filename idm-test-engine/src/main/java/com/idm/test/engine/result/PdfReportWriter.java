@@ -246,6 +246,7 @@ public final class PdfReportWriter {
         if (entry.message() != null) {
             pages.paragraph(HtmlReportWriter.text(entry.message(), entry.messageDetail(), locale));
         }
+        EvidencePdf.appendCalls(pages, entry.functionCalls(), locale);
     }
 
     private static String scenarioBadge(ScenarioResult scenario, Locale locale) {

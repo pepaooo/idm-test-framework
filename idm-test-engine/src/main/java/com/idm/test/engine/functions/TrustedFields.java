@@ -11,6 +11,7 @@ import org.mozilla.javascript.Function;
 import org.mozilla.javascript.Scriptable;
 import org.mozilla.javascript.Undefined;
 
+import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -32,15 +33,17 @@ import java.util.Map;
  * @param evaluator   runs each bridged call
  * @param environment what the calls run with; decides whether the library is approved
  * @param calls       where each call's evidence is added, in call order; the engine attaches it to the step
+ * @param results     each successful call's field and returned value, unmasked, in call order: only for the engine
+ *                    to learn secret values from (a call for a {@code password} field), never reported
  */
 public record TrustedFields(TrustedEvaluator evaluator, FunctionEnvironment environment,
-                            List<FunctionEvidence> calls) {
+                            List<FunctionEvidence> calls, List<Map.Entry<String, Object>> results) {
 
     private static final String NEEDS_TRUSTED = "engine.expr.functionNeedsTrusted";
 
     /** Fields of one step: a fresh, empty list of calls. */
     public static TrustedFields forStep(TrustedEvaluator evaluator, FunctionEnvironment environment) {
-        return new TrustedFields(evaluator, environment, new ArrayList<>());
+        return new TrustedFields(evaluator, environment, new ArrayList<>(), new ArrayList<>());
     }
 
     /**
@@ -102,6 +105,7 @@ public record TrustedFields(TrustedEvaluator evaluator, FunctionEnvironment envi
             if (error != null) {
                 throw new ExpressionException(error, null);
             }
+            results.add(new AbstractMap.SimpleImmutableEntry<>(field, result.value()));
             return result.value();
         };
     }

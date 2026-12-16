@@ -40,11 +40,16 @@ final class EvidenceHtml {
             return;
         }
         // The calls its fields made come first: they ran before the step's own action (ITF-97).
-        for (FunctionEvidence call : step.functionCalls()) {
-            appendOne(html, call, step.success() && call.error() == null, false, locale);
-        }
+        appendCalls(html, step.functionCalls(), step.success(), locale);
         if (evidence != null) {
             appendOne(html, evidence, step.success(), step.attempts() != null && step.attempts() > 1, locale);
+        }
+    }
+
+    /** The calls a step's or cleanup entry's fields made, each as its own evidence block, open when it failed. */
+    static void appendCalls(StringBuilder html, List<FunctionEvidence> calls, boolean success, Locale locale) {
+        for (FunctionEvidence call : calls) {
+            appendOne(html, call, success && call.error() == null, false, locale);
         }
     }
 

@@ -32,11 +32,16 @@ final class EvidencePdf {
 
     static void append(PdfPages pages, StepResult step, Locale locale) {
         // The calls its fields made come first: they ran before the step's own action (ITF-97).
-        for (FunctionEvidence call : step.functionCalls()) {
-            appendOne(pages, call, false, locale);
-        }
+        appendCalls(pages, step.functionCalls(), locale);
         if (step.evidence() != null) {
             appendOne(pages, step.evidence(), step.attempts() != null && step.attempts() > 1, locale);
+        }
+    }
+
+    /** The calls a step's or cleanup entry's fields made, each as its own evidence entry. */
+    static void appendCalls(PdfPages pages, List<FunctionEvidence> calls, Locale locale) {
+        for (FunctionEvidence call : calls) {
+            appendOne(pages, call, false, locale);
         }
     }
 

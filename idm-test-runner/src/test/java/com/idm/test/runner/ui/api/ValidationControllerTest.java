@@ -390,7 +390,8 @@ class ValidationControllerTest {
         assertError(validate("secrets.env", "IDM_TEST_PW=" + FAKE + "\n"), "ui.validate.secretsFile");
         assertError(validate("config/secrets.env", "x"), "ui.validate.secretsFile");
         for (String path : List.of("", "/etc/x.yaml", "../x.yaml", "scenarios/../x.yaml", "notes.yaml",
-                "scenarios/x.txt", "config/sub/application-x.yml", "scenarios\\x.yaml", "scenarios//x.yaml")) {
+                "scenarios/x.txt", "config/sub/application-x.yml", "scenarios\\x.yaml", "scenarios//x.yaml",
+                "functions/notes.txt", "functions/lib/x.jar", "functions/.x.js", "x.js")) {
             assertError(validate(path, "name: x\n"), "ui.validate.badPath");
         }
         assertError(UiHttp.send(server, "POST", "/api/validate", "{\"path\":\"scenarios/x.yaml\"}"), "ui.request.invalid");
@@ -419,6 +420,85 @@ class ValidationControllerTest {
             assertThat(response.status()).as(response.body()).isEqualTo(200);
             assertThat(problems(response)).extracting(p -> p.get("line").asInt()).containsExactly(5);
         }
+    }
+
+    // --- the function library -----------------------------------------------------------------
+
+    private static final String NAMING = "function loginName(a, b) { return a + b; }\n";
+    private static final String REBINDS = """
+            name: rebinds
+            steps:
+              - set:
+                  loginName: "js:{ loginName('a', 'b') }"
+            """;
+
+    @Test
+    @DisplayName("A scenario is validated against the workspace's function library, as idmtest validate does")
+    void testScenarioSeesTheLibrary() throws Exception {
+        Path naming = workspace.resolve("functions/naming.js");
+        // without the library, the call names nothing known
+        assertThat(problems(validate("scenarios/rebinds.yaml", REBINDS))).extracting(p -> p.get("key").asString())
+                .containsExactly("validation.ref.unknown");
+        Files.writeString(naming, NAMING);
+        try {
+            List<JsonNode> problems = problems(validate("scenarios/rebinds.yaml", REBINDS));
+            assertThat(problems).hasSize(1);
+            assertThat(problems.getFirst().get("key").asString()).isEqualTo("validation.binding.functionName");
+            assertThat(problems.getFirst().get("message").asString()).contains("loginName", "functions folder");
+        } finally {
+            Files.delete(naming);
+        }
+    }
+
+    @Test
+    @DisplayName("A scenario next to a library that does not load says so, naming the file")
+    void testScenarioWithBrokenLibrary() throws Exception {
+        Path broken = workspace.resolve("functions/broken.js");
+        Files.writeString(broken, "function broken( {\n");
+        try {
+            List<JsonNode> problems = problems(validate("scenarios/rebinds.yaml", REBINDS));
+            assertThat(problems).hasSize(1);
+            assertThat(problems.getFirst().get("key").asString()).isEqualTo("validation.functions.syntax");
+            assertThat(problems.getFirst().get("message").asString()).contains("broken.js", "does not compile");
+        } finally {
+            Files.delete(broken);
+        }
+    }
+
+    @Test
+    @DisplayName("A library file is validated as the library loads it: a syntax error on its line, a clash on its declaration")
+    void testFunctionFile() throws Exception {
+        assertThat(problems(validate("functions/hr/ids.js", "function nextId(prefix) {\n  return prefix + 1;\n}\n")))
+                .isEmpty();
+
+        List<JsonNode> syntax = problems(validate("functions/hr/ids.js", "function nextId(prefix) {\n  return prefix +;\n}\n"));
+        assertThat(syntax).hasSize(1);
+        assertThat(syntax.getFirst().get("severity").asString()).isEqualTo("error");
+        assertThat(syntax.getFirst().get("key").asString()).isEqualTo("validation.functions.syntax");
+        assertThat(syntax.getFirst().get("line").asInt()).isEqualTo(2);
+        assertThat(syntax.getFirst().get("message").asString()).contains("hr/ids.js", "line 2");
+
+        List<JsonNode> reserved = problems(validate("functions/hr/ids.js", "// helpers\n\nfunction encrypt(x) { return x; }\n"));
+        assertThat(reserved).extracting(p -> p.get("key").asString()).containsExactly("validation.functions.reserved");
+        assertThat(reserved.getFirst().get("line").asInt()).isEqualTo(3);
+
+        // the edited text replaces the file on disk; the other files are read from disk
+        Path naming = workspace.resolve("functions/naming.js");
+        Files.writeString(naming, NAMING);
+        try {
+            assertThat(problems(validate("functions/naming.js", "function loginName(a) { return a; }\n"))).isEmpty();
+            List<JsonNode> duplicate = problems(validate("functions/hr/ids.js", "\nfunction loginName(x) { return x; }\n"));
+            assertThat(duplicate).extracting(p -> p.get("key").asString()).containsExactly("validation.functions.duplicate");
+            assertThat(duplicate.getFirst().get("line").asInt()).isEqualTo(2);
+            assertThat(duplicate.getFirst().get("message").asString()).contains("naming.js", "hr/ids.js");
+        } finally {
+            Files.delete(naming);
+        }
+        assertThat(workspace.resolve("functions/hr")).doesNotExist();
+
+        // a .js file in functions/lib/ is a library file too
+        assertThat(problems(validate("functions/lib/helper.js", "function helper( {\n"))).extracting(p -> p.get("key").asString())
+                .containsExactly("validation.functions.syntax");
     }
 
     // --- schema -------------------------------------------------------------------------------

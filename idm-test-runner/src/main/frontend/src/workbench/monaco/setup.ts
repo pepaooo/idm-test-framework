@@ -23,6 +23,24 @@ self.MonacoEnvironment = {
 
 loader.config({ monaco });
 
+// Function library files (functions/**.js) get JavaScript colouring only: the TypeScript language
+// service would need its own worker, and knows nothing of Rhino; the server validates them instead.
+monaco.languages.typescript.javascriptDefaults.setModeConfiguration({
+  completionItems: false,
+  hovers: false,
+  documentSymbols: false,
+  definitions: false,
+  references: false,
+  documentHighlights: false,
+  rename: false,
+  diagnostics: false,
+  documentRangeFormattingEdits: false,
+  signatureHelp: false,
+  onTypeFormattingEdits: false,
+  codeActions: false,
+  inlayHints: false,
+});
+
 const yaml = configureMonacoYaml(monaco, {
   enableSchemaRequest: false,
   hover: true,

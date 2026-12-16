@@ -11,6 +11,9 @@ import com.idm.test.connector.file.client.FolderSettings;
 import com.idm.test.connector.rest.config.RestProperties;
 import com.idm.test.connector.soap.config.SoapProperties;
 import com.idm.test.engine.ScenarioLoader;
+import com.idm.test.engine.functions.FunctionEnvironment;
+import com.idm.test.engine.functions.FunctionLibrary;
+import com.idm.test.engine.functions.JavaClassList;
 import com.idm.test.engine.model.Scenario;
 
 import org.junit.jupiter.api.DisplayName;
@@ -46,6 +49,8 @@ class RealEnvironmentGuardsTest {
 
     private static final String REAL_LDAP = "ldap://edir.example.org:389";
     private static final String REAL_SOAP = "https://idm.example.org:8543/IDMProv/role/service";
+    /** No library and no approval: the scenarios of these tests call no function. */
+    private static final FunctionEnvironment PURE = FunctionEnvironment.pureOnly(FunctionLibrary.empty());
 
     /** What the existing guard-2 tests assumed: LDAP and the Role service are used. */
     private static final ScenarioNeeds LDAP_AND_ROLES = new ScenarioNeeds(Set.of(ScenarioNeeds.DEFAULT_DIRECTORY), Set.of(), true, false, Set.of());
@@ -842,7 +847,7 @@ class RealEnvironmentGuardsTest {
         assertThatThrownBy(() -> RealEnvironmentGuards.check(target(REAL_LDAP, REAL_SOAP, "dev"), source, List.of(),
                 Locale.ENGLISH, new RestProperties(), new DatabaseProperties(), new SoapProperties(),
                 new DelimitedFileConnector(Map.of()),
-                new CommandConnector(Map.of(), null), CommandApproval.NONE))
+                new CommandConnector(Map.of(), null), CommandApproval.NONE, PURE))
                 .isInstanceOf(RealEnvironmentGuards.Refusal.class)
                 .hasMessage("No .yaml scenarios found in " + source.describe() + ". Add a scenario there.");
     }
@@ -872,12 +877,12 @@ class RealEnvironmentGuardsTest {
         assertThatCode(() -> RealEnvironmentGuards.checkSelected(target(REAL_LDAP, REAL_SOAP, "dev"), source,
                 selection.runnable(), Locale.ENGLISH, new RestProperties(), new DatabaseProperties(),
                 new SoapProperties(), new DelimitedFileConnector(Map.of()),
-                new CommandConnector(Map.of(), null), CommandApproval.NONE))
+                new CommandConnector(Map.of(), null), CommandApproval.NONE, PURE))
                 .doesNotThrowAnyException();
         assertThatThrownBy(() -> RealEnvironmentGuards.checkSelected(target(REAL_LDAP, REAL_SOAP, "dev"), source,
                 everything.runnable(), Locale.ENGLISH, new RestProperties(), new DatabaseProperties(),
                 new SoapProperties(), new DelimitedFileConnector(Map.of()),
-                new CommandConnector(Map.of(), null), CommandApproval.NONE))
+                new CommandConnector(Map.of(), null), CommandApproval.NONE, PURE))
                 .isInstanceOf(RealEnvironmentGuards.Refusal.class)
                 .hasMessageContaining("appa");
     }
@@ -898,7 +903,7 @@ class RealEnvironmentGuardsTest {
         assertThatThrownBy(() -> RealEnvironmentGuards.check(target(null, null, "dev"), source, List.of("one.yaml"),
                 Locale.ENGLISH, new RestProperties(), new DatabaseProperties(), new SoapProperties(),
                 new DelimitedFileConnector(Map.of()),
-                new CommandConnector(Map.of(), null), CommandApproval.NONE))
+                new CommandConnector(Map.of(), null), CommandApproval.NONE, PURE))
                 .isInstanceOf(RealEnvironmentGuards.Refusal.class)
                 .hasMessageContaining("idm.test.ldap.url is not set")
                 .hasMessageContaining("IDM_TEST_LDAP_URL");
@@ -982,7 +987,7 @@ class RealEnvironmentGuardsTest {
         assertThatThrownBy(() -> RealEnvironmentGuards.check(target(REAL_LDAP, REAL_SOAP, "dev"), source,
                 List.of("files.yaml"), Locale.ENGLISH, new RestProperties(), new DatabaseProperties(),
                 new SoapProperties(), new DelimitedFileConnector(Map.of()),
-                new CommandConnector(Map.of(), null), CommandApproval.NONE))
+                new CommandConnector(Map.of(), null), CommandApproval.NONE, PURE))
                 .isInstanceOf(RealEnvironmentGuards.Refusal.class)
                 .hasMessageContaining("Scenarios use folder 'hr-out', which is not configured under idm.test.files");
     }
@@ -1116,7 +1121,7 @@ class RealEnvironmentGuardsTest {
 
         assertThatThrownBy(() -> RealEnvironmentGuards.check(target(REAL_LDAP, REAL_SOAP, "dev"), source,
                 List.of("cmd.yaml"), Locale.ENGLISH, new RestProperties(), new DatabaseProperties(),
-                new SoapProperties(), new DelimitedFileConnector(Map.of()), commands("start"), CommandApproval.NONE))
+                new SoapProperties(), new DelimitedFileConnector(Map.of()), commands("start"), CommandApproval.NONE, PURE))
                 .isInstanceOf(RealEnvironmentGuards.Refusal.class)
                 .hasMessageContaining("not approved on this machine");
     }
@@ -1266,5 +1271,71 @@ class RealEnvironmentGuardsTest {
         assertThatCode(() -> RealEnvironmentGuards.requireCredentials(Set.of("usermgmt"), false, rest,
                 new SoapProperties(), new MockEnvironment(), java.util.Locale.ENGLISH))
                 .doesNotThrowAnyException();
+    }
+
+    private static FunctionEnvironment functionEnvironment(boolean approved) {
+        return new FunctionEnvironment(FunctionLibrary.empty(), JavaClassList.of(JavaClassList.DEFAULT_PATTERNS), null,
+                Map.of(), FunctionEnvironment.DEFAULT_TIMEOUT, "abc123", hash -> approved && hash.equals("abc123"),
+                "run");
+    }
+
+    @Test
+    @DisplayName("Functions: refuses a function.call scenario when the library is not approved, naming the hash")
+    void testFunctionsNotApproved() {
+        assertThatThrownBy(() -> RealEnvironmentGuards.requireFunctions(true, functionEnvironment(false),
+                Locale.ENGLISH))
+                .isInstanceOf(RealEnvironmentGuards.Refusal.class)
+                .hasMessageContaining("abc123")
+                .hasMessageContaining("not approved");
+        assertThatThrownBy(() -> RealEnvironmentGuards.requireFunctions(true, functionEnvironment(false),
+                Locale.forLanguageTag("es")))
+                .hasMessageContaining("abc123")
+                .hasMessageContaining("no está aprobada");
+        assertThatThrownBy(() -> RealEnvironmentGuards.requireFunctions(true, null, Locale.ENGLISH))
+                .isInstanceOf(RealEnvironmentGuards.Refusal.class);
+    }
+
+    @Test
+    @DisplayName("Functions: passes when no scenario calls a function, or the library is approved")
+    void testFunctionsPass() {
+        assertThatCode(() -> RealEnvironmentGuards.requireFunctions(false, functionEnvironment(false), Locale.ENGLISH))
+                .doesNotThrowAnyException();
+        assertThatCode(() -> RealEnvironmentGuards.requireFunctions(false, null, Locale.ENGLISH))
+                .doesNotThrowAnyException();
+        assertThatCode(() -> RealEnvironmentGuards.requireFunctions(true, functionEnvironment(true), Locale.ENGLISH))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("Functions: the needs say whether any step, cleanup included, is a function.call")
+    void testNeedsFunctionCalls() {
+        Scenario with = ScenarioLoader.load(new ByteArrayInputStream("""
+                name: calls
+                steps:
+                  - function.call:
+                      function: f
+                """.getBytes(StandardCharsets.UTF_8)), "with.yaml");
+        Scenario inCleanup = ScenarioLoader.load(new ByteArrayInputStream("""
+                name: cleanup calls
+                steps:
+                  - ldap.verify:
+                      dn: cn=a
+                      exists: true
+                cleanup:
+                  - function.call:
+                      function: f
+                """.getBytes(StandardCharsets.UTF_8)), "cleanup.yaml");
+        Scenario without = ScenarioLoader.load(new ByteArrayInputStream("""
+                name: none
+                steps:
+                  - ldap.verify:
+                      dn: cn=a
+                      exists: true
+                """.getBytes(StandardCharsets.UTF_8)), "without.yaml");
+
+        assertThat(ScenarioNeeds.of(List.of(with)).functionCalls()).isTrue();
+        assertThat(ScenarioNeeds.of(List.of(inCleanup)).functionCalls()).isTrue();
+        assertThat(ScenarioNeeds.of(List.of(without)).functionCalls()).isFalse();
+        assertThat(ScenarioNeeds.of(List.of(without, with)).functionCalls()).isTrue();
     }
 }

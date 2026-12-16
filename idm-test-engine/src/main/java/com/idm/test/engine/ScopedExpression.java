@@ -1,6 +1,7 @@
 package com.idm.test.engine;
 
 import com.idm.test.engine.expr.ExpressionEvaluator;
+import com.idm.test.engine.functions.TrustedFields;
 import com.idm.test.engine.spi.DeferredExpression;
 import com.idm.test.engine.spi.Explained;
 
@@ -37,7 +38,12 @@ final class ScopedExpression implements DeferredExpression {
     public Explained explain(Map<String, Object> bindings) {
         Map<String, Object> variables = new LinkedHashMap<>(scope);
         variables.putAll(bindings);
-        return evaluator.evaluateExplained(body, variables);
+        try {
+            return evaluator.evaluateExplained(body, variables);
+        } catch (ExpressionEvaluator.ExpressionException e) {
+            // A deferred check runs on every try: a library function that uses Java is refused here (ITF-97).
+            throw TrustedFields.rekeyed(e, "engine.expr.functionInCheck");
+        }
     }
 
     @Override

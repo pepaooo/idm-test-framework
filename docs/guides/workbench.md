@@ -132,7 +132,9 @@ this computer only".
   the first one by name chosen at the start) and **New profile** (see [Create a
   profile](#create-a-profile)); the **lab chip**; "● N unsaved"; **Save**; the **Run**
   split button; language and theme.
-- **Left, the file tree**: `scenarios/` and `config/` and the files at the top of the workspace.
+- **Left, the file tree**: `scenarios/`, `config/`, `functions/` and the files at the top of the
+  workspace. Library files (`functions/**/*.js`) open in the editor like any other file; the JARs in
+  `functions/lib/` are listed with the JAR's name, never opened.
   Scenarios show the badge of their last run that finished (✓ passed, amber ✕ finding, red ✕ setup
   problem); a scenario counted as stopped never changes it (a stop after a real finding shows that
   finding), and a scenario with no finished run has no badge; files
@@ -153,8 +155,12 @@ this computer only".
 - **Middle, the editor**: one tab per open file, with YAML highlighting, autocomplete and hover help for
   the step vocabulary, and errors marked inline. The **Problems** panel underneath lists what
   `idmtest validate` would say about the open scenario, as you type, with a link to each line. Only
-  files under `scenarios/` and `config/` are checked; for scenarios the error is the one
-  `idmtest validate` reports, word for word.
+  files under `scenarios/` and `config/` and library files are checked; for scenarios the error is the
+  one `idmtest validate` reports, word for word, and a scenario is checked against the workspace's
+  function library, as `idmtest validate` does (a name that rebinds a library function is an error;
+  a library file that does not compile is the one error until it is fixed). A library file is checked
+  as the library loads it, with the text in the editor in place of the saved file: a syntax error on
+  its line, a duplicate or built-in name on the function's declaration.
 - **Right, the run panel**: the current or last run, step by step, and the finding panel.
 
 Below about 760 px wide the columns stack.
@@ -295,6 +301,32 @@ commands), and before a run the run panel names the commands it will start on th
 finding panel shows a command step's evidence: the exit code and duration, the command line as it
 started (secrets masked) and what it wrote. A command that runs on a host shows **Runs on host** in
 its definition.
+
+### Functions
+
+When the workspace has a `functions/` folder, the lab panel has a **Functions** entry: the function
+library as one approval covers it (ADR 0011), for the selected profile. It lists the library files
+and the JARs of `functions/lib/` with their sizes, the Java classes allowed
+(`idm.test.functions.java-classes`), the settings `idm.test.functions.settings` as written (a secret
+as its `${NAME}`, a password written as a literal as `***`) and the library hash, read-only: the
+library is edited as files in the tree and shared through Git. It shows the same hash as
+`idmtest functions`, and the one a run asks about.
+
+Its badge is ✓ when that hash is approved on this machine, and ✕ when it is not. **Approve on this
+machine** approves exactly the hash shown, as `idmtest functions approve` does, into the same
+`~/.idmtest/function-approvals.json`. If the library changed after the panel showed it (a file saved,
+a `git pull`, a setting changed), the approval is refused and the panel shows the new hash, so what
+you approve is what you read. The workbench never approves on its own. Until the library is approved,
+a run with `function.call` steps is refused, and `js:{ }` values in action fields run without Java.
+
+When an earlier run left a function call running after its timeout, the entry says which function and
+which run: no function call runs until it ends. Restarting `idmtest ui` stops it.
+
+The finding panel shows a `function.call` step's evidence: the function and its file, the duration
+(or that it timed out), the arguments, the result, what it wrote with `console.log`, and an error with
+the library file and line. A step whose action fields called library functions lists those calls
+first, each as the field and its expression as written, `dn ← js:{ … nextEmployeeId(…) }`, then the
+call. Arguments, results and logs are masked as in the report.
 
 ### Hosts (commands over SSH)
 
@@ -563,7 +595,8 @@ whose `results.json` cannot be read is listed with "The results cannot be read" 
 
 No API answer, run event, panel, copied finding, report or log of the workbench contains a password,
 token or `secrets.env` value: secret settings appear only as "set", "not set" or "from the
-environment", and run output is masked as in `idmtest run`. `secrets.env` cannot be opened, read or
+environment", function settings only as written (a secret by its `${NAME}`), and run output is masked
+as in `idmtest run`. `secrets.env` cannot be opened, read or
 saved through the workbench. Text you write into your own files is shown as written in the editor
 (masking it would break editing); plain-text passwords there are flagged and kept out of drafts, as
 described above.

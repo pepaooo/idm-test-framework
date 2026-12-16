@@ -56,10 +56,10 @@ import java.util.regex.Pattern;
  * through {@link #add} and {@link #createScenario}, under {@code scenarios/}, never replacing one;
  * only scenario files are deleted ({@link #delete}), with the same version check.
  * <p>
- * The tree has {@code scenarios/} and {@code config/} (all their levels) and the workspace's
- * top-level files; it leaves out every other folder ({@code reports/}, {@code drivers/}, {@code .git},
- * build output) and every entry whose name starts with a dot, as the runner does for scenarios. Only
- * reading the tree never writes anything.
+ * The tree has {@code scenarios/}, {@code config/} and {@code functions/} (all their levels) and the
+ * workspace's top-level files; it leaves out every other folder ({@code reports/}, {@code drivers/},
+ * {@code .git}, build output) and every entry whose name starts with a dot, as the runner does for
+ * scenarios. Only reading the tree never writes anything.
  */
 public final class WorkspaceFiles {
 
@@ -68,6 +68,7 @@ public final class WorkspaceFiles {
 
     private static final String SCENARIOS = "scenarios";
     private static final String CONFIG = "config";
+    private static final String FUNCTIONS = "functions";
     private static final String SECRETS_FILE = "secrets.env";
     private static final String SCENARIO_KIND = "scenario";
     private static final String SECRETS_KIND = "secrets";
@@ -129,8 +130,10 @@ public final class WorkspaceFiles {
     }
 
     /**
-     * A tree entry. {@code kind} is {@code scenario}, {@code config}, {@code secrets} or {@code other}
-     * for files and null for folders; {@code lastResult} ({@code passed}, {@code finding},
+     * A tree entry. {@code kind} is {@code scenario}, {@code config}, {@code function} (a library file:
+     * a {@code .js} file under {@code functions/}, {@code functions/lib/} included, as the library loads them),
+     * {@code jar} (a JAR directly in {@code functions/lib/}, as the run loads them: listed, never opened), {@code secrets} or
+     * {@code other} for files and null for folders; {@code lastResult} ({@code passed}, {@code finding},
      * {@code setup}) only for scenarios that ran; {@code children} only for folders. {@code testCases}
      * only for a group file that loads, its test cases in file order; for a group file, {@code lastResult}
      * is the worst of its test cases' own last results, or, when none has one, the last result of the
@@ -168,7 +171,7 @@ public final class WorkspaceFiles {
         for (Path entry : entries(root)) {
             String name = entry.getFileName().toString();
             if (Files.isDirectory(entry, LinkOption.NOFOLLOW_LINKS)) {
-                if (name.equals(SCENARIOS) || name.equals(CONFIG)) {
+                if (name.equals(SCENARIOS) || name.equals(CONFIG) || name.equals(FUNCTIONS)) {
                     children.add(folder(entry, name));
                 }
             } else if (Files.isRegularFile(entry)) {
@@ -205,6 +208,10 @@ public final class WorkspaceFiles {
             kind = SCENARIO_KIND;
         } else if (path.startsWith(CONFIG + "/")) {
             kind = "config";
+        } else if (path.equals(FUNCTIONS + "/lib/" + name) && name.endsWith(".jar")) {
+            kind = "jar";
+        } else if (path.startsWith(FUNCTIONS + "/") && name.endsWith(".js")) {
+            kind = "function";
         } else {
             kind = "other";
         }

@@ -69,7 +69,7 @@ class ExecScenarioTest extends BaseIntegrationTest {
     private ScenarioResult run(CommandApproval approval) throws Exception {
         Map<String, StepType> registry = StepRegistry.of(ldapDirectories, databaseConnector, roleServiceConnector,
                 resourceServiceConnector, idmRestConnector, restProperties, restAuthenticator, fileConnector,
-                commandConnector, approval);
+                commandConnector, approval, TestFunctions.environment());
         ScenarioValidator validator = EngineFactory.validator(registry);
         ScenarioEngine engine = EngineFactory.engine(registry, testDataGenerator, testExecutor, executorProperties);
 

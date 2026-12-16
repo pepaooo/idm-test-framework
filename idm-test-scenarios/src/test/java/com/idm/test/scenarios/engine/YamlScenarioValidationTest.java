@@ -57,7 +57,7 @@ class YamlScenarioValidationTest extends BaseIntegrationTest {
         Map<String, StepType> registry = StepRegistry.of(
                 ldapDirectories, databaseConnector, roleServiceConnector,
                 resourceServiceConnector, idmRestConnector, restProperties, restAuthenticator, fileConnector,
-                commandConnector, commandApproval);
+                commandConnector, commandApproval, TestFunctions.environment());
         ScenarioValidator validator = EngineFactory.validator(registry);
         ScenarioEngine engine = EngineFactory.engine(registry, testDataGenerator, testExecutor, executorProperties);
         Path results = tempDir.resolve("scenario-results.json");
@@ -112,7 +112,7 @@ class YamlScenarioValidationTest extends BaseIntegrationTest {
         Map<String, StepType> registry = StepRegistry.of(
                 ldapDirectories, databaseConnector, roleServiceConnector,
                 resourceServiceConnector, idmRestConnector, restProperties, restAuthenticator, fileConnector,
-                commandConnector, commandApproval);
+                commandConnector, commandApproval, TestFunctions.environment());
         ScenarioValidator validator = EngineFactory.validator(registry);
         ScenarioEngine engine = EngineFactory.engine(registry, testDataGenerator, testExecutor, executorProperties);
         Path results = tempDir.resolve("scenario-results.json");
@@ -135,7 +135,7 @@ class YamlScenarioValidationTest extends BaseIntegrationTest {
         Map<String, StepType> registry = StepRegistry.of(
                 ldapDirectories, databaseConnector, roleServiceConnector,
                 resourceServiceConnector, idmRestConnector, restProperties, restAuthenticator, fileConnector,
-                commandConnector, commandApproval);
+                commandConnector, commandApproval, TestFunctions.environment());
         ScenarioValidator validator = EngineFactory.validator(registry);
         ScenarioEngine engine = EngineFactory.engine(registry, testDataGenerator, testExecutor, executorProperties);
         Path results = tempDir.resolve("scenario-results.json");
@@ -155,7 +155,7 @@ class YamlScenarioValidationTest extends BaseIntegrationTest {
         Map<String, StepType> registry = StepRegistry.of(
                 ldapDirectories, databaseConnector, roleServiceConnector,
                 resourceServiceConnector, idmRestConnector, restProperties, restAuthenticator, fileConnector,
-                commandConnector, commandApproval);
+                commandConnector, commandApproval, TestFunctions.environment());
         ScenarioValidator validator = EngineFactory.validator(registry);
         ScenarioEngine engine = EngineFactory.engine(registry, testDataGenerator, testExecutor, executorProperties);
         RunInfo spanish = RunInfo.minimal("Escenarios").withLocale(Locale.of("es"));
@@ -182,7 +182,7 @@ class YamlScenarioValidationTest extends BaseIntegrationTest {
         Map<String, StepType> registry = StepRegistry.of(
                 ldapDirectories, databaseConnector, roleServiceConnector,
                 resourceServiceConnector, idmRestConnector, restProperties, restAuthenticator, fileConnector,
-                commandConnector, commandApproval);
+                commandConnector, commandApproval, TestFunctions.environment());
         ScenarioFile file;
         try (InputStream yaml = getClass().getClassLoader()
                 .getResourceAsStream("scenarios/group-user-lifecycle-in-ldap.yaml")) {
@@ -205,7 +205,7 @@ class YamlScenarioValidationTest extends BaseIntegrationTest {
         Map<String, StepType> registry = StepRegistry.of(
                 ldapDirectories, databaseConnector, roleServiceConnector,
                 resourceServiceConnector, idmRestConnector, restProperties, restAuthenticator, fileConnector,
-                commandConnector, commandApproval);
+                commandConnector, commandApproval, TestFunctions.environment());
         ScenarioValidator validator = EngineFactory.validator(registry);
         ScenarioEngine engine = EngineFactory.engine(registry, testDataGenerator, testExecutor, executorProperties);
         Path results = tempDir.resolve("scenario-results.json");
@@ -242,7 +242,7 @@ class YamlScenarioValidationTest extends BaseIntegrationTest {
         Map<String, StepType> registry = StepRegistry.of(
                 ldapDirectories, databaseConnector, roleServiceConnector,
                 resourceServiceConnector, idmRestConnector, restProperties, restAuthenticator, fileConnector,
-                commandConnector, commandApproval);
+                commandConnector, commandApproval, TestFunctions.environment());
         ScenarioValidator validator =
                 EngineFactory.validator(registry);
 

@@ -4,6 +4,7 @@ import com.idm.test.engine.spi.Check;
 import com.idm.test.engine.spi.CommandEvidence;
 import com.idm.test.engine.spi.Evidence;
 import com.idm.test.engine.spi.FileEvidence;
+import com.idm.test.engine.spi.FunctionEvidence;
 import com.idm.test.engine.spi.HttpEvidence;
 import com.idm.test.engine.spi.LdapEvidence;
 import com.idm.test.engine.spi.Message;
@@ -77,7 +78,8 @@ public final class ResultText {
         return new StepResult(step.index(), step.type(), map(step.resolvedParams()), step.success(),
                 step.durationMillis(), apply(step.message()), step.attempts(), step.waitedMillis(),
                 apply(step.description()), evidence(step.evidence()), step.messageKey(), list(step.messageArgs()),
-                step.failureKind(), history(step.waitHistory()), checks(step.checks()), step.section());
+                step.failureKind(), history(step.waitHistory()), checks(step.checks()), step.section(),
+                step.functionCalls().stream().map(call -> (FunctionEvidence) evidence(call)).toList());
     }
 
     /** Each check's name, expected and found text masked; whether it matched kept. */
@@ -98,7 +100,8 @@ public final class ResultText {
     public CleanupResult cleanup(CleanupResult entry) {
         return new CleanupResult(entry.index(), entry.type(), map(entry.resolvedParams()), entry.status(),
                 entry.durationMillis(), apply(entry.message()), apply(entry.description()), entry.messageKey(),
-                list(entry.messageArgs()), entry.failureKind());
+                list(entry.messageArgs()), entry.failureKind(),
+                entry.functionCalls().stream().map(call -> (FunctionEvidence) evidence(call)).toList());
     }
 
     /** The evidence rebuilt from masked parts; its constructor masks and cuts it again as usual. */
@@ -119,6 +122,10 @@ public final class ResultText {
                     command.argv().stream().map(this::apply).toList(), command.exitCode(), command.durationMillis(),
                     command.timedOut(), apply(command.stdout()), apply(command.stderr()), command.stdoutBytes(),
                     command.stderrBytes(), apply(command.host()));
+            case FunctionEvidence call -> new FunctionEvidence(apply(call.function()), apply(call.file()), apply(call.field()),
+                    apply(call.expression()), list(call.args()), value(call.result()), apply(call.log()),
+                    call.durationMillis(), call.timedOut(), apply(call.error()), apply(call.location()),
+                    call.libraryHash());
         };
     }
 

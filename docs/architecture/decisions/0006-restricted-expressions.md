@@ -1,6 +1,6 @@
 # 0006 — Restricted expressions for computed values
 
-**Status:** Accepted design, implemented with the limitations below.
+**Status:** Accepted design, implemented with the limitations below. Amended by [ADR 0011](0011-user-functions.md): `js:{ }` may call the workspace's library functions, but expression code itself still never reaches Java.
 
 **Recorded:** 2026-09-15, retrospectively from repository sources. This is the documentation date, not an invented original decision date.
 

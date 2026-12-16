@@ -41,7 +41,7 @@ YAML and compiled test classes are inputs. JSON and Surefire reports are file ou
 | Engine | Scope, ordered execution, waiting, capture and cleanup lifecycle | [ScenarioEngine](../../idm-test-engine/src/main/java/com/idm/test/engine/ScenarioEngine.java) |
 | Value handling | Fixture generation, interpolation and restricted expression evaluation | [Engine source directory](../../idm-test-engine/src/main/java/com/idm/test/engine/) |
 | Step interface | Declare metadata and execute one operation | [StepType](../../idm-test-engine/src/main/java/com/idm/test/engine/spi/StepType.java) |
-| Steps | Adapt the LDAP, database, SOAP and REST/HTTP connectors to YAML (14 step types) | [Step implementations](../../idm-test-engine/src/main/java/com/idm/test/engine/steps/) |
+| Steps | Adapt the LDAP, database, SOAP, REST/HTTP, file and command connectors, and library functions, to YAML (20 step types) | [Step implementations](../../idm-test-engine/src/main/java/com/idm/test/engine/steps/) |
 | Core | Shared operation result/error model and polling utility | [Core sources](../../idm-test-core/src/main/java/com/idm/test/core/) |
 | Results | Scenario/step data and JSON serialization | [Result sources](../../idm-test-engine/src/main/java/com/idm/test/engine/result/) |
 
@@ -105,7 +105,7 @@ Resolved parameter values are included as resolved, except values under secret-l
 
 ## 7. Expressions and state isolation
 
-[ADR 0006](decisions/0006-restricted-expressions.md) describes whole-value Rhino ES6 expressions. Scope values become native JavaScript values, Java class access is denied, and each evaluation gets a new scope. There is no custom `dates` or `strings` helper object in the current implementation.
+[ADR 0006](decisions/0006-restricted-expressions.md) describes whole-value Rhino ES6 expressions. Scope values become native JavaScript values, Java class access is denied, and each evaluation gets a new scope. There is no custom `dates` or `strings` helper object in the current implementation. The workspace's own JavaScript functions (`functions/`, the `function.call` step) extend this: expression code still never reaches Java, and library code that uses Java runs only once approved on the machine ([ADR 0011](decisions/0011-user-functions.md)).
 
 Instruction observation stops runaway script loops at the configured threshold, defaulting to 100,000 instructions. Conversion guards reject cycles and overly deep/large structures. Tests exercise these controls. They are not OS isolation or a blanket upper bound on heap allocation and wall-clock time. Standard JS time and randomness remain possible, so “computes values” does not imply determinism.
 

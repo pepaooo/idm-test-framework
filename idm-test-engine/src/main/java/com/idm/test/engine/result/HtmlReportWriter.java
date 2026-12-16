@@ -223,6 +223,7 @@ public final class HtmlReportWriter {
                     html.append("<div class=\"message\">")
                             .append(esc(text(entry.message(), entry.messageDetail(), locale))).append("</div>");
                 }
+                EvidenceHtml.appendCalls(html, entry.functionCalls(), entry.status() != CleanupStatus.FAILED, locale);
                 html.append("</li>\n");
             }
             html.append("</ul>\n");

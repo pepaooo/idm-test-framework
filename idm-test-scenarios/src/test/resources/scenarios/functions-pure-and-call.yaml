@@ -1,0 +1,45 @@
+name: User functions in a scenario
+description: >
+  A pure library function in set:, a function.call of one that uses java.time, and an action field that calls
+  such a function; the directory entry carries all three results
+
+fixtures:
+  user:
+    generate: random-user
+
+steps:
+  - set:
+      description: Derive the login name with a pure library function
+      login: "js:{ loginName(user.firstName, user.lastName) }"
+
+  - function.call:
+      description: Build the tag with a library function that uses java.time
+      function: startYear
+      args: [ "HR-" ]
+      as: tag
+
+  - ldap.create:
+      description: "Create ${user.userId}, setting the employee type from a Java-using function in the field"
+      dn: "cn=${user.userId},ou=users"
+      as: createdDn
+      attributes:
+        cn: "${user.userId}"
+        sn: "${user.lastName}"
+        givenName: "${user.firstName}"
+        mail: "${user.email}"
+        description: "${login}"
+        title: "${tag}"
+        employeeType: "js:{ startYear('HR-') }"
+
+  - ldap.verify:
+      description: The entry carries what the functions returned
+      dn: "${createdDn}"
+      expect:
+        description: "${login}"
+        title: "${tag}"
+        employeeType: "${tag}"
+
+cleanup:
+  - ldap.delete:
+      description: Remove the test entry
+      dn: "${createdDn}"

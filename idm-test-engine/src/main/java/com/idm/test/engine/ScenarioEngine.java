@@ -2,6 +2,9 @@ package com.idm.test.engine;
 
 import com.idm.test.core.engine.TestExecutor;
 import com.idm.test.engine.expr.ExpressionEvaluator;
+import com.idm.test.engine.functions.FunctionEnvironment;
+import com.idm.test.engine.functions.TrustedEvaluator;
+import com.idm.test.engine.functions.TrustedFields;
 import com.idm.test.engine.i18n.KeyedArgumentException;
 import com.idm.test.engine.i18n.Messages;
 import com.idm.test.engine.model.Scenario;
@@ -9,6 +12,7 @@ import com.idm.test.engine.model.StepSpec;
 import com.idm.test.engine.model.WaitSpec;
 import com.idm.test.engine.result.CleanupResult;
 import com.idm.test.engine.result.ResultText;
+import com.idm.test.engine.result.Secrets;
 import com.idm.test.engine.result.SecretValues;
 import com.idm.test.engine.result.CleanupStatus;
 import com.idm.test.engine.result.ScenarioResult;
@@ -16,6 +20,7 @@ import com.idm.test.engine.result.StepResult;
 import com.idm.test.engine.spi.DeferredExpression;
 import com.idm.test.engine.spi.Evidence;
 import com.idm.test.engine.spi.FailureKind;
+import com.idm.test.engine.spi.FunctionEvidence;
 import com.idm.test.engine.spi.Message;
 import com.idm.test.engine.spi.RunListener;
 import com.idm.test.engine.spi.StepContext;
@@ -73,6 +78,8 @@ public final class ScenarioEngine {
     private final ExpressionEvaluator evaluator;
     private final SecretValues secretValues;
     private final ResultText masked;
+    private final FunctionEnvironment functions;
+    private final TrustedEvaluator trustedEvaluator;
 
     public ScenarioEngine(
             Map<String, StepType> registry,
@@ -97,6 +104,25 @@ public final class ScenarioEngine {
             Duration defaultPoll,
             ExpressionEvaluator evaluator,
             SecretValues secretValues) {
+        this(registry, fixtures, executor, defaultTimeout, defaultPoll, evaluator, secretValues,
+                FunctionEnvironment.pureOnly(evaluator.library()));
+    }
+
+    /**
+     * @param functions what library functions called from {@code js:{ }} in {@code set:} values and the fields of
+     *                  non-retryable steps run with (ITF-97); only an approved library runs as trusted code
+     */
+    public ScenarioEngine(
+            Map<String, StepType> registry,
+            FixtureFactory fixtures,
+            TestExecutor executor,
+            Duration defaultTimeout,
+            Duration defaultPoll,
+            ExpressionEvaluator evaluator,
+            SecretValues secretValues,
+            FunctionEnvironment functions) {
+        this.functions = functions;
+        this.trustedEvaluator = new TrustedEvaluator(functions);
         this.secretValues = secretValues;
         this.masked = new ResultText(secretValues::mask);
         this.registry = registry;
@@ -318,7 +344,16 @@ public final class ScenarioEngine {
                 deferred.put(name, immediate.remove(name));
             }
         }
-        Map<String, Object> resolved = (Map<String, Object>) Interpolator.resolve(immediate, scope, evaluator);
+        // Only an action's fields may call Java functions: an assertion's values must not act (ITF-97).
+        TrustedFields trusted = type.retryable() ? null : TrustedFields.forStep(trustedEvaluator, functions);
+        Map<String, Object> resolved;
+        try {
+            resolved = (Map<String, Object>) Interpolator.resolve(immediate, scope, evaluator, trusted, "");
+        } catch (ExpressionEvaluator.ExpressionException e) {
+            return fieldFailed(e, trusted, index, step.type(), started, description);
+        }
+        List<FunctionEvidence> calls = trusted == null ? List.of() : trusted.calls();
+        collectCallSecrets(trusted);
         collectSecrets(null, resolved);
         deferred.forEach((name, value) -> resolved.put(name, defer(value, scope)));
 
@@ -326,8 +361,8 @@ public final class ScenarioEngine {
         Object asName = resolved.remove("as");
 
         if (wait != null && !type.retryable()) {
-            return failed(index, step.type(), reportable(resolved), started,
-                    Message.of("engine.step.waitNotRetryable", step.type()), description);
+            return failed(index, step.type(), reportable(type, resolved), started,
+                    Message.of("engine.step.waitNotRetryable", step.type()), description).withFunctionCalls(calls);
         }
 
         boolean captureRequested = asName != null;
@@ -335,10 +370,10 @@ public final class ScenarioEngine {
         if (wait == null) {
             StepOutcome outcome = type.execute(resolved, captureRequested, context);
             outcome = bind(scope, asName, outcome, step.type());
-            return new StepResult(index, step.type(), reportable(resolved), outcome.success(),
+            return new StepResult(index, step.type(), reportable(type, resolved), outcome.success(),
                     System.currentTimeMillis() - started, outcome.message(), null, null, description,
                     outcome.evidence(), key(outcome.detail()), args(outcome.detail()), kindOf(outcome), null,
-                    outcome.checks());
+                    outcome.checks(), null, calls);
         }
 
         AtomicInteger attempts = new AtomicInteger();
@@ -387,7 +422,7 @@ public final class ScenarioEngine {
 
         if (stopped.get()) {
             StepOutcome lastTry = last.get();
-            return new StepResult(index, step.type(), reportable(resolved), false,
+            return new StepResult(index, step.type(), reportable(type, resolved), false,
                     System.currentTimeMillis() - started, Messages.english(STOPPED), attempts.get(), waitedMillis,
                     description, lastTry == null ? null : lastTry.evidence(), key(STOPPED), args(STOPPED),
                     FailureKind.SETUP.name(), waitHistory, lastTry == null ? null : lastTry.checks());
@@ -424,7 +459,7 @@ public final class ScenarioEngine {
         // The kind stays the last outcome's through the suffixes above; no outcome at all means
         // the step never got an answer, a setup problem.
         String kind = success ? null : outcome == null ? FailureKind.SETUP.name() : kindOf(outcome);
-        return new StepResult(index, step.type(), reportable(resolved), success, elapsed, message,
+        return new StepResult(index, step.type(), reportable(type, resolved), success, elapsed, message,
                 attempts.get(), waitedMillis, description, outcome == null ? null : outcome.evidence(),
                 key(detail), args(detail), kind, waitHistory, outcome == null ? null : outcome.checks());
     }
@@ -477,6 +512,43 @@ public final class ScenarioEngine {
         return new StepResult(index, type, params, false, System.currentTimeMillis() - started,
                 Messages.english(detail), null, null, description, null, key(detail), args(detail),
                 FailureKind.SETUP.name());
+    }
+
+    /**
+     * The failed result of a step whose field could not be evaluated, with the function calls its fields made, when
+     * the failure is a trusted field's ({@code engine.expr.inField}); otherwise {@code e} is rethrown, and reported
+     * as any other exception.
+     */
+    private StepResult fieldFailed(ExpressionEvaluator.ExpressionException e, TrustedFields trusted, int index,
+                                   String type, long started, String description) {
+        if (!fieldFailure(e, trusted)) {
+            throw e;
+        }
+        collectCallSecrets(trusted);
+        return failed(index, type, Map.of(), started, e.detail(), description).withFunctionCalls(trusted.calls());
+    }
+
+    /**
+     * Adds to the run's secret values what each field call returned for a field whose path has a secret-looking
+     * name ({@code password}, {@code attributes.userPassword}): also when a later field failed, so the step's
+     * failure message and evidence are masked.
+     */
+    private void collectCallSecrets(TrustedFields trusted) {
+        if (trusted == null) {
+            return;
+        }
+        trusted.results().forEach(call -> {
+            // Wider than a resolved value's password-key rule: a value a library function generated for any
+            // secret-looking field (userPassword, apiToken) is masked by value too, as its evidence is.
+            if (FunctionEvidence.secretField(call.getKey())) {
+                collectSecrets("password", call.getValue());
+            }
+        });
+    }
+
+    /** Whether {@code e} is a trusted field's failure ({@code engine.expr.inField}), which names the field. */
+    private static boolean fieldFailure(ExpressionEvaluator.ExpressionException e, TrustedFields trusted) {
+        return trusted != null && e.detail() != null && "engine.expr.inField".equals(e.detail().key());
     }
 
     /** A failure the engine records as a setup problem, with the evidence it has, if any. */
@@ -535,10 +607,10 @@ public final class ScenarioEngine {
     }
 
     /** Resolved parameters as the results record them: deferred expressions as their source text. */
-    private static Map<String, Object> reportable(Map<String, Object> resolved) {
+    private static Map<String, Object> reportable(StepType type, Map<String, Object> resolved) {
         Map<String, Object> report = new LinkedHashMap<>();
         resolved.forEach((name, value) -> report.put(name, reportableValue(value)));
-        return report;
+        return type.recordedParams(report);
     }
 
     private static Object reportableValue(Object value) {
@@ -558,17 +630,25 @@ public final class ScenarioEngine {
     private StepResult runSet(StepSpec step, int index, Map<String, Object> scope, long started,
                               String description) {
         Map<String, Object> bound = new LinkedHashMap<>();
+        TrustedFields trusted = TrustedFields.forStep(trustedEvaluator, functions);
 
         for (Map.Entry<String, Object> entry : withoutDescription(step.params()).entrySet()) {
-            Object value = Interpolator.resolve(entry.getValue(), scope, evaluator);
+            Object value;
+            try {
+                value = Interpolator.resolve(entry.getValue(), scope, evaluator, trusted, "set: " + entry.getKey());
+            } catch (ExpressionEvaluator.ExpressionException e) {
+                return fieldFailed(e, trusted, index, SET_STEP, started, description);
+            }
             collectSecrets(entry.getKey(), value);
             scope.put(entry.getKey(), value);
             bound.put(entry.getKey(), value);
         }
 
+        collectCallSecrets(trusted);
         Message message = Message.of("engine.set.bound", bound.keySet());
         return new StepResult(index, SET_STEP, bound, true, System.currentTimeMillis() - started,
-                Messages.english(message), null, null, description, null, key(message), args(message));
+                Messages.english(message), null, null, description, null, key(message), args(message))
+                .withFunctionCalls(trusted.calls());
     }
 
     /**
@@ -586,9 +666,10 @@ public final class ScenarioEngine {
      *
      * @return {@code outcome} unchanged when there is nothing to bind or it was already a
      * failure; a failure outcome when {@code as:} was declared but {@code outcome.value()} was
-     * null; otherwise {@code outcome} unchanged, after binding its value into {@code scope}
+     * null; otherwise {@code outcome} unchanged, after binding its value into {@code scope}; a function call's
+     * value bound under a secret-looking name is added to the run's secret values and its evidence result masked
      */
-    private static StepOutcome bind(
+    private StepOutcome bind(
             Map<String, Object> scope, Object asName, StepOutcome outcome, String stepType) {
         if (asName == null || outcome == null || !outcome.success()) {
             return outcome;
@@ -599,6 +680,14 @@ public final class ScenarioEngine {
                     .withChecks(outcome.checks());
         }
         scope.put(String.valueOf(asName), outcome.value());
+        if (outcome.evidence() instanceof FunctionEvidence call && Secrets.isSecret(String.valueOf(asName))) {
+            // A secret a function returned (as: password) is masked as a set: value is: by value in every
+            // later report, and in this call's own evidence.
+            collectSecrets("password", outcome.value());
+            return outcome.withEvidence(new FunctionEvidence(call.function(), call.file(), call.field(),
+                    call.expression(), call.args(), Secrets.MASK, call.log(), call.durationMillis(), call.timedOut(),
+                    call.error(), call.location(), call.libraryHash()));
+        }
         return outcome;
     }
 
@@ -637,15 +726,21 @@ public final class ScenarioEngine {
             StepSpec entry = cleanup.get(i);
             Map<String, Object> params = new LinkedHashMap<>();
             withoutDescription(entry.params()).forEach((name, value) -> params.put(name, resolvedOrRaw(value, scope)));
-            skipped.add(new CleanupResult(i, entry.type(), params, CleanupStatus.SKIPPED, 0,
+            StepType type = registry.get(entry.type());
+            skipped.add(new CleanupResult(i, entry.type(), type == null ? params : type.recordedParams(params),
+                    CleanupStatus.SKIPPED, 0,
                     Messages.english(STOPPED), describe(entry, scope), key(STOPPED), args(STOPPED), null));
         }
         return skipped;
     }
 
+    private Set<String> libraryNames() {
+        return evaluator.library().functionNames();
+    }
+
     /** {@code value} resolved with {@code scope} when every reference is bound and resolving succeeds, else as written. */
     private Object resolvedOrRaw(Object value, Map<String, Object> scope) {
-        if (!scope.keySet().containsAll(Interpolator.references(value))) {
+        if (!scope.keySet().containsAll(Interpolator.references(value, libraryNames()))) {
             return value;
         }
         try {
@@ -660,7 +755,7 @@ public final class ScenarioEngine {
             StepSpec entry, int index, Map<String, Object> scope, StepContext scenarioContext, long started) {
         StepContext context = scenarioContext.forStep();
 
-        Set<String> unbound = new TreeSet<>(Interpolator.references(withoutDescription(entry.params())));
+        Set<String> unbound = new TreeSet<>(Interpolator.references(withoutDescription(entry.params()), libraryNames()));
         unbound.removeAll(scope.keySet());
         if (!unbound.isEmpty()) {
             return cleanupResult(index, entry.type(), CleanupStatus.SKIPPED, started,
@@ -675,15 +770,29 @@ public final class ScenarioEngine {
                     Message.of("engine.step.unknownType", entry.type(), new TreeSet<>(registry.keySet())), description);
         }
 
-        Map<String, Object> resolved =
-                (Map<String, Object>) Interpolator.resolve(withoutDescription(entry.params()), scope, evaluator);
+        // An action's fields may call Java functions here too, as in steps: (ITF-97).
+        TrustedFields trusted = type.retryable() ? null : TrustedFields.forStep(trustedEvaluator, functions);
+        Map<String, Object> resolved;
+        try {
+            resolved = (Map<String, Object>) Interpolator.resolve(withoutDescription(entry.params()), scope,
+                    evaluator, trusted, "");
+        } catch (ExpressionEvaluator.ExpressionException e) {
+            if (!fieldFailure(e, trusted)) {
+                throw e;
+            }
+            collectCallSecrets(trusted);
+            return cleanupResult(index, entry.type(), CleanupStatus.FAILED, started, e.detail(), description)
+                    .withFunctionCalls(trusted.calls());
+        }
+        collectCallSecrets(trusted);
         collectSecrets(null, resolved);
         StepOutcome outcome = type.execute(resolved, false, context);
 
-        return new CleanupResult(index, entry.type(), resolved,
+        return new CleanupResult(index, entry.type(), type.recordedParams(resolved),
                 outcome.success() ? CleanupStatus.SUCCEEDED : CleanupStatus.FAILED,
                 System.currentTimeMillis() - started, outcome.message(), description,
-                key(outcome.detail()), args(outcome.detail()), cleanupKind(outcome.success()));
+                key(outcome.detail()), args(outcome.detail()), cleanupKind(outcome.success()),
+                trusted == null ? List.of() : trusted.calls());
     }
 
     /** A cleanup entry's result with no parameters recorded, its message by key. */
@@ -714,7 +823,7 @@ public final class ScenarioEngine {
      */
     private String describe(StepSpec step, Map<String, Object> scope) {
         Object raw = step.params().get(DESCRIPTION);
-        if (raw != null && scope.keySet().containsAll(Interpolator.references(raw))) {
+        if (raw != null && scope.keySet().containsAll(Interpolator.references(raw, libraryNames()))) {
             try {
                 return resolvedDescription(step, scope);
             } catch (RuntimeException e) {
@@ -727,7 +836,8 @@ public final class ScenarioEngine {
     /** The description resolved with {@code scope}, or null. Throws when a reference can't be resolved. */
     private String resolvedDescription(StepSpec step, Map<String, Object> scope) {
         Object value = step.params().get(DESCRIPTION);
-        return value == null ? null : String.valueOf(Interpolator.resolve(value, scope, evaluator));
+        // A pure place: a description must never act, so a library function that uses Java is refused here.
+        return value == null ? null : String.valueOf(Interpolator.resolve(value, scope, evaluator, null, DESCRIPTION));
     }
 
     private static Map<String, Object> withoutDescription(Map<String, Object> params) {

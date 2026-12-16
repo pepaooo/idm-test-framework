@@ -146,6 +146,27 @@ describe('Finding panel', () => {
     expect(box.querySelector('pre')!.textContent).toContain('Authorization: ***');
   });
 
+  it('shows the library calls of the step\'s fields before its own evidence, as text', async () => {
+    const server = runServer();
+    render(<Workbench workspace={WORKSPACE} lockWait={10} />);
+    const withCalls = findingStep({
+      functionCalls: [{
+        kind: 'function', function: 'loginName', file: 'naming.js', field: 'dn', expression: "js:{ 'cn=' + loginName('<b>a', 'b') }",
+        args: ['<b>a', 'b'], result: '<b>ab', log: null, durationMillis: 3, timedOut: false, error: null, location: null, libraryHash: 'f'.repeat(64),
+      }],
+    });
+    await runWith(server, [step(0, 'ldap.create'), withCalls]);
+    const evidence = finding().querySelector('pre')!.textContent!;
+    expect(evidence.split('\n').slice(0, 4)).toEqual([
+      "dn ← js:{ 'cn=' + loginName('<b>a', 'b') }",
+      '  loginName · naming.js · 0 s',
+      '  args: ["<b>a","b"]',
+      '  result: "<b>ab"',
+    ]);
+    expect(evidence).toContain('read cn=u123,ou=users');
+    expect(finding().querySelector('b')).toBeNull();
+  });
+
   it('Rerun as is runs exactly that scenario again without saving', async () => {
     const server = runServer();
     render(<Workbench workspace={WORKSPACE} lockWait={10} />);

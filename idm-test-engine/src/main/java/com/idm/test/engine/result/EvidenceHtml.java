@@ -4,6 +4,7 @@ import com.idm.test.engine.spi.JsonMappers;
 import com.idm.test.engine.spi.CommandEvidence;
 import com.idm.test.engine.spi.Evidence;
 import com.idm.test.engine.spi.FileEvidence;
+import com.idm.test.engine.spi.FunctionEvidence;
 import com.idm.test.engine.spi.HttpEvidence;
 import com.idm.test.engine.spi.LdapEvidence;
 import com.idm.test.engine.spi.SqlEvidence;
@@ -34,15 +35,31 @@ final class EvidenceHtml {
 
     static void append(StringBuilder html, StepResult step, Locale locale) {
         Evidence evidence = step.evidence();
-        if (evidence == null) {
+        if (evidence == null && step.functionCalls().isEmpty()) {
             html.append("<div class=\"evidence\"></div>\n");
             return;
         }
-        html.append("<details class=\"evidence\"").append(step.success() ? "" : " open")
+        // The calls its fields made come first: they ran before the step's own action (ITF-97).
+        appendCalls(html, step.functionCalls(), step.success(), locale);
+        if (evidence != null) {
+            appendOne(html, evidence, step.success(), step.attempts() != null && step.attempts() > 1, locale);
+        }
+    }
+
+    /** The calls a step's or cleanup entry's fields made, each as its own evidence block, open when it failed. */
+    static void appendCalls(StringBuilder html, List<FunctionEvidence> calls, boolean success, Locale locale) {
+        for (FunctionEvidence call : calls) {
+            appendOne(html, call, success && call.error() == null, false, locale);
+        }
+    }
+
+    private static void appendOne(StringBuilder html, Evidence evidence, boolean closed, boolean lastAttempt,
+                                  Locale locale) {
+        html.append("<details class=\"evidence\"").append(closed ? "" : " open")
                 .append("><summary>")
                 .append(label("evidence.title", locale)).append(" <span class=\"muted\">")
                 .append(esc(summary(evidence, locale)));
-        if (step.attempts() != null && step.attempts() > 1) {
+        if (lastAttempt) {
             html.append(" ").append(label("evidence.lastAttempt", locale));
         }
         html.append("</span></summary>\n");
@@ -52,6 +69,7 @@ final class EvidenceHtml {
             case LdapEvidence ldap -> appendLdap(html, ldap, locale);
             case FileEvidence file -> appendFile(html, file, locale);
             case CommandEvidence command -> appendCommand(html, command, locale);
+            case FunctionEvidence call -> appendFunction(html, call, locale);
         }
         html.append("</details>\n");
     }
@@ -72,6 +90,7 @@ final class EvidenceHtml {
             case LdapEvidence ldap -> ldapSummary(ldap, locale);
             case FileEvidence file -> fileSummary(file, locale);
             case CommandEvidence command -> commandSummary(command, locale);
+            case FunctionEvidence call -> functionSummary(call, locale);
         };
     }
 
@@ -192,6 +211,43 @@ final class EvidenceHtml {
         }
         return summary + label("evidence.command.exit", locale, String.valueOf(command.exitCode())) + " · "
                 + duration(command.durationMillis() == null ? 0 : command.durationMillis(), locale);
+    }
+
+    private static String functionSummary(FunctionEvidence call, Locale locale) {
+        String summary = label("evidence.function", locale) + " · " + call.function();
+        if (call.field() != null) {
+            summary += " · " + call.field();
+        }
+        if (call.timedOut()) {
+            return summary + " · " + label("evidence.function.timedOut", locale, duration(call.durationMillis(), locale));
+        }
+        return summary + " · " + duration(call.durationMillis(), locale)
+                + (call.error() != null ? " · " + label("evidence.function.failed", locale) : "");
+    }
+
+    private static void appendFunction(StringBuilder html, FunctionEvidence call, Locale locale) {
+        html.append("<div class=\"dn\">").append(esc(call.function()));
+        if (call.file() != null) {
+            html.append(" · ").append(esc(label("evidence.function.file", locale, call.file())));
+        }
+        html.append(" · ").append(esc(duration(call.durationMillis(), locale))).append("</div>\n");
+        if (call.field() != null) {
+            html.append("<div class=\"more\">").append(esc(call.field())).append(" ← </div><pre>")
+                    .append(esc(call.expression() == null ? "" : call.expression())).append("</pre>\n");
+        }
+        if (!call.args().isEmpty()) {
+            html.append("<div class=\"more\">").append(esc(label("evidence.function.args", locale)))
+                    .append("</div><pre>").append(esc(pretty(call.args()))).append("</pre>\n");
+        }
+        if (call.result() != null) {
+            html.append("<div class=\"more\">").append(esc(label("evidence.function.result", locale)))
+                    .append("</div><pre>").append(esc(pretty(call.result()))).append("</pre>\n");
+        }
+        appendStream(html, label("evidence.function.log", locale), call.log());
+        if (call.error() != null) {
+            appendStream(html, label("evidence.function.error", locale), call.error()
+                    + (call.location() != null ? "\n" + label("evidence.function.location", locale, call.location()) : ""));
+        }
     }
 
     private static void appendCommand(StringBuilder html, CommandEvidence command, Locale locale) {

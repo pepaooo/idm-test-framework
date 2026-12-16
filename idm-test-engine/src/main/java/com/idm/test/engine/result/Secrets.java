@@ -1,5 +1,7 @@
 package com.idm.test.engine.result;
 
+import com.idm.test.engine.spi.FunctionEvidence;
+
 import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -84,14 +86,21 @@ public final class Secrets {
         return new StepResult(step.index(), step.type(), byKey(step.resolvedParams()), step.success(),
                 step.durationMillis(), step.message(), step.attempts(), step.waitedMillis(), step.description(),
                 step.evidence(), step.messageKey(), step.messageArgs(), step.failureKind(), step.waitHistory(),
-                step.checks(), step.section());
+                step.checks(), step.section(), fieldMasked(step.functionCalls()));
     }
 
     /** {@code entry} with its resolved parameters masked by key, as in {@link #paramsMasked(ScenarioResult)}. */
     public static CleanupResult paramsMasked(CleanupResult entry) {
         return new CleanupResult(entry.index(), entry.type(), byKey(entry.resolvedParams()), entry.status(),
                 entry.durationMillis(), entry.message(), entry.description(), entry.messageKey(),
-                entry.messageArgs(), entry.failureKind());
+                entry.messageArgs(), entry.failureKind(), fieldMasked(entry.functionCalls()));
+    }
+
+    /** Field calls with those made for a secret-looking field masked, as {@link FunctionEvidence#inField} does. */
+    private static List<FunctionEvidence> fieldMasked(List<FunctionEvidence> calls) {
+        return calls.stream()
+                .map(call -> call.field() == null ? call : call.inField(call.field(), call.expression()))
+                .toList();
     }
 
     @SuppressWarnings("unchecked")

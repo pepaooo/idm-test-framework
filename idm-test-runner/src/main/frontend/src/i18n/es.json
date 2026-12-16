@@ -404,5 +404,20 @@
   "ui.tree.showCases": "Mostrar los casos de prueba de {name}",
   "ui.tree.cases": "Casos de prueba de {name}",
   "ui.tree.runCase": "Ejecutar {name}",
-  "ui.run.setupTag": "preparación"
+  "ui.run.setupTag": "preparación",
+  "ui.functions.title": "Funciones",
+  "ui.functions.state.approved": "Aprobada en este equipo: las funciones se ejecutan exactamente como se muestran.",
+  "ui.functions.state.notApproved": "No aprobada en este equipo: los pasos function.call y Java en valores js:{ } no se ejecutan hasta que apruebe la biblioteca.",
+  "ui.functions.files": "Archivos de la biblioteca",
+  "ui.functions.jars": "JAR (functions/lib)",
+  "ui.functions.javaClasses": "Clases Java permitidas",
+  "ui.functions.settings": "Configuración (tal como está escrita)",
+  "ui.functions.hash": "Hash de la biblioteca",
+  "ui.functions.none": "ninguno",
+  "ui.functions.size": "{n} bytes",
+  "ui.functions.readOnly": "La biblioteca es la carpeta functions/ y la configuración idm.test.functions del perfil, compartidas mediante Git; edite los archivos en el árbol. Un ${NAME} es un secreto, que se lee cuando una función se ejecuta. Cualquier cambio necesita una nueva aprobación.",
+  "ui.functions.approveHint": "Apruebe solo una biblioteca que haya leído: sus funciones y JAR se ejecutan en este equipo, como usted, con esta configuración.",
+  "ui.functions.abandoned.label": "Llamada aún en ejecución",
+  "ui.functions.abandoned": "{function}, llamada por la ejecución {run}, sigue en ejecución tras su tiempo límite (desde {since}): ninguna llamada a funciones se ejecuta hasta que termine. Reinicie idmtest ui para detenerla.",
+  "ui.tree.jar": "Un JAR para las funciones: se lista, no se abre"
 }

@@ -41,7 +41,7 @@ class InitCommandTest {
             List<String> files = walk.filter(Files::isRegularFile)
                     .map(p -> target.relativize(p).toString().replace('\\', '/')).sorted().toList();
             assertThat(files).containsExactly(".gitignore", "README.md", "config/application-lab.yml",
-                    "drivers/README.md", "scenarios/example.yaml", "secrets.env.example");
+                    "drivers/README.md", "functions/README.md", "scenarios/example.yaml", "secrets.env.example");
         }
         assertThat(Files.readAllLines(target.resolve(".gitignore"))).contains("secrets.env", "reports/");
         assertThat(output()).contains("created scenarios/example.yaml", "workspace ready: " + target);
@@ -52,6 +52,17 @@ class InitCommandTest {
             assertThatCode(() -> EngineFactory.validator(StepRegistry.forValidation())
                     .validate(scenario, "example.yaml")).doesNotThrowAnyException();
         }
+    }
+
+    @Test
+    @DisplayName("Should explain the functions folder in functions/README.md, which the library does not load")
+    void testInitWritesFunctionsReadme(@TempDir Path temp) throws Exception {
+        InitCommand.run(temp, out);
+
+        String readme = Files.readString(temp.resolve("functions/README.md"));
+        assertThat(readme).contains("lib/", "idmtest functions approve", "idm.test.functions.settings");
+        assertThat(output()).contains("created functions/README.md");
+        assertThat(com.idm.test.wiring.FunctionSources.fromDirectory(temp.resolve("functions"))).isEmpty();
     }
 
     @Test

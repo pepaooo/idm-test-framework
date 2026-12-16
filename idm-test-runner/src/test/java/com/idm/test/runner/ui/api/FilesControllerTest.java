@@ -132,6 +132,22 @@ class FilesControllerTest {
     }
 
     @Test
+    @DisplayName("A library file in functions/ saves over its version, and answers 409 over an old one")
+    void testFunctionFileStaleVersionRejected() throws Exception {
+        Files.createDirectories(ws.resolve("functions"));
+        Files.writeString(ws.resolve("functions/naming.js"), "function a() {}\n");
+        String version = json(get("functions/naming.js")).get("version").asString();
+        Response saved = put("functions/naming.js", "function a() { return 1; }\n", version);
+        assertThat(saved.status()).as(saved.body()).isEqualTo(200);
+
+        Response conflict = put("functions/naming.js", "function a() { return 2; }\n", version);
+
+        assertThat(conflict.status()).isEqualTo(409);
+        assertThat(json(conflict).get("key").asString()).isEqualTo("ui.file.changed");
+        assertThat(Files.readString(ws.resolve("functions/naming.js"))).isEqualTo("function a() { return 1; }\n");
+    }
+
+    @Test
     @DisplayName("CRLF and a BOM sent in the content are written and read back byte for byte")
     void testSaveKeepsLineEndings() throws Exception {
         String content = "﻿name: windows\r\nsteps:\r\n  - type: x\r\n";

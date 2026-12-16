@@ -256,7 +256,6 @@ Commit messages put the id on its own line before the trailers.
   public final class TrustedEvaluator {
       public TrustedEvaluator(FunctionEnvironment environment);
       public TrustedResult call(String function, List<Object> args, Duration timeout);
-      public TrustedResult evaluate(String expression, Map<String, Object> variables, Duration timeout);
   }
   public final class AbandonedCalls {               // one per process
       public record Abandoned(String function, String runLabel, Instant since) {}
@@ -381,10 +380,23 @@ Commit messages put the id on its own line before the trailers.
     plus a constructor with the old 16 parameters.
   - `ScenarioEngine` gains a constructor parameter `FunctionEnvironment functions` (old constructors pass
     `FunctionEnvironment.pureOnly(evaluator.library())`).
-- **Rule:**
-  - A `js:{ }` in a trusted place is evaluated by `TrustedEvaluator.evaluate` **only when** its free names
-    include a library function **and** `environment.approved()`.
-  - Otherwise it is evaluated in pure mode exactly as today.
+- **Rule (Ruling 8: the trust boundary passes plain data only):**
+  - Every `js:{ }` is evaluated by the pure `ExpressionEvaluator`, with its helpers, `encrypt`, instruction
+    budget and recursion limit, in every place.
+  - In a trusted place, when `environment.approved()`, each library function name in the expression's scope
+    is bound to a **bridge** instead of its pure definition. Calling a bridge does four things:
+    1. it converts the JS arguments with `JsValues.fromJs` (plain data);
+    2. it calls `TrustedEvaluator.call(name, args, environment.timeout())`;
+    3. it records one `FunctionEvidence` (field path, the expression as written, function, args masked by
+       parameter name, result, log, duration, error, location);
+    4. it returns the result through `JsValues.toJs`.
+
+    A failed call throws an `ExpressionException` carrying the call's message, so the field fails.
+    Expression code itself never runs in the trusted Context.
+  - `ExpressionEvaluator` gains an overload that takes a `Map<String, Function>`-style set of bridges, or
+    an equivalent hook; it is the implementer's choice, but it must stay Spring-free and leave pure use
+    unchanged.
+  - An unapproved library, or a pure place, keeps the pure definitions. That is exactly today's behaviour.
   - In a trusted place with an unapproved library, a Java refusal is rethrown with
     `engine.expr.functionNotApproved` (function): *"`{0}` uses Java; the function library is not approved
     on this machine (`idmtest functions approve`)"*.
@@ -405,6 +417,11 @@ Commit messages put the id on its own line before the trailers.
     `engine.expr.functionNotApproved`;
   - `expressionWithoutLibraryKeepsBudget`: `js:{ while(true){} }` in an action field gives
     `engine.expr.tooLong`, not a timeout;
+  - `helpersStillWorkBesideBridges`: `js:{ containsAll(list, [nextId()]) }` and `encrypt` with a bridged
+    call in an action field both work (Ruling 5);
+  - `expressionCannotReachSettingsOrJava`: in an approved action field, `js:{ settings }` and
+    `js:{ java.time.LocalDate.now() }` fail as in pure mode, and passing a callback to a bridged function
+    gives `engine.function.argNotPlain`;
   - `failedFieldStopsBeforeAction`: the action's test step is never invoked, and the message names the
     field;
   - `resultsJsonOmitsEmptyFunctionCalls`.

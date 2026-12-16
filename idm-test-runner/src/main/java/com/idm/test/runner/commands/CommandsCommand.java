@@ -156,22 +156,7 @@ public final class CommandsCommand {
 
     /** The profile's commands and declared hosts as a run binds them. */
     public static Bound loadAll(Workspace workspace, String profile) {
-        Map<String, String> secrets = SecretsEnv.read(workspace.secretsFile());
-        List<String> args = new ArrayList<>(List.of(RunnerSettings.commandLineArgs(profile, null)));
-        args.add("--spring.main.lazy-initialization=true");
-        args.add("--spring.main.banner-mode=off");
-        args.add("--logging.level.root=OFF");
-        args.add("--logging.file.name=");
-        args.add("--logging.file.path=");
-        args.add("--logging.config=");
-        try (ConfigurableApplicationContext context = new SpringApplicationBuilder(RunnerApplication.class)
-                .web(WebApplicationType.NONE)
-                .lazyInitialization(true)
-                .registerShutdownHook(false)
-                .logStartupInfo(false)
-                .properties(RunnerSettings.defaultProperties(workspace))
-                .initializers(new SecretsInitializer(secrets))
-                .run(args.toArray(String[]::new))) {
+        try (ConfigurableApplicationContext context = settingsContext(workspace, profile)) {
             CommandConnector connector = context.getBean(CommandConnector.class);
             Map<String, RegisteredCommand> commands = new LinkedHashMap<>();
             for (String name : connector.commandNames()) {
@@ -183,6 +168,29 @@ public final class CommandsCommand {
             }
             return new Bound(commands, hosts);
         }
+    }
+
+    /**
+     * A quiet, lazy Spring context with the profile's settings as a run binds them: the same settings files,
+     * {@code secrets.env} and configuration, logging off. The caller closes it.
+     */
+    public static ConfigurableApplicationContext settingsContext(Workspace workspace, String profile) {
+        Map<String, String> secrets = SecretsEnv.read(workspace.secretsFile());
+        List<String> args = new ArrayList<>(List.of(RunnerSettings.commandLineArgs(profile, null)));
+        args.add("--spring.main.lazy-initialization=true");
+        args.add("--spring.main.banner-mode=off");
+        args.add("--logging.level.root=OFF");
+        args.add("--logging.file.name=");
+        args.add("--logging.file.path=");
+        args.add("--logging.config=");
+        return new SpringApplicationBuilder(RunnerApplication.class)
+                .web(WebApplicationType.NONE)
+                .lazyInitialization(true)
+                .registerShutdownHook(false)
+                .logStartupInfo(false)
+                .properties(RunnerSettings.defaultProperties(workspace))
+                .initializers(new SecretsInitializer(secrets))
+                .run(args.toArray(String[]::new));
     }
 
     /** The definition as written: {@code ${NAME}} shown as the name, environment by name only. */
@@ -210,7 +218,12 @@ public final class CommandsCommand {
     }
 
     private static boolean ask(String name, BufferedReader in, PrintStream out, Locale locale) {
-        out.print(text(Message.of("runner.commands.ask", name), locale));
+        return confirm(text(Message.of("runner.commands.ask", name), locale), in, out);
+    }
+
+    /** Prints {@code prompt} and reads a line: yes in English or Spanish is true; anything else, or no input, false. */
+    public static boolean confirm(String prompt, BufferedReader in, PrintStream out) {
+        out.print(prompt);
         out.flush();
         try {
             String answer = in.readLine();
@@ -225,7 +238,8 @@ public final class CommandsCommand {
         }
     }
 
-    private static Locale locale(String tag) {
+    /** The language of {@code --locale}, English when not given; an unsupported one is a usage error. */
+    public static Locale locale(String tag) {
         if (tag == null) {
             return Locale.ENGLISH;
         }

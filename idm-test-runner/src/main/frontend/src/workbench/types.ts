@@ -15,7 +15,8 @@ export interface TreeNode {
   name: string;
   path: string;
   dir: boolean;
-  kind: 'scenario' | 'config' | 'secrets' | 'other' | null;
+  /** `function`: a library file under functions/; `jar`: a JAR in functions/lib/, listed but never opened. */
+  kind: 'scenario' | 'config' | 'function' | 'jar' | 'secrets' | 'other' | null;
   lastResult: 'passed' | 'finding' | 'setup' | null;
   children: TreeNode[] | null;
   /** The test cases of a group file, in file order; null (or absent) for any other file. */
@@ -64,11 +65,20 @@ export interface DiffViewProps {
 }
 
 export function languageOf(path: string): string {
-  return /\.ya?ml$/i.test(path) ? 'yaml' : 'plaintext';
+  return /\.ya?ml$/i.test(path) ? 'yaml' : /\.js$/.test(path) ? 'javascript' : 'plaintext';
 }
 
-/** Whether `POST /api/validate` accepts the file: scenarios/**.y*ml and config/*.y*ml. */
+/** A function library file, as the library loads them: functions/**.js (functions/lib/ included), no dot-name. */
+export function isFunctionFile(path: string): boolean {
+  const parts = path.split('/');
+  return path.endsWith('.js') && parts.length >= 2 && parts[0] === 'functions' && !parts.some((part) => part.startsWith('.'));
+}
+
+/** Whether `POST /api/validate` accepts the file: scenarios/**.y*ml, config/*.y*ml and library files. */
 export function isValidatable(path: string): boolean {
+  if (isFunctionFile(path)) {
+    return true;
+  }
   if (!/\.ya?ml$/i.test(path)) {
     return false;
   }

@@ -404,5 +404,20 @@
   "ui.tree.showCases": "Show test cases of {name}",
   "ui.tree.cases": "Test cases of {name}",
   "ui.tree.runCase": "Run {name}",
-  "ui.run.setupTag": "setup"
+  "ui.run.setupTag": "setup",
+  "ui.functions.title": "Functions",
+  "ui.functions.state.approved": "Approved on this machine: the functions run exactly as shown.",
+  "ui.functions.state.notApproved": "Not approved on this machine: function.call steps and Java in js:{ } values do not run until you approve the library.",
+  "ui.functions.files": "Library files",
+  "ui.functions.jars": "JARs (functions/lib)",
+  "ui.functions.javaClasses": "Java classes allowed",
+  "ui.functions.settings": "Settings (as written)",
+  "ui.functions.hash": "Library hash",
+  "ui.functions.none": "none",
+  "ui.functions.size": "{n} bytes",
+  "ui.functions.readOnly": "The library is the functions/ folder and the profile's idm.test.functions settings, shared through Git; edit the files in the tree. A ${NAME} is a secret, read when a function runs. Any change needs a new approval.",
+  "ui.functions.approveHint": "Approve only a library you have read: its functions and JARs run on this computer, as you, with these settings.",
+  "ui.functions.abandoned.label": "Call still running",
+  "ui.functions.abandoned": "{function}, called by run {run}, is still running after its timeout (since {since}): no function call runs until it ends. Restart idmtest ui to stop it.",
+  "ui.tree.jar": "A JAR for the functions: listed, not opened"
 }

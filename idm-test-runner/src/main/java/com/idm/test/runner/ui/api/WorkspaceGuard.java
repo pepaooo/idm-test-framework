@@ -17,7 +17,7 @@ import java.util.List;
 /**
  * The workspace is the session's, shared by every tab: when one tab opens another workspace, a tab
  * still showing the first must not save, change the lab of, run or read the second without knowing.
- * So each request of a workspace-scoped endpoint ({@link #PATHS}: files, lab, runs, reports) says
+ * So each request of a workspace-scoped endpoint ({@link #PATHS}: files, lab, functions, runs, reports) says
  * which workspace it is for — header {@value #HEADER} (the URL-encoded path) on a fetch, query
  * parameter {@value #PARAMETER} where a browser cannot set headers (EventSource, a link) — and is
  * refused with 409 {@code ui.workspace.switched} when that is not the session's current workspace
@@ -32,7 +32,7 @@ public final class WorkspaceGuard implements HandlerInterceptor {
     public static final String PARAMETER = "workspace";
     /** The workspace-scoped paths, as Spring MVC path patterns. */
     public static final List<String> PATHS = List.of("/api/files", "/api/files/**", "/api/lab", "/api/lab/**",
-            "/api/runs", "/api/runs/**", "/reports/**");
+            "/api/functions", "/api/functions/**", "/api/runs", "/api/runs/**", "/reports/**");
 
     private final UiSession session;
 

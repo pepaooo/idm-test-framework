@@ -121,4 +121,10 @@ class JsReferencesTest {
         assertThat(JsReferences.freeNames("excludesAll(a, b) && sameMembers(a, b)"))
                 .containsExactlyInAnyOrder("a", "b");
     }
+
+    @Test
+    @DisplayName("console is a built-in, not a reference")
+    void testConsoleIsAGlobal() {
+        assertThat(JsReferences.freeNames("console.log(x), x")).containsExactly("x");
+    }
 }

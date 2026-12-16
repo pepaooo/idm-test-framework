@@ -21,8 +21,10 @@ import com.idm.test.engine.spi.DeferredExpression;
 import com.idm.test.engine.spi.FunctionApproval;
 import com.idm.test.engine.spi.FunctionEvidence;
 import com.idm.test.engine.spi.JsonMappers;
+import com.idm.test.engine.spi.RunListener;
 import com.idm.test.engine.spi.StepOutcome;
 import com.idm.test.engine.spi.StepType;
+import com.idm.test.engine.steps.FunctionCallStep;
 import com.idm.test.utils.data.TestDataGenerator;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -133,6 +135,7 @@ class ScenarioEngineFunctionsTest {
         registry.put("test.action", action());
         registry.put("test.check", check());
         registry.put("test.deferred", deferred());
+        registry.put(FunctionCallStep.NAME, new FunctionCallStep(environment));
         return new ScenarioEngine(registry, new FixtureFactory(new TestDataGenerator()), new TestExecutor(),
                 Duration.ofSeconds(2), Duration.ofMillis(50), new ExpressionEvaluator(keys, secrets, library), secrets,
                 environment);
@@ -452,6 +455,42 @@ class ScenarioEngineFunctionsTest {
             assertThat(call.expression()).isEqualTo("***");
         });
         assertThat(JsonMappers.builder().build().writeValueAsString(result)).doesNotContain("S3cretXyz");
+    }
+
+    @Test
+    @DisplayName("function.call captured under a secret-looking as: name is masked like a set: value")
+    void functionCallCapturedAsSecretMasked() throws Exception {
+        List<StepResult> reported = new ArrayList<>();
+        ScenarioEngine engine = approvedEngine();
+        ScenarioResult result = engine.run(scenario(
+                new StepSpec("function.call", params("function", "genPassword", "as", "password")),
+                new StepSpec("test.action", params("dn", "x", "note", "${password}"))), "f.yaml",
+                new RunListener() {
+                    @Override
+                    public void stepFinished(StepResult step) {
+                        reported.add(step);
+                    }
+                }, () -> false);
+
+        assertThat(result.success()).as(result.steps().toString()).isTrue();
+        assertThat(actions.get(0)).containsEntry("note", "Gen-S3cretXyz");
+        assertThat(result.steps().get(0).evidence()).isInstanceOfSatisfying(FunctionEvidence.class,
+                call -> assertThat(call.result()).isEqualTo("***"));
+        assertThat(JsonMappers.builder().build().writeValueAsString(result)).doesNotContain("S3cretXyz");
+        assertThat(JsonMappers.builder().build().writeValueAsString(reported)).doesNotContain("S3cretXyz");
+        assertThat(engine.secretValues().mask("Gen-S3cretXyz")).doesNotContain("S3cretXyz");
+    }
+
+    @Test
+    @DisplayName("function.call captured under an ordinary as: name shows its result")
+    void functionCallCapturedPlainShown() throws Exception {
+        ScenarioResult result = approvedEngine().run(scenario(
+                new StepSpec("function.call", params("function", "upper", "args", List.of("abc"), "as", "name"))),
+                "f.yaml");
+
+        assertThat(result.success()).as(result.steps().toString()).isTrue();
+        assertThat(result.steps().get(0).evidence()).isInstanceOfSatisfying(FunctionEvidence.class,
+                call -> assertThat(call.result()).isEqualTo("ABC"));
     }
 
     @Test

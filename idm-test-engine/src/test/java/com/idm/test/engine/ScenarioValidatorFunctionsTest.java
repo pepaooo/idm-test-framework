@@ -79,6 +79,24 @@ class ScenarioValidatorFunctionsTest {
     }
 
     @Test
+    void setNameEqualToLibraryFunctionIsRefused() {
+        Scenario scenario = scenario(Map.of(), List.of(new StepSpec("set",
+                new LinkedHashMap<>(Map.of("samAccountName", "x")))));
+
+        assertThatThrownBy(() -> validator.validate(scenario, "s.yaml"))
+                .isInstanceOf(ValidationException.class)
+                .satisfies(e -> assertThat(keyOf(e)).isEqualTo("validation.binding.functionName"));
+    }
+
+    @Test
+    void consoleIsKnownInExpression() {
+        Scenario scenario = scenario(Map.of("user", generated()), List.of(step(Map.of(
+                "dn", "js:{ console.log(user.firstName), user.firstName }"))));
+
+        assertThatCode(() -> validator.validate(scenario, "s.yaml")).doesNotThrowAnyException();
+    }
+
+    @Test
     void libraryFunctionIsKnownInExpression() {
         Scenario scenario = scenario(Map.of("user", generated()), List.of(step(Map.of(
                 "dn", "js:{ samAccountName(user.firstName, user.lastName) }"))));

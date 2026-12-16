@@ -4,10 +4,13 @@ import com.idm.test.engine.result.ScenarioResult;
 import com.idm.test.engine.result.StepResult;
 import com.idm.test.engine.spi.FunctionEvidence;
 import com.idm.test.engine.spi.Message;
+import com.idm.test.runner.CommandLine;
 import com.idm.test.runner.ExitCodes;
 import com.idm.test.runner.LabFixture;
+import com.idm.test.runner.Workspace;
 import com.idm.test.runner.functions.FunctionApprovals;
 import com.idm.test.runner.functions.FunctionSettings;
+import com.idm.test.runner.functions.FunctionsCommand;
 import com.idm.test.runner.functions.LibraryHash;
 import com.idm.test.runner.functions.TestJars;
 import com.idm.test.runner.functions.testjar.EmployeeIds;
@@ -21,6 +24,10 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.StandardEnvironment;
 
+import java.io.BufferedReader;
+import java.io.OutputStream;
+import java.io.PrintStream;
+import java.io.StringReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -189,8 +196,14 @@ class RunServiceFunctionsTest {
     void testApprovedRun() throws Exception {
         Path ws = workspace();
         LabFixture.scenario(ws, "calls.yaml", CALLS);
-        String hash = hashOf(ws);
-        FunctionApprovals.inUserHome().approve(ws, "lab", hash);
+        // Approved as `idmtest functions approve --yes` approves it (the workbench panel hashes the same way):
+        // the hash a user approves must be the hash the run asks about.
+        int approved = FunctionsCommand.run(CommandLine.parse("functions", "approve", "--yes", "--profile", "lab",
+                        "--workspace", ws.toString()), new BufferedReader(new StringReader("")),
+                new PrintStream(OutputStream.nullOutputStream()), new PrintStream(OutputStream.nullOutputStream()),
+                FunctionApprovals.inUserHome());
+        assertThat(approved).isEqualTo(ExitCodes.OK);
+        String hash = FunctionsCommand.library(Workspace.open(ws), "lab").hash();
         Recorder recorder = new Recorder();
 
         RunOutcome outcome = run(ws, recorder, "calls.yaml");

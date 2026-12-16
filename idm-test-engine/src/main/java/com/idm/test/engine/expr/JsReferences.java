@@ -172,6 +172,8 @@ public final class JsReferences {
                 names.add(String.valueOf(id));
             }
             names.add("arguments");
+            // Defined in every evaluation, pure or trusted (ConsoleObject).
+            names.add("console");
             names.addAll(ExpressionEvaluator.HELPERS);
             return Set.copyOf(names);
         } finally {

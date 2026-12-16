@@ -32,6 +32,7 @@ export function FunctionsPanel({ profile, readOnly, hidden, panelId, onStatus }:
   const show = useCallback((next: FunctionsView) => {
     if (!live.current) return;
     setView(next);
+    setProblem(null);
     statusRef.current(next.approved ? 'ready' : 'missing');
   }, []);
 
@@ -66,8 +67,10 @@ export function FunctionsPanel({ profile, readOnly, hidden, panelId, onStatus }:
     try {
       show(await api.post<FunctionsView>(withQuery('/api/functions/approve', { profile }), { hash: view.hash }));
     } catch (e) {
-      setProblem(e instanceof ApiProblem ? e.message : String(e));
+      if (!live.current) return;
+      // after reading again, so the read's success does not clear why the approval failed
       if (e instanceof ApiProblem && e.status === 409) await read();
+      if (live.current) setProblem(e instanceof ApiProblem ? e.message : String(e));
     } finally {
       if (live.current) setBusy(false);
     }

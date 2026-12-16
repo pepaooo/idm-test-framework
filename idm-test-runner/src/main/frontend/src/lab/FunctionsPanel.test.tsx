@@ -111,6 +111,23 @@ describe('Functions panel', () => {
     await waitFor(() => expect(reads(server).length).toBeGreaterThan(before));
   });
 
+  it('clears a failed read once a later read succeeds', async () => {
+    let failing = true;
+    const server = start(() =>
+      failing ? { status: 400, body: { key: 'runner.functions.badSettings', message: 'The function settings are broken' } } : { body: library() },
+    );
+    const form = await openFunctions();
+    expect(await within(form).findByRole('alert')).toHaveTextContent('The function settings are broken');
+    failing = false;
+    const panel = screen.getByRole('dialog', { name: /Lab connection/ });
+    const before = reads(server).length;
+    await userEvent.click(within(panel).getByRole('tab', { name: /eDirectory/ }));
+    await userEvent.click(within(panel).getByRole('tab', { name: /Functions/ }));
+    await waitFor(() => expect(reads(server).length).toBeGreaterThan(before));
+    await waitFor(() => expect(form).toHaveTextContent(HASH));
+    expect(within(form).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('warns about a call an earlier run left running, naming the function and the run', async () => {
     start(() => ({ body: library({ approved: true, abandoned: { function: 'nextEmployeeId', run: '20261215-101500-lab', since: '2026-12-15T10:16:00Z' } }) }));
     const form = await openFunctions();

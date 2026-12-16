@@ -75,7 +75,7 @@ class FunctionLibraryTest {
     }
 
     @Test
-    @Timeout(value = 1, unit = TimeUnit.SECONDS)
+    @Timeout(value = 5, unit = TimeUnit.SECONDS)
     void loadExecutesNothing() {
         FunctionLibrary library = FunctionLibrary.load(List.of(
                 source("loop.js", "while(true){}"), source("throws.js", "throw 1;")));

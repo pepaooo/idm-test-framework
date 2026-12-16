@@ -12,6 +12,7 @@ import com.idm.test.engine.model.StepSpec;
 import com.idm.test.engine.model.WaitSpec;
 import com.idm.test.engine.result.CleanupResult;
 import com.idm.test.engine.result.ResultText;
+import com.idm.test.engine.result.Secrets;
 import com.idm.test.engine.result.SecretValues;
 import com.idm.test.engine.result.CleanupStatus;
 import com.idm.test.engine.result.ScenarioResult;
@@ -665,9 +666,10 @@ public final class ScenarioEngine {
      *
      * @return {@code outcome} unchanged when there is nothing to bind or it was already a
      * failure; a failure outcome when {@code as:} was declared but {@code outcome.value()} was
-     * null; otherwise {@code outcome} unchanged, after binding its value into {@code scope}
+     * null; otherwise {@code outcome} unchanged, after binding its value into {@code scope}; a function call's
+     * value bound under a secret-looking name is added to the run's secret values and its evidence result masked
      */
-    private static StepOutcome bind(
+    private StepOutcome bind(
             Map<String, Object> scope, Object asName, StepOutcome outcome, String stepType) {
         if (asName == null || outcome == null || !outcome.success()) {
             return outcome;
@@ -678,6 +680,14 @@ public final class ScenarioEngine {
                     .withChecks(outcome.checks());
         }
         scope.put(String.valueOf(asName), outcome.value());
+        if (outcome.evidence() instanceof FunctionEvidence call && Secrets.isSecret(String.valueOf(asName))) {
+            // A secret a function returned (as: password) is masked as a set: value is: by value in every
+            // later report, and in this call's own evidence.
+            collectSecrets("password", outcome.value());
+            return outcome.withEvidence(new FunctionEvidence(call.function(), call.file(), call.field(),
+                    call.expression(), call.args(), Secrets.MASK, call.log(), call.durationMillis(), call.timedOut(),
+                    call.error(), call.location(), call.libraryHash()));
+        }
         return outcome;
     }
 

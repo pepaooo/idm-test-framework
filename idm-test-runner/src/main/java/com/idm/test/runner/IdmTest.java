@@ -5,6 +5,8 @@ import com.idm.test.engine.i18n.ReportLocale;
 import com.idm.test.engine.spi.Message;
 import com.idm.test.runner.commands.ApprovalStore;
 import com.idm.test.runner.commands.CommandsCommand;
+import com.idm.test.runner.functions.FunctionApprovals;
+import com.idm.test.runner.functions.FunctionsCommand;
 import com.idm.test.runner.ui.UiCommand;
 import com.idm.test.runner.trust.TrustCommand;
 import com.idm.test.runner.trust.UserTrustStore;
@@ -87,6 +89,9 @@ public final class IdmTest {
             case "commands" -> CommandsCommand.run(line,
                     new BufferedReader(new InputStreamReader(System.in, Charset.defaultCharset())), out, err,
                     ApprovalStore.inUserHome());
+            case "functions" -> FunctionsCommand.run(line,
+                    new BufferedReader(new InputStreamReader(System.in, Charset.defaultCharset())), out, err,
+                    FunctionApprovals.inUserHome());
             case "report" -> ReportCommand.run(line, out, err);
             case "trust" -> TrustCommand.run(line, out, err, locale, UserTrustStore.current());
             // CommandLine.parse accepts no other command.

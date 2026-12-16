@@ -71,6 +71,27 @@ class ValidateCommandTest {
     }
 
     @Test
+    @DisplayName("Should validate against the workspace's function library, and stop at a file that does not compile")
+    void testFunctionLibrary() throws Exception {
+        Files.delete(ws.resolve("scenarios/bad.yaml"));
+        Files.createDirectories(ws.resolve("functions"));
+        Files.writeString(ws.resolve("functions/naming.js"), "function loginName(a, b) { return a + b; }\n");
+        Files.writeString(ws.resolve("scenarios/rebinds.yaml"), """
+                name: rebinds
+                steps:
+                  - set:
+                      loginName: "js:{ loginName('a', 'b') }"
+                """);
+        assertThat(validate("--scenario", "rebinds.yaml")).isEqualTo(ExitCodes.FAILED);
+        assertThat(out()).contains("loginName", "functions folder");
+
+        Files.writeString(ws.resolve("functions/broken.js"), "function broken( {\n");
+        outBytes.reset();
+        assertThat(validate()).isEqualTo(ExitCodes.CANNOT_START);
+        assertThat(err()).contains("broken.js", "does not compile");
+    }
+
+    @Test
     @DisplayName("Should print the summary and validator message in Spanish with --locale es")
     void testSpanish() {
         assertThat(validate("--locale", "es")).isEqualTo(ExitCodes.FAILED);

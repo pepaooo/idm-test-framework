@@ -14,7 +14,8 @@ import java.util.List;
  * is {@code ui}'s {@code --port}, null when not given. {@code workspace} is the current folder when
  * {@code --workspace} is not given; {@code workspaceGiven} tells the two apart. For {@code commands},
  * {@code action} is {@code list}, {@code approve} or {@code revoke}, {@code names} the commands named
- * after it, and {@code yes} its {@code --yes}. For {@code report}, {@code runFolder} is the run folder,
+ * after it, and {@code yes} its {@code --yes}; for {@code functions}, the same without names (no action
+ * means {@code list}). For {@code report}, {@code runFolder} is the run folder,
  * {@code pdf} the validated {@code --pdf} kind ({@code summary} or {@code detailed}) and {@code out} the
  * {@code --out} file, null when not given.
  */
@@ -54,7 +55,7 @@ public record CommandLine(String command, Path workspace, String profile, String
             case "--version" -> {
                 return of("version", null, null, null, null, false, null, null, false);
             }
-            case "init", "validate", "run", "ui", "commands", "trust", "report" -> {
+            case "init", "validate", "run", "ui", "commands", "functions", "trust", "report" -> {
             }
             default -> throw new UsageException(first.startsWith("-")
                     ? Message.of("runner.cli.unknownOption", first)
@@ -86,7 +87,7 @@ public record CommandLine(String command, Path workspace, String profile, String
                 case "--locale" -> locale = value(arg, rest);
                 case "--verbose" -> verbose = true;
                 case "--yes" -> {
-                    if (!first.equals("commands")) {
+                    if (!first.equals("commands") && !first.equals("functions")) {
                         throw new UsageException(Message.of("runner.cli.unknownOption", arg));
                     }
                     yes = true;
@@ -119,6 +120,8 @@ public record CommandLine(String command, Path workspace, String profile, String
                         initTarget = Path.of(arg);
                     } else if (first.equals("report") && !arg.startsWith("-") && runFolder == null) {
                         runFolder = Path.of(arg).toAbsolutePath().normalize();
+                    } else if (first.equals("functions") && !arg.startsWith("-") && action == null) {
+                        action = arg;
                     } else if ((first.equals("commands") || first.equals("trust")) && !arg.startsWith("-")) {
                         if (action == null) {
                             action = arg;

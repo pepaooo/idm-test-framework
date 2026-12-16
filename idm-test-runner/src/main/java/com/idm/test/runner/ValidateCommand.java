@@ -2,14 +2,17 @@ package com.idm.test.runner;
 
 import com.idm.test.engine.ScenarioValidator;
 import com.idm.test.engine.ValidationException;
+import com.idm.test.engine.functions.FunctionLibrary;
 import com.idm.test.engine.i18n.Messages;
 import com.idm.test.engine.i18n.ReportLocale;
 import com.idm.test.engine.model.ScenarioFile;
 import com.idm.test.engine.model.TestCase;
 import com.idm.test.engine.spi.Message;
+import com.idm.test.runner.functions.RunFunctions;
 import com.idm.test.runner.ui.PlainSecretLint;
 import com.idm.test.wiring.DirectoryScenarioSource;
 import com.idm.test.wiring.EngineFactory;
+import com.idm.test.wiring.FunctionSources;
 import com.idm.test.wiring.ScenarioGlob;
 import com.idm.test.wiring.ScenarioSelection;
 import com.idm.test.wiring.ScenarioSelection.Selection;
@@ -23,7 +26,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** {@code idmtest validate}: loads and validates scenarios; starts no Spring context and connects to nothing. */
+/**
+ * {@code idmtest validate}: loads the function library and validates scenarios against it; starts no Spring context
+ * and connects to nothing. A library file that does not load stops it (exit 2), naming the file.
+ */
 public final class ValidateCommand {
 
     private ValidateCommand() {
@@ -44,7 +50,9 @@ public final class ValidateCommand {
                 Workspace.requireProfile(workspace, line.profile());
             }
             DirectoryScenarioSource source = new DirectoryScenarioSource(workspace.scenarios());
-            ScenarioValidator validator = EngineFactory.validator(StepRegistry.forValidation());
+            // the workspace's function names are known to expressions and may not be rebound
+            FunctionLibrary library = RunFunctions.library(FunctionSources.fromDirectory(workspace.functions()));
+            ScenarioValidator validator = EngineFactory.validator(StepRegistry.forValidation(), library);
             List<String> patterns = line.scenario() == null ? List.of() : List.of(line.scenario());
             return validate(source, select(source, patterns, validator), out, locale);
         } catch (UsageException e) {

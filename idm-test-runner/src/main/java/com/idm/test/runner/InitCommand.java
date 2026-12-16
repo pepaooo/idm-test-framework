@@ -46,6 +46,7 @@ public final class InitCommand {
         files.put("config/application-lab.yml", "application-lab.yml");
         files.put("secrets.env.example", "secrets.env.example");
         files.put("drivers/README.md", "drivers-README.md");
+        files.put("functions/README.md", "functions-README.md");
         files.put(".gitignore", "gitignore");
         files.put("README.md", "README.md");
         return files;

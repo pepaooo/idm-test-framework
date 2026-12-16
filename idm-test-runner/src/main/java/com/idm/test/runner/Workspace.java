@@ -40,6 +40,16 @@ public record Workspace(Path root) {
         return root.resolve("drivers");
     }
 
+    /** The function library: {@code *.js} files, sub-folders allowed. */
+    public Path functions() {
+        return root.resolve("functions");
+    }
+
+    /** The workspace's own JARs for functions. */
+    public Path functionJars() {
+        return functions().resolve("lib");
+    }
+
     public Path reports() {
         return root.resolve("reports");
     }

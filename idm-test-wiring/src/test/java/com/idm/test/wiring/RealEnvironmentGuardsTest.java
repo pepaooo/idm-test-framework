@@ -49,6 +49,8 @@ class RealEnvironmentGuardsTest {
 
     private static final String REAL_LDAP = "ldap://edir.example.org:389";
     private static final String REAL_SOAP = "https://idm.example.org:8543/IDMProv/role/service";
+    /** No library and no approval: the scenarios of these tests call no function. */
+    private static final FunctionEnvironment PURE = FunctionEnvironment.pureOnly(FunctionLibrary.empty());
 
     /** What the existing guard-2 tests assumed: LDAP and the Role service are used. */
     private static final ScenarioNeeds LDAP_AND_ROLES = new ScenarioNeeds(Set.of(ScenarioNeeds.DEFAULT_DIRECTORY), Set.of(), true, false, Set.of());
@@ -845,7 +847,7 @@ class RealEnvironmentGuardsTest {
         assertThatThrownBy(() -> RealEnvironmentGuards.check(target(REAL_LDAP, REAL_SOAP, "dev"), source, List.of(),
                 Locale.ENGLISH, new RestProperties(), new DatabaseProperties(), new SoapProperties(),
                 new DelimitedFileConnector(Map.of()),
-                new CommandConnector(Map.of(), null), CommandApproval.NONE))
+                new CommandConnector(Map.of(), null), CommandApproval.NONE, PURE))
                 .isInstanceOf(RealEnvironmentGuards.Refusal.class)
                 .hasMessage("No .yaml scenarios found in " + source.describe() + ". Add a scenario there.");
     }
@@ -875,12 +877,12 @@ class RealEnvironmentGuardsTest {
         assertThatCode(() -> RealEnvironmentGuards.checkSelected(target(REAL_LDAP, REAL_SOAP, "dev"), source,
                 selection.runnable(), Locale.ENGLISH, new RestProperties(), new DatabaseProperties(),
                 new SoapProperties(), new DelimitedFileConnector(Map.of()),
-                new CommandConnector(Map.of(), null), CommandApproval.NONE))
+                new CommandConnector(Map.of(), null), CommandApproval.NONE, PURE))
                 .doesNotThrowAnyException();
         assertThatThrownBy(() -> RealEnvironmentGuards.checkSelected(target(REAL_LDAP, REAL_SOAP, "dev"), source,
                 everything.runnable(), Locale.ENGLISH, new RestProperties(), new DatabaseProperties(),
                 new SoapProperties(), new DelimitedFileConnector(Map.of()),
-                new CommandConnector(Map.of(), null), CommandApproval.NONE))
+                new CommandConnector(Map.of(), null), CommandApproval.NONE, PURE))
                 .isInstanceOf(RealEnvironmentGuards.Refusal.class)
                 .hasMessageContaining("appa");
     }
@@ -901,7 +903,7 @@ class RealEnvironmentGuardsTest {
         assertThatThrownBy(() -> RealEnvironmentGuards.check(target(null, null, "dev"), source, List.of("one.yaml"),
                 Locale.ENGLISH, new RestProperties(), new DatabaseProperties(), new SoapProperties(),
                 new DelimitedFileConnector(Map.of()),
-                new CommandConnector(Map.of(), null), CommandApproval.NONE))
+                new CommandConnector(Map.of(), null), CommandApproval.NONE, PURE))
                 .isInstanceOf(RealEnvironmentGuards.Refusal.class)
                 .hasMessageContaining("idm.test.ldap.url is not set")
                 .hasMessageContaining("IDM_TEST_LDAP_URL");
@@ -985,7 +987,7 @@ class RealEnvironmentGuardsTest {
         assertThatThrownBy(() -> RealEnvironmentGuards.check(target(REAL_LDAP, REAL_SOAP, "dev"), source,
                 List.of("files.yaml"), Locale.ENGLISH, new RestProperties(), new DatabaseProperties(),
                 new SoapProperties(), new DelimitedFileConnector(Map.of()),
-                new CommandConnector(Map.of(), null), CommandApproval.NONE))
+                new CommandConnector(Map.of(), null), CommandApproval.NONE, PURE))
                 .isInstanceOf(RealEnvironmentGuards.Refusal.class)
                 .hasMessageContaining("Scenarios use folder 'hr-out', which is not configured under idm.test.files");
     }
@@ -1119,7 +1121,7 @@ class RealEnvironmentGuardsTest {
 
         assertThatThrownBy(() -> RealEnvironmentGuards.check(target(REAL_LDAP, REAL_SOAP, "dev"), source,
                 List.of("cmd.yaml"), Locale.ENGLISH, new RestProperties(), new DatabaseProperties(),
-                new SoapProperties(), new DelimitedFileConnector(Map.of()), commands("start"), CommandApproval.NONE))
+                new SoapProperties(), new DelimitedFileConnector(Map.of()), commands("start"), CommandApproval.NONE, PURE))
                 .isInstanceOf(RealEnvironmentGuards.Refusal.class)
                 .hasMessageContaining("not approved on this machine");
     }

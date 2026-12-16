@@ -33,7 +33,9 @@ class CatalogTest {
     private static final Set<String> SAME_IN_BOTH = Set.of("runner.commands.host", "runner.ui.lab.name.host",
             "report.datePattern",
             // "<n> bytes" — the word is the same in Spanish
-            "evidence.file.size",
+            "evidence.file.size", "runner.functions.entry",
+            // "<setting>: <value>" and "hash: <hash> (<state>)" — only punctuation and a technical word
+            "runner.functions.setting", "runner.functions.hash",
             // "<file>: <detail>" — only punctuation
             "engine.summary.detail",
             // " — <notes>" and "<note>; <note>" — only punctuation around http.verify's check notes

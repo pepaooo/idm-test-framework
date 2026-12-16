@@ -18,7 +18,6 @@ import com.idm.test.connector.rest.config.RestProperties;
 import com.idm.test.connector.soap.config.SoapProperties;
 import com.idm.test.engine.ScenarioFiles;
 import com.idm.test.engine.functions.FunctionEnvironment;
-import com.idm.test.engine.functions.FunctionLibrary;
 import com.idm.test.engine.ScenarioValidator;
 import com.idm.test.engine.model.TestCase;
 import com.idm.test.engine.i18n.Messages;
@@ -56,19 +55,11 @@ public final class RealEnvironmentGuards {
 
     /**
      * Every guard, in order: not the embedded profile, scenarios present, then on the needs of
-     * the {@code selected} scenarios: endpoints, REST targets, databases, folders, commands, credentials.
+     * the {@code selected} scenarios: endpoints, REST targets, databases, folders, commands, functions,
+     * credentials. A scenario that calls a function needs the library {@code functions} approved (ITF-98).
      *
      * @throws RealEnvironmentGuards.Refusal naming the first problem, in {@code locale}
      */
-    public static void check(Environment environment, ScenarioSource source, List<String> selected, Locale locale,
-                             RestProperties rest, DatabaseProperties databases, SoapProperties soap,
-                             DelimitedFileConnector files, CommandConnector commands,
-                             CommandApproval approval) {
-        check(environment, source, selected, locale, rest, databases, soap, files, commands, approval,
-                FunctionEnvironment.pureOnly(FunctionLibrary.empty()));
-    }
-
-    /** As above, and a scenario that calls a function needs the library {@code functions} approved (ITF-98). */
     public static void check(Environment environment, ScenarioSource source, List<String> selected, Locale locale,
                              RestProperties rest, DatabaseProperties databases, SoapProperties soap,
                              DelimitedFileConnector files, CommandConnector commands,
@@ -80,17 +71,8 @@ public final class RealEnvironmentGuards {
     /**
      * The same checks, for the scenarios of the selected test cases (a name cannot overload
      * {@link #check}: both lists erase alike). Needs come from {@code selected} only, so a case that is
-     * not run does not demand its database, folder or command.
+     * not run does not demand its database, folder, command or function library.
      */
-    public static void checkSelected(Environment environment, ScenarioSource source, List<Scenario> selected,
-                                     Locale locale, RestProperties rest, DatabaseProperties databases,
-                                     SoapProperties soap, DelimitedFileConnector files, CommandConnector commands,
-                                     CommandApproval approval) {
-        checkSelected(environment, source, selected, locale, rest, databases, soap, files, commands, approval,
-                FunctionEnvironment.pureOnly(FunctionLibrary.empty()));
-    }
-
-    /** As above, and a selected scenario that calls a function needs the library {@code functions} approved (ITF-98). */
     public static void checkSelected(Environment environment, ScenarioSource source, List<Scenario> selected,
                                      Locale locale, RestProperties rest, DatabaseProperties databases,
                                      SoapProperties soap, DelimitedFileConnector files, CommandConnector commands,

@@ -16,7 +16,6 @@ import com.idm.test.core.engine.TestExecutor;
 import com.idm.test.engine.ScenarioEngine;
 import com.idm.test.engine.ValidationException;
 import com.idm.test.engine.functions.FunctionEnvironment;
-import com.idm.test.engine.functions.FunctionLibrary;
 import com.idm.test.engine.i18n.Messages;
 import com.idm.test.engine.i18n.ReportLocale;
 import com.idm.test.engine.model.Scenario;
@@ -39,6 +38,8 @@ import com.idm.test.runner.RunLog;
 import com.idm.test.runner.RunnerApplication;
 import com.idm.test.runner.RunnerSettings;
 import com.idm.test.runner.commands.ApprovalStore;
+import com.idm.test.runner.functions.FunctionApprovals;
+import com.idm.test.runner.functions.RunFunctions;
 import com.idm.test.engine.result.SecretValues;
 import com.idm.test.runner.SecretMask;
 import com.idm.test.runner.SecretsEnv;
@@ -85,8 +86,9 @@ import java.util.function.Consumer;
  * Runs a workspace's scenarios against the systems of a profile, telling a {@link RunEvents} as it
  * goes: {@code idmtest run} and the workbench both run through it. The order is fixed: workspace and
  * profile file, {@code secrets.env}, the Git warning, the run folder and its log, the workspace's
- * JDBC drivers, Spring, scenario selection, loading and validation, the driver check, then the
- * guards; only then does any scenario run. The context starts lazily, so the guards read settings
+ * JDBC drivers, Spring, the function library (its files, JARs, settings and approval), scenario
+ * selection, loading and validation, the driver check, then the guards; only then does any scenario
+ * run. The library's JARs are closed when the run ends, or once an abandoned call has ended. The context starts lazily, so the guards read settings
  * before any connector is even built.
  * <p>
  * Every text the events carry, and every result written, is masked with the run's secret values.
@@ -352,21 +354,35 @@ public final class RunService {
                 String text = mask.apply(e.getMessage());
                 return refusedHere(Message.of("engine.text", text), text, null);
             }
+            // The workspace's function library, its JARs and settings, before validation needs the library
+            RunFunctions functions;
+            try {
+                functions = RunFunctions.open(workspace, request.profile(), environment, mask.live(), runId,
+                        FunctionApprovals.inUserHome());
+            } catch (UsageException e) {
+                return refusedUsage(e, locale);
+            } catch (RuntimeException e) {
+                return startFailed(e, locale);
+            }
+            try (functions) {
+                return execute(environment, locale, functions.environment());
+            }
+        }
+
+        private RunOutcome execute(Environment environment, Locale locale, FunctionEnvironment functions) {
             DirectoryScenarioSource source = new DirectoryScenarioSource(workspace.scenarios());
             Loaded loaded;
             try {
                 loaded = load(ValidateCommand.select(source, request.scenarios(),
-                        EngineFactory.validator(StepRegistry.forValidation())));
+                        EngineFactory.validator(StepRegistry.forValidation(), functions.library())));
                 checkDrivers(loaded);
                 requireNotEmbedded(environment);
                 RealEnvironmentGuards.checkSelected(environment, source, loaded.runnable(), locale,
                         context.getBean(RestProperties.class), context.getBean(DatabaseProperties.class),
                         soapProperties(environment), context.getBean(DelimitedFileConnector.class),
-                        context.getBean(CommandConnector.class), commandApproval());
+                        context.getBean(CommandConnector.class), commandApproval(), functions);
             } catch (UsageException e) {
-                String message = mask.apply(Messages.render(e.detail(), locale));
-                LOG.error("The run could not start: {}", message);
-                return refusedHere(mask.message(e.detail()), message, null);
+                return refusedUsage(e, locale);
             } catch (RealEnvironmentGuards.Refusal e) {
                 String message = mask.apply(e.getMessage());
                 LOG.error("Refused: {}", message);
@@ -379,7 +395,7 @@ public final class RunService {
             ScenarioEngine engine;
             RunInfo runInfo;
             try {
-                engine = engine();
+                engine = engine(functions);
                 runInfo = mask.runInfo(runInfo(environment, loaded));
             } catch (ReportLocale.UnsupportedLocaleException e) {
                 String text = mask.apply(e.getMessage());
@@ -397,6 +413,13 @@ public final class RunService {
                 events.refused(reason, Messages.render(reason, locale), mask.stackTrace(e));
                 return tally.outcome(ExitCodes.FAILED);
             }
+        }
+
+        /** A refusal for a {@link UsageException}: its text masked, in {@code locale}; exit 2. */
+        private RunOutcome refusedUsage(UsageException e, Locale locale) {
+            String message = mask.apply(Messages.render(e.detail(), locale));
+            LOG.error("The run could not start: {}", message);
+            return refusedHere(mask.message(e.detail()), message, null);
         }
 
         /**
@@ -552,7 +575,7 @@ public final class RunService {
             return ApprovalStore.inUserHome().forWorkspace(workspace.root(), request.profile());
         }
 
-        private ScenarioEngine engine() {
+        private ScenarioEngine engine(FunctionEnvironment functions) {
             // Stop reaches a running command: it is ended here, or on its host (ADR 0009)
             context.getBean(CommandConnector.class).stopWhen(stopRequested);
             Map<String, StepType> registry = StepRegistry.of(
@@ -565,14 +588,14 @@ public final class RunService {
                     context.getBean(RestAuthenticator.class),
                     context.getBean(DelimitedFileConnector.class),
                     context.getBean(CommandConnector.class),
-                    commandApproval(), FunctionEnvironment.pureOnly(FunctionLibrary.empty()));
+                    commandApproval(), functions);
             // A login target's token and login password are secrets by value (ITF-78)
             EngineSettings.maskLogins(context.getBean(RestAuthenticator.class), context.getBean(RestProperties.class),
                     mask.live());
             Environment environment = context.getEnvironment();
             return EngineFactory.engine(registry, context.getBean(TestDataGenerator.class),
                     context.getBean(TestExecutor.class), context.getBean(TestExecutorProperties.class), mask.live(),
-                    EngineSettings.passwordPolicies(environment), EngineSettings.encryptionKeys(environment));
+                    EngineSettings.passwordPolicies(environment), EngineSettings.encryptionKeys(environment), functions);
         }
 
         /** The report header, its filter being the request's patterns rather than the JUnit runners' property. */

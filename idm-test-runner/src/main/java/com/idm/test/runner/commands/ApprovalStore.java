@@ -39,12 +39,22 @@ public final class ApprovalStore {
     public record Approval(String workspace, String profile, String command, String hash, Instant approvedAt) {
     }
 
+    private static final String COMMANDS_NOTE = "Commands approved on this machine (idmtest commands approve). Each "
+            + "holds the hash of the definition it approved; a changed definition needs a new approval.";
+
     private final Path file;
     private final Clock clock;
+    private final String note;
 
     public ApprovalStore(Path file, Clock clock) {
+        this(file, clock, COMMANDS_NOTE);
+    }
+
+    /** A store whose file begins with {@code note}, telling a reader what it holds. */
+    public ApprovalStore(Path file, Clock clock, String note) {
         this.file = file;
         this.clock = clock;
+        this.note = note;
     }
 
     /** {@code <user.home>/.idmtest/command-approvals.json}, with {@code user.home} as it is now. */
@@ -188,8 +198,7 @@ public final class ApprovalStore {
 
     private void write(List<Approval> approvals) {
         ObjectNode root = JSON.createObjectNode();
-        root.put("note", "Commands approved on this machine (idmtest commands approve). Each holds the hash of the "
-                + "definition it approved; a changed definition needs a new approval.");
+        root.put("note", note);
         ArrayNode list = root.putArray("approvals");
         for (Approval approval : approvals) {
             ObjectNode entry = list.addObject();
@@ -201,7 +210,7 @@ public final class ApprovalStore {
         }
         try {
             Files.createDirectories(file.getParent());
-            Path temporary = Files.createTempFile(file.getParent(), "command-approvals", ".tmp");
+            Path temporary = Files.createTempFile(file.getParent(), file.getFileName().toString(), ".tmp");
             try {
                 Files.write(temporary, JSON.writerWithDefaultPrettyPrinter().writeValueAsBytes(root));
                 try {

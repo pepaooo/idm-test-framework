@@ -13,10 +13,7 @@ import com.idm.test.wiring.FunctionSources;
 import org.springframework.context.ConfigurableApplicationContext;
 
 import java.io.BufferedReader;
-import java.io.IOException;
 import java.io.PrintStream;
-import java.io.UncheckedIOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
@@ -59,7 +56,8 @@ public final class FunctionsCommand {
 
         FunctionSettings settings = settings(workspace, profile);
         List<FunctionSource> sources = FunctionSources.fromDirectory(workspace.functions());
-        String hash = LibraryHash.of(sources, workspace.functions(), settings);
+        List<FunctionJars.Jar> jars = FunctionJars.read(workspace.functionJars());
+        String hash = LibraryHash.of(sources, jars, settings);
         boolean approved = approvals.forWorkspace(root, profile).approved(hash);
 
         out.println(text(Message.of("runner.functions.header", profile, root), locale));
@@ -72,12 +70,11 @@ public final class FunctionsCommand {
                     locale));
         }
         out.println(text(Message.of("runner.functions.jars"), locale));
-        List<Path> jars = FunctionJars.list(workspace.functionJars());
         if (jars.isEmpty()) {
             out.println(text(Message.of("runner.functions.none"), locale));
         }
-        for (Path jar : jars) {
-            out.println(text(Message.of("runner.functions.entry", jar.getFileName().toString(), String.valueOf(size(jar))),
+        for (FunctionJars.Jar jar : jars) {
+            out.println(text(Message.of("runner.functions.entry", jar.name(), String.valueOf(jar.bytes().length)),
                     locale));
         }
         out.println(text(Message.of("runner.functions.javaClasses", String.join(", ", settings.javaClasses())), locale));
@@ -121,14 +118,6 @@ public final class FunctionsCommand {
      */
     private static String shown(String key, String value) {
         return Secrets.isSecret(key) && !value.contains("${") ? Secrets.MASK : value;
-    }
-
-    private static long size(Path file) {
-        try {
-            return Files.size(file);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
     }
 
     private static String text(Message message, Locale locale) {

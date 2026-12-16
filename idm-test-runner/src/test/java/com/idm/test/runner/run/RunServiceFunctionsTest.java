@@ -46,13 +46,15 @@ class RunServiceFunctionsTest {
     /** Reaches the run only through a settings reference: its variable name does not look secret. */
     private static final String SETTING_VALUE = "fn-code-5Wq8Zt";
     private static final Map<String, String> VARIABLES = Map.of("IDGEN_CODE", SETTING_VALUE);
+    /** Written literally in the profile, under a key that looks secret. */
+    private static final String LITERAL_SECRET = "abc123";
 
     private static final String LIBRARY = """
             function empId(prefix) {
               return Packages.com.idm.test.runner.functions.testjar.EmployeeIds.next(prefix);
             }
             function leak() {
-              throw new Error('idgen refused ' + settings.idgenCode);
+              throw new Error('idgen refused ' + settings.idgenCode + ' with ' + settings.apiPassword);
             }
             """;
 
@@ -131,7 +133,8 @@ class RunServiceFunctionsTest {
         Path settings = ws.resolve("config/application-lab.yml");
         Files.writeString(settings, Files.readString(settings).replace("    executor:",
                 "    functions:\n      settings:\n        idgenUrl: https://idgen.example.test\n"
-                        + "        idgenCode: ${IDGEN_CODE}\n    executor:"));
+                        + "        idgenCode: ${IDGEN_CODE}\n        apiPassword: " + LITERAL_SECRET
+                        + "\n    executor:"));
         return ws;
     }
 
@@ -141,6 +144,7 @@ class RunServiceFunctionsTest {
         Map<String, Object> written = new LinkedHashMap<>();
         written.put("idm.test.functions.settings.idgenUrl", "https://idgen.example.test");
         written.put("idm.test.functions.settings.idgenCode", "${IDGEN_CODE}");
+        written.put("idm.test.functions.settings.apiPassword", LITERAL_SECRET);
         environment.getPropertySources().addFirst(new MapPropertySource("profile", written));
         return LibraryHash.of(ws.resolve("functions"), FunctionSettings.from(environment));
     }
@@ -209,7 +213,7 @@ class RunServiceFunctionsTest {
     }
 
     @Test
-    @DisplayName("Should mask a settings value a function throws, in results.json, report.html and run.log")
+    @DisplayName("Should mask settings values a function throws (a reference, a literal under a secret key) everywhere")
     void testSettingMasked() throws Exception {
         Path ws = workspace();
         LabFixture.scenario(ws, "leak.yaml", LEAK);
@@ -219,11 +223,15 @@ class RunServiceFunctionsTest {
         RunOutcome outcome = run(ws, recorder, "leak.yaml");
 
         assertThat(outcome.exitCode()).isEqualTo(ExitCodes.FAILED);
-        assertThat(recorder.finished.getFirst().toString()).doesNotContain(SETTING_VALUE);
+        assertThat(recorder.finished.getFirst().toString()).doesNotContain(SETTING_VALUE)
+                .doesNotContain(LITERAL_SECRET);
         String results = Files.readString(outcome.folder().resolve("results.json"));
-        assertThat(results).contains("idgen refused ****").doesNotContain(SETTING_VALUE);
-        assertThat(Files.readString(outcome.folder().resolve("report.html"))).doesNotContain(SETTING_VALUE);
-        assertThat(Files.readString(outcome.folder().resolve("run.log"))).doesNotContain(SETTING_VALUE);
+        assertThat(results).contains("idgen refused **** with ****")
+                .doesNotContain(SETTING_VALUE).doesNotContain(LITERAL_SECRET);
+        for (String file : List.of("report.html", "run.log")) {
+            assertThat(Files.readString(outcome.folder().resolve(file))).as(file)
+                    .doesNotContain(SETTING_VALUE).doesNotContain(LITERAL_SECRET);
+        }
     }
 
     @Test

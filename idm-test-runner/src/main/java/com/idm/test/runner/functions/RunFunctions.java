@@ -58,7 +58,8 @@ public final class RunFunctions implements AutoCloseable {
         try {
             FunctionSettings bound = FunctionSettings.from(settings);
             bound.secretValues().forEach(secretValues::add);
-            String hash = LibraryHash.of(sources, workspace.functions(), bound);
+            // the JARs' hash is taken from the snapshot the loader reads: what runs is what was approved
+            String hash = LibraryHash.of(sources, jars.jars(), bound);
             return new RunFunctions(new FunctionEnvironment(library, JavaClassList.of(bound.javaClasses()),
                     jars.loader(), bound.settingsResolved(), bound.timeout(), hash,
                     approvals.forWorkspace(workspace.root(), profile), runLabel), jars);

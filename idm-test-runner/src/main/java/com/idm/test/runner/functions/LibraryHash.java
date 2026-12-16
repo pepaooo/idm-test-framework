@@ -3,11 +3,8 @@ package com.idm.test.runner.functions;
 import com.idm.test.engine.functions.FunctionSource;
 import com.idm.test.wiring.FunctionSources;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -25,16 +22,16 @@ public final class LibraryHash {
     private LibraryHash() {
     }
 
-    /** The hash of the library in {@code functionsDir} with {@code settings}. */
+    /** The hash of the library in {@code functionsDir} (its files and {@code lib/} JARs) with {@code settings}. */
     public static String of(Path functionsDir, FunctionSettings settings) {
-        return of(FunctionSources.fromDirectory(functionsDir), functionsDir, settings);
+        return of(FunctionSources.fromDirectory(functionsDir), FunctionJars.read(functionsDir.resolve("lib")), settings);
     }
 
     /**
-     * The hash of the library files {@code sources}, as read from {@code functionsDir}, of that folder's JARs and
-     * of {@code settings}: a run hashes the very bytes it loaded.
+     * The hash of the library files {@code sources}, the JARs {@code jars} and {@code settings}, all as already
+     * read: a run hashes the very bytes it loads.
      */
-    public static String of(List<FunctionSource> sources, Path functionsDir, FunctionSettings settings) {
+    public static String of(List<FunctionSource> sources, List<FunctionJars.Jar> jars, FunctionSettings settings) {
         MessageDigest digest;
         try {
             digest = MessageDigest.getInstance("SHA-256");
@@ -49,15 +46,10 @@ public final class LibraryHash {
             bytes(digest, source.bytes());
         }
         text(digest, "jars");
-        List<Path> jars = FunctionJars.list(functionsDir.resolve("lib"));
         count(digest, jars.size());
-        for (Path jar : jars) {
-            text(digest, jar.getFileName().toString());
-            try {
-                bytes(digest, Files.readAllBytes(jar));
-            } catch (IOException e) {
-                throw new UncheckedIOException("Could not read " + jar, e);
-            }
+        for (FunctionJars.Jar jar : jars) {
+            text(digest, jar.name());
+            bytes(digest, jar.bytes());
         }
         text(digest, "java-classes");
         count(digest, settings.javaClasses().size());

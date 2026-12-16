@@ -2,6 +2,7 @@ package com.idm.test.runner.functions;
 
 import com.idm.test.engine.functions.FunctionEnvironment;
 import com.idm.test.engine.functions.JavaClassList;
+import com.idm.test.engine.result.Secrets;
 import com.idm.test.engine.spi.Message;
 import com.idm.test.runner.UsageException;
 import org.springframework.boot.context.properties.bind.Bindable;
@@ -60,12 +61,13 @@ public record FunctionSettings(List<String> javaClasses, Duration timeout,
     }
 
     /**
-     * The values the run must mask: each setting written with a reference ({@code ${NAME}}), as it resolved. One
-     * that did not resolve is left out: it holds no value.
+     * The values the run must mask, as they resolved: each setting written with a reference ({@code ${NAME}}), and
+     * each whose key looks secret ({@link Secrets#isSecret}), literal or not. A reference that did not resolve is
+     * left out: it holds no value.
      */
     public List<String> secretValues() {
         return settingsAsWritten.entrySet().stream()
-                .filter(entry -> entry.getValue().contains("${"))
+                .filter(entry -> entry.getValue().contains("${") || Secrets.isSecret(entry.getKey()))
                 .map(entry -> settingsResolved.get(entry.getKey()))
                 .filter(value -> value != null && !value.contains("${"))
                 .toList();

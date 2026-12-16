@@ -1,11 +1,14 @@
 package com.idm.test.engine.expr;
 
+import com.idm.test.engine.functions.FunctionLibrary;
 import com.idm.test.engine.i18n.Messages;
 import com.idm.test.engine.result.SecretValues;
 import com.idm.test.engine.spi.Explained;
 import com.idm.test.engine.spi.Message;
 import org.mozilla.javascript.Context;
 import org.mozilla.javascript.ContextFactory;
+import org.mozilla.javascript.RhinoException;
+import org.mozilla.javascript.ScriptStackElement;
 import org.mozilla.javascript.Scriptable;
 import org.mozilla.javascript.ScriptableObject;
 
@@ -46,6 +49,7 @@ public final class ExpressionEvaluator {
     private final int instructionBudget;
     private final EncryptionKeys keys;
     private final SecretValues secrets;
+    private final FunctionLibrary library;
 
     public ExpressionEvaluator() {
         this(DEFAULT_INSTRUCTION_BUDGET);
@@ -63,11 +67,27 @@ public final class ExpressionEvaluator {
         this(DEFAULT_INSTRUCTION_BUDGET, keys, secrets);
     }
 
+    /** An evaluator whose every expression can also call the functions of {@code library} (ITF-94). */
+    public ExpressionEvaluator(EncryptionKeys keys, SecretValues secrets, FunctionLibrary library) {
+        this(DEFAULT_INSTRUCTION_BUDGET, keys, secrets, library);
+    }
+
     private ExpressionEvaluator(int instructionBudget, EncryptionKeys keys, SecretValues secrets) {
+        this(instructionBudget, keys, secrets, FunctionLibrary.empty());
+    }
+
+    private ExpressionEvaluator(int instructionBudget, EncryptionKeys keys, SecretValues secrets,
+                                FunctionLibrary library) {
+        this.library = library;
         this.instructionBudget = instructionBudget;
         this.contextFactory = new BudgetedContextFactory(instructionBudget);
         this.keys = keys;
         this.secrets = secrets;
+    }
+
+    /** The functions every expression can call. */
+    public FunctionLibrary library() {
+        return library;
     }
 
     /**
@@ -168,12 +188,17 @@ public final class ExpressionEvaluator {
 
             // A fresh scope per evaluation: nothing one expression defines is visible to the next.
             Scriptable scope = cx.initStandardObjects();
+
+            // Deny every Java class before any user code runs, the library's top level included.
+            cx.setClassShutter(className -> false);
+
+            // The library first, so a scenario name or a built-in always wins over a function (the
+            // validator refuses scenario names that would collide). Its top level runs here, inside
+            // this Context, so it counts against the same instruction budget.
+            library.defineIn(cx, scope);
+            ConsoleObject.defineIn(cx, scope);
             variables.forEach((name, value) ->
                     ScriptableObject.putProperty(scope, name, JsValues.toJs(cx, scope, value)));
-
-            // Deny every Java class. Set after the scope is populated, though JsValues never
-            // wraps a Java object anyway, which is the point of it.
-            cx.setClassShutter(className -> false);
 
             // The helpers are defined after the scenario's names, so they always mean the
             // built-ins; the validator refuses scenario names that would collide with them. Their
@@ -198,11 +223,49 @@ public final class ExpressionEvaluator {
                     && String.valueOf(e.getMessage()).contains("Exceeded maximum stack depth")) {
                 throw recursedTooDeeply(expression, e);
             }
+            Message needsTrusted = functionNeedsTrusted(e);
+            if (needsTrusted != null) {
+                throw new ExpressionException(needsTrusted, e);
+            }
             throw new ExpressionException(Message.of("engine.expr.failed", expression, cause(e, helpers == null ? null : helpers.failure(),
                     encrypt == null ? null : encrypt.failure())), e);
         } finally {
             Context.exit();
         }
+    }
+
+    /**
+     * When the failure is a library function reaching for Java or {@code settings}, which only a
+     * trusted call has: the message that names the function. Null otherwise, so an expression with
+     * no library frame keeps its ordinary message.
+     */
+    private Message functionNeedsTrusted(RuntimeException e) {
+        if (!(e instanceof RhinoException rhino)) {
+            return null;
+        }
+        String text = String.valueOf(rhino.details());
+        String what;
+        if (text.contains("\"settings\" is not defined")) {
+            what = "settings";
+        } else if (text.contains("JavaPackage")) {
+            what = "Java";
+        } else {
+            return null;
+        }
+        String fallback = null;
+        for (ScriptStackElement frame : rhino.getScriptStack()) {
+            if (frame.fileName == null || !frame.fileName.startsWith("functions/")) {
+                continue;
+            }
+            String frameFile = frame.fileName.substring("functions/".length());
+            if (frame.functionName != null && library.fileOf(frame.functionName).filter(frameFile::equals).isPresent()) {
+                return Message.of("engine.expr.functionNeedsTrusted", frame.functionName, what);
+            }
+            if (fallback == null) {
+                fallback = frame.functionName != null ? frame.functionName : frameFile;
+            }
+        }
+        return fallback == null ? null : Message.of("engine.expr.functionNeedsTrusted", fallback, what);
     }
 
     private static ExpressionException recursedTooDeeply(String expression, Throwable cause) {

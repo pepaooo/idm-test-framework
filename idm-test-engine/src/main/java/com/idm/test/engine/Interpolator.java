@@ -262,12 +262,17 @@ public final class Interpolator {
      * "js:{ user.email.toLowerCase() }"
      */
     public static Set<String> references(Object value) {
+        return references(value, Set.of());
+    }
+
+    /** Like {@link #references(Object)}; an expression's free names in {@code libraryNames} are functions, not references. */
+    public static Set<String> references(Object value, Set<String> libraryNames) {
         Set<String> roots = new LinkedHashSet<>();
-        collectReferences(value, roots);
+        collectReferences(value, roots, libraryNames);
         return roots;
     }
 
-    private static void collectReferences(Object value, Set<String> roots) {
+    private static void collectReferences(Object value, Set<String> roots, Set<String> libraryNames) {
         if (value instanceof String text) {
             if (isWholeValueExpression(text)) {
                 // An expression is JavaScript, not ${path} syntax: a template literal's own
@@ -276,7 +281,7 @@ public final class Interpolator {
                 // and is reported by resolve(), not here: references() is a query and must not throw.
                 String body = expressionBodyOrNull(text);
                 if (body != null) {
-                    roots.addAll(JsReferences.freeNames(body));
+                    roots.addAll(JsReferences.freeNames(body, libraryNames));
                 }
                 return;
             }
@@ -285,9 +290,9 @@ public final class Interpolator {
                 roots.add(matcher.group(1).split("\\.", 2)[0]);
             }
         } else if (value instanceof Map<?, ?> map) {
-            map.values().forEach(v -> collectReferences(v, roots));
+            map.values().forEach(v -> collectReferences(v, roots, libraryNames));
         } else if (value instanceof List<?> list) {
-            list.forEach(element -> collectReferences(element, roots));
+            list.forEach(element -> collectReferences(element, roots, libraryNames));
         }
     }
 

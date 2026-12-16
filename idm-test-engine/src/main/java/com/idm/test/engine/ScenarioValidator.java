@@ -2,6 +2,7 @@ package com.idm.test.engine;
 
 import com.idm.test.engine.expr.ExpressionEvaluator;
 import com.idm.test.engine.expr.ExpressionEvaluator.ExpressionException;
+import com.idm.test.engine.functions.FunctionLibrary;
 import com.idm.test.engine.i18n.KeyedArgumentException;
 import com.idm.test.engine.model.FixtureSpec;
 import com.idm.test.engine.model.Scenario;
@@ -80,6 +81,7 @@ public final class ScenarioValidator {
     private final Map<String, StepType> registry;
     private final Set<String> generatorNames;
     private final ExpressionEvaluator evaluator;
+    private final FunctionLibrary library;
 
     /**
      * @param registry       known step types, by name
@@ -90,7 +92,12 @@ public final class ScenarioValidator {
      *                       .SUPPORTED_GENERATORS})
      */
     public ScenarioValidator(Map<String, StepType> registry, Set<String> generatorNames) {
-        this(registry, generatorNames, new ExpressionEvaluator());
+        this(registry, generatorNames, new ExpressionEvaluator(), FunctionLibrary.empty());
+    }
+
+    /** As the two-argument form, with the user's function library: its names are known in expressions and may not be rebound. */
+    public ScenarioValidator(Map<String, StepType> registry, Set<String> generatorNames, FunctionLibrary library) {
+        this(registry, generatorNames, new ExpressionEvaluator(), library);
     }
 
     /**
@@ -103,6 +110,12 @@ public final class ScenarioValidator {
     public ScenarioValidator(
             Map<String, StepType> registry, Set<String> generatorNames,
             ExpressionEvaluator evaluator) {
+        this(registry, generatorNames, evaluator, evaluator.library());
+    }
+
+    private ScenarioValidator(
+            Map<String, StepType> registry, Set<String> generatorNames,
+            ExpressionEvaluator evaluator, FunctionLibrary library) {
         if (registry.containsKey(SET_STEP)) {
             throw new IllegalArgumentException(
                     "'" + SET_STEP + "' is a reserved step type and cannot be registered");
@@ -110,6 +123,7 @@ public final class ScenarioValidator {
         this.registry = registry;
         this.generatorNames = generatorNames;
         this.evaluator = evaluator;
+        this.library = library;
     }
 
     /**
@@ -255,6 +269,11 @@ public final class ScenarioValidator {
                 throw new ValidationException(sourceName, Message.of("validation.fixture.helperName", fixture.getKey()));
             }
 
+            if (library.fileOf(fixture.getKey()).isPresent()) {
+                throw new ValidationException(sourceName,
+                        Message.of("validation.binding.functionName", "fixture", fixture.getKey()));
+            }
+
             String generator = fixture.getValue().generate();
             if (generator != null && !generatorNames.contains(generator)) {
                 throw new ValidationException(sourceName, Message.of("validation.fixture.unknownGenerator",
@@ -283,12 +302,17 @@ public final class ScenarioValidator {
      * already contains {@code user} and pass, and {@code ${user.userId}} would then fail at run
      * time pointing at the wrong step.
      */
-    private static void requireFreshBinding(
+    private void requireFreshBinding(
             String name, Set<String> known, String sourceName, int index, String stepType,
             String keyword) {
         if (ExpressionEvaluator.HELPERS.contains(name)) {
             throw new ValidationException(sourceName, index, stepType,
                     Message.of("validation.binding.helperName", keyword, name));
+        }
+
+        if (library.fileOf(name).isPresent()) {
+            throw new ValidationException(sourceName, index, stepType,
+                    Message.of("validation.binding.functionName", keyword, name));
         }
 
         if (known.contains(name)) {
@@ -337,10 +361,10 @@ public final class ScenarioValidator {
      * scenario. Checking order matters: a reference to a name bound by a *later* step is a
      * mistake worth catching at load, not three minutes into a provisioning wait.
      */
-    private static void requireKnownReferences(
+    private void requireKnownReferences(
             Object value, Set<String> known, String sourceName, int index, String stepType) {
 
-        for (String reference : Interpolator.references(value)) {
+        for (String reference : Interpolator.references(value, library.functionNames())) {
             if (!known.contains(reference)) {
                 throw new ValidationException(sourceName, index, stepType,
                         Message.of("validation.ref.unknown", reference));
@@ -353,7 +377,7 @@ public final class ScenarioValidator {
      * js:{ … } expression (or a non-empty list of them). Its references may name the step's
      * bindings, e.g. {@code response}, as well as everything known at this point.
      */
-    private static void requireDeferred(String name, Object value, Set<String> known, Set<String> bindings,
+    private void requireDeferred(String name, Object value, Set<String> known, Set<String> bindings,
                                         String sourceName, int index, String stepType) {
         List<?> items = value == null ? List.of() : value instanceof List<?> list ? list : List.of(value);
         if (items.isEmpty()) {
@@ -442,7 +466,7 @@ public final class ScenarioValidator {
 
         requireWellFormedExpressions(entry.params(), locate);
 
-        for (String reference : Interpolator.references(entry.params())) {
+        for (String reference : Interpolator.references(entry.params(), library.functionNames())) {
             if (!known.contains(reference)) {
                 throw locate.at(Message.of("validation.cleanup.unknownRef", reference));
             }

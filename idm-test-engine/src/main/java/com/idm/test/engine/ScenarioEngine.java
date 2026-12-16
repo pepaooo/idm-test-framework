@@ -643,9 +643,13 @@ public final class ScenarioEngine {
         return skipped;
     }
 
+    private Set<String> libraryNames() {
+        return evaluator.library().functionNames();
+    }
+
     /** {@code value} resolved with {@code scope} when every reference is bound and resolving succeeds, else as written. */
     private Object resolvedOrRaw(Object value, Map<String, Object> scope) {
-        if (!scope.keySet().containsAll(Interpolator.references(value))) {
+        if (!scope.keySet().containsAll(Interpolator.references(value, libraryNames()))) {
             return value;
         }
         try {
@@ -660,7 +664,7 @@ public final class ScenarioEngine {
             StepSpec entry, int index, Map<String, Object> scope, StepContext scenarioContext, long started) {
         StepContext context = scenarioContext.forStep();
 
-        Set<String> unbound = new TreeSet<>(Interpolator.references(withoutDescription(entry.params())));
+        Set<String> unbound = new TreeSet<>(Interpolator.references(withoutDescription(entry.params()), libraryNames()));
         unbound.removeAll(scope.keySet());
         if (!unbound.isEmpty()) {
             return cleanupResult(index, entry.type(), CleanupStatus.SKIPPED, started,
@@ -714,7 +718,7 @@ public final class ScenarioEngine {
      */
     private String describe(StepSpec step, Map<String, Object> scope) {
         Object raw = step.params().get(DESCRIPTION);
-        if (raw != null && scope.keySet().containsAll(Interpolator.references(raw))) {
+        if (raw != null && scope.keySet().containsAll(Interpolator.references(raw, libraryNames()))) {
             try {
                 return resolvedDescription(step, scope);
             } catch (RuntimeException e) {

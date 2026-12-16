@@ -58,6 +58,14 @@ public final class JsReferences {
      * {@link ExpressionEvaluator#validate} and at evaluation.
      */
     public static Set<String> freeNames(String expression) {
+        return freeNames(expression, Set.of());
+    }
+
+    /**
+     * Like {@link #freeNames(String)}, also treating {@code extraKnown} (the library's function
+     * names) as already defined.
+     */
+    public static Set<String> freeNames(String expression, Set<String> extraKnown) {
         AstRoot root;
         try {
             CompilerEnvirons environment = new CompilerEnvirons();
@@ -97,7 +105,8 @@ public final class JsReferences {
             root.visit(node -> {
                 if (node instanceof Name name && isReference(name)) {
                     String identifier = name.getIdentifier();
-                    if (!declared.contains(identifier) && !STANDARD_GLOBALS.contains(identifier)) {
+                    if (!declared.contains(identifier) && !STANDARD_GLOBALS.contains(identifier)
+                            && !extraKnown.contains(identifier)) {
                         free.add(identifier);
                     }
                 }

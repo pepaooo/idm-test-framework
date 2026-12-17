@@ -54,14 +54,21 @@ class GitTrackingTest {
         assertThat(GitTracking.isTracked(repo, repo.resolve("[ab].jar"))).isFalse();
     }
 
+    private static final String NO_GIT_CONFIG =
+            System.getProperty("os.name").toLowerCase(java.util.Locale.ROOT).startsWith("windows") ? "NUL" : "/dev/null";
+
     private static void git(Path dir, String... args) throws Exception {
         String[] command = new String[args.length + 3];
         command[0] = "git";
         command[1] = "-C";
         command[2] = dir.toString();
         System.arraycopy(args, 0, command, 3, args.length);
-        Process p = new ProcessBuilder(command).redirectErrorStream(true)
-                .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+        ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true)
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD);
+        // The developer's own Git settings (a global ignore of *.jar, hooks, signing) must not change the test.
+        builder.environment().put("GIT_CONFIG_GLOBAL", NO_GIT_CONFIG);
+        builder.environment().put("GIT_CONFIG_NOSYSTEM", "1");
+        Process p = builder.start();
         assertThat(p.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
         assertThat(p.exitValue()).isZero();
     }

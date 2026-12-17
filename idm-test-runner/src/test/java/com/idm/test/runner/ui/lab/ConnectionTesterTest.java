@@ -96,11 +96,18 @@ class ConnectionTesterTest {
         assertThat(result.message()).doesNotContain(BIND_PASSWORD, WRONG_PASSWORD, HTTP_PASSWORD, CLIENT_SECRET);
     }
 
+    private static final String NO_GIT_CONFIG =
+            System.getProperty("os.name").toLowerCase(java.util.Locale.ROOT).startsWith("windows") ? "NUL" : "/dev/null";
+
     private static void git(Path dir, String... args) throws Exception {
         List<String> command = new ArrayList<>(List.of("git", "-C", dir.toString()));
         command.addAll(List.of(args));
-        Process p = new ProcessBuilder(command).redirectErrorStream(true)
-                .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+        ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true)
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD);
+        // The developer's own Git settings (a global ignore of *.jar, hooks, signing) must not change the test.
+        builder.environment().put("GIT_CONFIG_GLOBAL", NO_GIT_CONFIG);
+        builder.environment().put("GIT_CONFIG_NOSYSTEM", "1");
+        Process p = builder.start();
         assertThat(p.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
         assertThat(p.exitValue()).isZero();
     }

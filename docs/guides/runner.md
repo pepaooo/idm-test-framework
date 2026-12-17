@@ -476,7 +476,9 @@ committed. A driver runs its code on every run (and on **Test connection** in th
 committed one would run on every tester's machine after a pull, chosen by nobody there. The `.gitignore`
 that `init` writes lists `drivers/*.jar`, and a jar that Git tracks is not loaded: the run warns, names
 the jar and goes on without it. A workspace created before this rule needs the line `drivers/*.jar`
-added to its `.gitignore` by hand (`init` never overwrites a file).
+added to its `.gitignore` by hand (`init` never overwrites a file). The check asks the `git` command: when
+`git` is not on the `PATH` (Git used only through a desktop client) or Git refuses the folder, nothing
+is skipped and no warning is shown, so the `.gitignore` line is what keeps drivers out of commits.
 
 ## Troubleshooting
 

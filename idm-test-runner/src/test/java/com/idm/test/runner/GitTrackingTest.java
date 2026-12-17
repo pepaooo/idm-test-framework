@@ -38,6 +38,22 @@ class GitTrackingTest {
         assertThat(GitTracking.isTracked(plain, plain.resolve("secrets.env"))).isFalse();
     }
 
+    @Test
+    @DisplayName("Should read a file name that looks like a git option or a pattern as the name itself")
+    void testOptionLikeAndPatternNames(@TempDir Path temp) throws Exception {
+        Path repo = Files.createDirectories(temp.resolve("repo"));
+        Files.writeString(repo.resolve("-v.jar"), "x");
+        Files.writeString(repo.resolve("--cached.jar"), "x");
+        Files.writeString(repo.resolve("a.jar"), "x");
+        Files.writeString(repo.resolve("[ab].jar"), "x");
+        git(repo, "init", "-q");
+        git(repo, "add", "--", "-v.jar", "--cached.jar", "a.jar");
+
+        assertThat(GitTracking.isTracked(repo, repo.resolve("-v.jar"))).isTrue();
+        assertThat(GitTracking.isTracked(repo, repo.resolve("--cached.jar"))).isTrue();
+        assertThat(GitTracking.isTracked(repo, repo.resolve("[ab].jar"))).isFalse();
+    }
+
     private static void git(Path dir, String... args) throws Exception {
         String[] command = new String[args.length + 3];
         command[0] = "git";

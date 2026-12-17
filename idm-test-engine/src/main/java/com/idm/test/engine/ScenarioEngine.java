@@ -233,20 +233,26 @@ public final class ScenarioEngine {
     }
 
     /**
-     * Adds to the run's secret values every text under a key named {@code password} in
-     * {@code value}, at any depth (a step's {@code password:}, {@code login.password}, a fixture's
-     * generated password); under such a key, every text inside it. Only that exact name, ignoring
-     * case: a key that merely contains a secret-looking word, such as eDirectory's
-     * {@code passwordRequired: TRUE}, is masked by name where it is written, not by value everywhere.
-     * {@code key} is the key {@code value} sits under, or null at the top.
+     * Adds to the run's secret values every text and number under a key that ends with a secret word
+     * ({@link Secrets#holdsSecretValue}) in {@code value}, at any depth (a step's {@code password:},
+     * {@code login.password}, a fixture's generated password, {@code set: apiToken:}, a captured
+     * {@code body.access_token}); under such a key, every text and number inside it. A key that merely
+     * contains a secret-looking word, such as eDirectory's {@code passwordRequired: TRUE}, is masked by
+     * name where it is written, not by value everywhere. {@code key} is the key {@code value} sits
+     * under, or null at the top.
      */
     private void collectSecrets(String key, Object value) {
-        boolean secret = passwordKey(key);
+        boolean secret = Secrets.holdsSecretValue(key);
         switch (value) {
             case null -> { }
             case String text -> {
-                if (secret) {
+                if (secret && !booleanText(text)) {
                     secretValues.add(text);
+                }
+            }
+            case Number number -> {
+                if (secret) {
+                    secretValues.add(numberText(number));
                 }
             }
             case Map<?, ?> map -> map.forEach((name, inner) ->
@@ -262,12 +268,17 @@ public final class ScenarioEngine {
      * resolved.
      */
     private void collectLiteralSecrets(String key, Object value) {
-        boolean secret = passwordKey(key);
+        boolean secret = Secrets.holdsSecretValue(key);
         switch (value) {
             case null -> { }
             case String text -> {
-                if (secret && !text.contains("${") && !text.startsWith("js:")) {
+                if (secret && !booleanText(text) && !text.contains("${") && !text.startsWith("js:")) {
                     secretValues.add(text);
+                }
+            }
+            case Number number -> {
+                if (secret) {
+                    secretValues.add(numberText(number));
                 }
             }
             case Map<?, ?> map -> map.forEach((name, inner) ->
@@ -277,9 +288,17 @@ public final class ScenarioEngine {
         }
     }
 
-    /** The key whose values are masked by value (spec §5.6): {@code password}, ignoring case. */
-    private static boolean passwordKey(String key) {
-        return "password".equalsIgnoreCase(key);
+    /**
+     * Whether a text is {@code true} or {@code false}, in any case: never a secret value, which would mask every
+     * flag of the run (a CORS {@code Access-Control-Allow-Credentials: true} header, a {@code passwordRequired}).
+     */
+    private static boolean booleanText(String text) {
+        return "true".equalsIgnoreCase(text) || "false".equalsIgnoreCase(text);
+    }
+
+    /** A number as it is written out: a decimal without an exponent, any other number as its text. */
+    private static String numberText(Number number) {
+        return number instanceof java.math.BigDecimal decimal ? decimal.toPlainString() : String.valueOf(number);
     }
 
     /** {@code listener} told only masked texts, masked with the values known at each call. */
@@ -666,8 +685,10 @@ public final class ScenarioEngine {
      *
      * @return {@code outcome} unchanged when there is nothing to bind or it was already a
      * failure; a failure outcome when {@code as:} was declared but {@code outcome.value()} was
-     * null; otherwise {@code outcome} unchanged, after binding its value into {@code scope}; a function call's
-     * value bound under a secret-looking name is added to the run's secret values and its evidence result masked
+     * null; otherwise {@code outcome} unchanged, after binding its value into {@code scope}. Every text and
+     * number under a key that ends with a secret word inside a captured map or list becomes a secret value of
+     * the run, whatever the {@code as:} name; a function call's value bound under a secret-looking name is
+     * added to the run's secret values whole and its evidence result masked
      */
     private StepOutcome bind(
             Map<String, Object> scope, Object asName, StepOutcome outcome, String stepType) {
@@ -680,6 +701,13 @@ public final class ScenarioEngine {
                     .withChecks(outcome.checks());
         }
         scope.put(String.valueOf(asName), outcome.value());
+        if (outcome.value() instanceof Map<?, ?> || outcome.value() instanceof Collection<?>) {
+            // A whole response, entry or row list under a neutral name (as: login): judge the keys inside,
+            // so ${login.body.token} is a secret value from here on.
+            collectSecrets(null, outcome.value());
+        } else if (!(outcome.evidence() instanceof FunctionEvidence)) {
+            collectSecrets(String.valueOf(asName), outcome.value());
+        }
         if (outcome.evidence() instanceof FunctionEvidence call && Secrets.isSecret(String.valueOf(asName))) {
             // A secret a function returned (as: password) is masked as a set: value is: by value in every
             // later report, and in this call's own evidence.

@@ -11,11 +11,17 @@ import org.springframework.boot.context.properties.source.ConfigurationPropertyS
 import org.springframework.core.env.Environment;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * A profile's {@code idm.test.functions.*} settings.
@@ -25,16 +31,29 @@ import java.util.TreeMap;
  * @param settingsAsWritten {@code settings} as written: a secret reference stays {@code ${NAME}}. This is what
  *                          the approval hash covers and what {@code idmtest functions} shows (ADR 0008's rule)
  * @param settingsResolved  {@code settings} with every reference resolved, as the functions see them
+ * @param referenceValues   the resolved value of each {@code ${NAME}} the written settings reference, on its own,
+ *                          so {@code Bearer ${TOKEN}} also masks TOKEN's value; never shown, never hashed
  */
 public record FunctionSettings(List<String> javaClasses, Duration timeout,
-                               Map<String, String> settingsAsWritten, Map<String, String> settingsResolved) {
+                               Map<String, String> settingsAsWritten, Map<String, String> settingsResolved,
+                               List<String> referenceValues) {
 
     private static final String PREFIX = "idm.test.functions.";
+
+    /** A {@code ${NAME}} or {@code ${NAME:default}} reference; group 1 is NAME. */
+    private static final Pattern REFERENCE = Pattern.compile("\\$\\{([^}:]+)(?::[^}]*)?}");
 
     public FunctionSettings {
         javaClasses = List.copyOf(javaClasses);
         settingsAsWritten = Collections.unmodifiableMap(new TreeMap<>(settingsAsWritten));
         settingsResolved = Collections.unmodifiableMap(new TreeMap<>(settingsResolved));
+        referenceValues = List.copyOf(referenceValues);
+    }
+
+    /** Settings with no reference values of their own, as tests and hashes build them. */
+    public FunctionSettings(List<String> javaClasses, Duration timeout,
+                            Map<String, String> settingsAsWritten, Map<String, String> settingsResolved) {
+        this(javaClasses, timeout, settingsAsWritten, settingsResolved, List.of());
     }
 
     /**
@@ -57,20 +76,38 @@ public record FunctionSettings(List<String> javaClasses, Duration timeout,
         Map<String, String> written = new Binder(ConfigurationPropertySources.get(environment))
                 .bind(PREFIX + "settings", map).orElseGet(Map::of);
         Map<String, String> resolved = resolving.bind(PREFIX + "settings", map).orElseGet(Map::of);
-        return new FunctionSettings(classes, timeout, new LinkedHashMap<>(written), new LinkedHashMap<>(resolved));
+        return new FunctionSettings(classes, timeout, new LinkedHashMap<>(written), new LinkedHashMap<>(resolved),
+                referenceValues(written.values(), environment));
+    }
+
+    /** The resolved value of each reference in {@code written}, in order, once each; one that does not resolve is left out. */
+    private static List<String> referenceValues(Collection<String> written, Environment environment) {
+        Set<String> values = new LinkedHashSet<>();
+        for (String value : written) {
+            Matcher reference = REFERENCE.matcher(value);
+            while (reference.find()) {
+                String resolved = environment.getProperty(reference.group(1).trim());
+                if (resolved != null && !resolved.contains("${")) {
+                    values.add(resolved);
+                }
+            }
+        }
+        return List.copyOf(values);
     }
 
     /**
      * The values the run must mask, as they resolved: each setting written with a reference ({@code ${NAME}}), and
-     * each whose key looks secret ({@link Secrets#isSecret}), literal or not. A reference that did not resolve is
-     * left out: it holds no value.
+     * each whose key looks secret ({@link Secrets#isSecret}), literal or not; then each reference's own value
+     * ({@link #referenceValues}). A reference that did not resolve is left out: it holds no value.
      */
     public List<String> secretValues() {
-        return settingsAsWritten.entrySet().stream()
+        List<String> values = new ArrayList<>(settingsAsWritten.entrySet().stream()
                 .filter(entry -> entry.getValue().contains("${") || Secrets.isSecret(entry.getKey()))
                 .map(entry -> settingsResolved.get(entry.getKey()))
                 .filter(value -> value != null && !value.contains("${"))
-                .toList();
+                .toList());
+        values.addAll(referenceValues);
+        return List.copyOf(values);
     }
 
     /**

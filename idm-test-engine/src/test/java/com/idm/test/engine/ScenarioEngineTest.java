@@ -1757,7 +1757,7 @@ class ScenarioEngineTest {
         return new StepType() {
             public String name() { return "echo"; }
             public boolean retryable() { return true; }
-            public java.util.Set<String> acceptedParams() { return java.util.Set.of("newValue", "note", "password", "wait"); }
+            public java.util.Set<String> acceptedParams() { return java.util.Set.of("newValue", "note", "password", "clientSecret", "wait"); }
             public StepOutcome execute(Map<String, Object> params, boolean captureRequested) {
                 String text = "sent " + params.getOrDefault("newValue", params.get("note"));
                 StepOutcome outcome = calls.incrementAndGet() < 2 ? StepOutcome.failure(text) : StepOutcome.success(text, text);
@@ -1805,7 +1805,7 @@ class ScenarioEngineTest {
     }
 
     @Test
-    @DisplayName("Only values under a key named password are masked by value: passwordRequired: TRUE is not (ITF-33 review)")
+    @DisplayName("Only keys that end with a secret word are masked by value: passwordRequired: TRUE is not (ITF-33, ITF-104)")
     void testOnlyPasswordKeysMaskedByValue() {
         ScenarioEngine engine = engineWith(echo());
 
@@ -1814,6 +1814,109 @@ class ScenarioEngineTest {
 
         assertThat(engine.secretValues().values()).doesNotContain("TRUE");
         assertThat(result.steps().get(0).message()).isEqualTo("sent TRUE");
+    }
+
+    @Test
+    @DisplayName("A set: value under a key that ends with a secret word is masked by value (ITF-104)")
+    void testSecretLookingSetKeyMaskedByValue() {
+        ScenarioEngine engine = engineWith(echo());
+
+        ScenarioResult result = engine.run(scenario(
+                new StepSpec("set", Map.of("apiToken", "Tok-12345678")),
+                new StepSpec("echo", Map.of("note", "${apiToken}"))), "t.yaml");
+
+        assertThat(engine.secretValues().values()).contains("Tok-12345678");
+        assertThat(result.steps().get(1).message()).isEqualTo("sent ****");
+    }
+
+    @Test
+    @DisplayName("A number under a secret key is masked by its text, unless shorter than four characters (ITF-104)")
+    void testNumberUnderSecretKeyMaskedByValue() {
+        ScenarioEngine engine = engineWith(echo());
+
+        engine.run(scenario(
+                new StepSpec("set", Map.of("apiToken", 98765432, "pin", Map.of("secret", 123)))), "t.yaml");
+
+        assertThat(engine.secretValues().values()).contains("98765432").doesNotContain("123");
+    }
+
+    @Test
+    @DisplayName("A literal step parameter under a key that ends with a secret word is masked by value (ITF-104)")
+    void testLiteralSecretLookingParamMaskedByValue() {
+        ScenarioEngine engine = engineWith(echo());
+
+        ScenarioResult result = engine.run(scenario(
+                new StepSpec("echo", Map.of("clientSecret", "Cs-abcdef", "note", "Cs-abcdef"))), "t.yaml");
+
+        assertThat(result.steps().get(0).message()).isEqualTo("sent ****");
+    }
+
+    /** Runs a step that captures {@code value} under the neutral name {@code login}; returns the engine. */
+    private ScenarioEngine captured(Object value, StepSpec... after) {
+        ScenarioEngine engine = engineWith(valueProducing("probe", value), echo());
+        List<StepSpec> steps = new ArrayList<>();
+        steps.add(new StepSpec("probe", Map.of("dn", "x", "as", "login")));
+        steps.addAll(List.of(after));
+        engine.run(scenario(steps.toArray(StepSpec[]::new)), "t.yaml");
+        return engine;
+    }
+
+    @Test
+    @DisplayName("A token inside a captured response is masked by value, tokenType beside it is not (ITF-104)")
+    void testCapturedBodyTokenMaskedByValue() {
+        ScenarioEngine engine = engineWith(valueProducing("probe", Map.of("status", 200,
+                "body", Map.of("access_token", "Tok-abcdef12", "token_type", "Bearer"))), echo());
+
+        ScenarioResult result = engine.run(scenario(
+                new StepSpec("probe", Map.of("dn", "x", "as", "login")),
+                new StepSpec("echo", Map.of("note", "Tok-abcdef12 Bearer"))), "t.yaml");
+
+        assertThat(result.steps().get(1).message()).isEqualTo("sent **** Bearer");
+    }
+
+    @Test
+    @DisplayName("eDirectory flags in a captured entry are not masked by value (ITF-104)")
+    void testCapturedLdapFlagsNotMasked() {
+        ScenarioEngine engine = captured(Map.of("dn", "cn=x", "passwordRequired", "TRUE",
+                "pwdChangedTime", "20261216000000Z"));
+
+        assertThat(engine.secretValues().values()).doesNotContain("TRUE", "20261216000000Z");
+    }
+
+    @Test
+    @DisplayName("A PASSWORD column in captured rows is masked by value (ITF-104)")
+    void testCapturedRowsPasswordColumnMasked() {
+        ScenarioEngine engine = captured(List.of(Map.of("ID", 1, "PASSWORD", "Row-Pass-1")));
+
+        assertThat(engine.secretValues().values()).contains("Row-Pass-1");
+    }
+
+    @Test
+    @DisplayName("Every value of a captured Set-Cookie header list is masked by value (ITF-104)")
+    void testCapturedHeaderListMasked() {
+        ScenarioEngine engine = captured(Map.of("headers",
+                Map.of("Set-Cookie", List.of("sid=abc12345", "csrf=xyz98765"))));
+
+        assertThat(engine.secretValues().values()).contains("sid=abc12345", "csrf=xyz98765");
+    }
+
+    @Test
+    @DisplayName("true or false under a secret key is never masked by value: a CORS credentials header keeps true readable (ITF-104 review)")
+    void testBooleanTextNeverMaskedByValue() {
+        ScenarioEngine engine = captured(Map.of("headers",
+                Map.of("Access-Control-Allow-Credentials", List.of("true"))),
+                new StepSpec("set", Map.of("clientSecret", "FALSE")),
+                new StepSpec("echo", Map.of("clientSecret", "False", "note", "x")));
+
+        assertThat(engine.secretValues().values()).doesNotContain("true", "FALSE", "False");
+    }
+
+    @Test
+    @DisplayName("A plain value captured under a neutral name is not masked (ITF-104)")
+    void testCapturedNeutralScalarNotMasked() {
+        ScenarioEngine engine = captured("plain-value");
+
+        assertThat(engine.secretValues().values()).doesNotContain("plain-value");
     }
 
     @Test

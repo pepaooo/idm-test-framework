@@ -121,9 +121,12 @@ A parameter's value can be:
 ```
 
 Resolved values are written to the results file as resolved, except that a value under a key
-that looks secret (`password`, `token`, …; see §9) is written as `***`. A value given under such a
-key, and every `random-user` password, is also masked by value (`****`) wherever else it appears,
-for example in a REST body field called `newValue` (values of 4 characters or more). Keep passwords
+that looks secret (`password`, `token`, …; see §9) is written as `***`. A value under a key that
+**ends with** one of those words (`password`, `accessToken`, `clientSecret`, `X-Api-Key`; not
+`passwordRequired` or `tokenType`), whether in `set:`, a step parameter, a fixture or anything a
+step captured with `as:` (the token in `${login.body.access_token}`), and every `random-user`
+password, is also masked by value (`****`) wherever else it appears, for example in a REST body
+field called `newValue` (values of 4 characters or more; numbers too). Keep passwords
 and tokens of your systems in target settings, never in scenario YAML; for test accounts, use the
 generated `password`.
 
@@ -841,7 +844,7 @@ rebound by a fixture, `set:` or `as:`.
 - **Fixtures** cannot hold expressions or function calls (their values are literal). Bind the value in `setup:`
   with `set:` and refer to the variable: `set: { employeeId: "js:{ nextEmployeeId('HR', user.lastName) }" }`.
 - Masking: values of `settings` that are `${NAME}` references, and literals under secret-looking keys, are masked
-  everywhere; a `function.call` argument is masked by the name of the library function's parameter (`password`,
+  everywhere, and so is each reference's own value inside a longer setting (`Bearer ${TOKEN}` masks TOKEN's value too); a `function.call` argument is masked by the name of the library function's parameter (`password`,
   `token`, …).
 - The allow-list is a guardrail, not a sandbox; approval is the wall. See
   [ADR 0011](../architecture/decisions/0011-user-functions.md).
@@ -1417,8 +1420,9 @@ rewritten after every scenario, so an interrupted run still has one.
   `authorization`, `credential`, `apikey`, `api_key`, `api-key` or `cookie` (matched anywhere in the
   key, case-insensitive, at any depth) are shown as `***` in the report, and written as `***` in the
   JSON results too, in steps and cleanup entries alike.
-  Masking by name also hides, by value (`****`), every value given under such a key, every
-  `random-user` password, the text and result of every `encrypt(…)` call, and a login target's
+  Masking by name also hides, by value (`****`), every value under a key that ends with one of
+  these words (not `passwordRequired` or `tokenType`), including inside a response, entry or rows
+  a step captured with `as:`, every `random-user` password, the text and result of every `encrypt(…)` call, and a login target's
   token and login password, wherever they appear, also JSON-escaped (a `"` or `\` in a password
   appears as `\"` or `\\` in JSON text): a password sent under an ordinary key such as
   `newValue` is masked too. Any other secret written into a description, a message, or a value under

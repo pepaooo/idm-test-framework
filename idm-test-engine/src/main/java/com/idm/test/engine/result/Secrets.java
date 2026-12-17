@@ -36,6 +36,20 @@ public final class Secrets {
     }
 
     /**
+     * Whether values under a key are secret values of the run, masked by value wherever they appear: the key,
+     * lower-cased, ends with one of {@link #NAMES} or its plural ({@code accessToken}, {@code clientSecret},
+     * {@code X-Api-Key}). Narrower than {@link #isSecret}, so a flag such as eDirectory's
+     * {@code passwordRequired: TRUE} does not mask every {@code TRUE} of the run.
+     */
+    public static boolean holdsSecretValue(String name) {
+        if (name == null) {
+            return false;
+        }
+        String lower = name.toLowerCase(Locale.ROOT);
+        return NAMES.stream().anyMatch(word -> lower.endsWith(word) || lower.endsWith(word + "s"));
+    }
+
+    /**
      * An unmodifiable deep copy with every value under a secret-looking key, at any depth, replaced
      * by {@value #MASK}. Maps stay maps; lists, sets, other collections and arrays (except
      * {@code byte[]}) become lists. Other values are returned as they are.

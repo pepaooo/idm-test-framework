@@ -1901,6 +1901,17 @@ class ScenarioEngineTest {
     }
 
     @Test
+    @DisplayName("true or false under a secret key is never masked by value: a CORS credentials header keeps true readable (ITF-104 review)")
+    void testBooleanTextNeverMaskedByValue() {
+        ScenarioEngine engine = captured(Map.of("headers",
+                Map.of("Access-Control-Allow-Credentials", List.of("true"))),
+                new StepSpec("set", Map.of("clientSecret", "FALSE")),
+                new StepSpec("echo", Map.of("clientSecret", "False", "note", "x")));
+
+        assertThat(engine.secretValues().values()).doesNotContain("true", "FALSE", "False");
+    }
+
+    @Test
     @DisplayName("A plain value captured under a neutral name is not masked (ITF-104)")
     void testCapturedNeutralScalarNotMasked() {
         ScenarioEngine engine = captured("plain-value");

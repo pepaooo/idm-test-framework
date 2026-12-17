@@ -246,7 +246,7 @@ public final class ScenarioEngine {
         switch (value) {
             case null -> { }
             case String text -> {
-                if (secret) {
+                if (secret && !booleanText(text)) {
                     secretValues.add(text);
                 }
             }
@@ -272,7 +272,7 @@ public final class ScenarioEngine {
         switch (value) {
             case null -> { }
             case String text -> {
-                if (secret && !text.contains("${") && !text.startsWith("js:")) {
+                if (secret && !booleanText(text) && !text.contains("${") && !text.startsWith("js:")) {
                     secretValues.add(text);
                 }
             }
@@ -286,6 +286,14 @@ public final class ScenarioEngine {
             case Collection<?> values -> values.forEach(inner -> collectLiteralSecrets(key, inner));
             default -> { }
         }
+    }
+
+    /**
+     * Whether a text is {@code true} or {@code false}, in any case: never a secret value, which would mask every
+     * flag of the run (a CORS {@code Access-Control-Allow-Credentials: true} header, a {@code passwordRequired}).
+     */
+    private static boolean booleanText(String text) {
+        return "true".equalsIgnoreCase(text) || "false".equalsIgnoreCase(text);
     }
 
     /** A number as it is written out: a decimal without an exponent, any other number as its text. */

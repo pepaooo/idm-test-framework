@@ -4,6 +4,7 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.idm.test.runner.SecretMask;
 import com.idm.test.utils.ldap.EmbeddedLdapServer;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -93,6 +94,25 @@ class ConnectionTesterTest {
 
     private static void assertNoSecret(ConnectionTester.Result result) {
         assertThat(result.message()).doesNotContain(BIND_PASSWORD, WRONG_PASSWORD, HTTP_PASSWORD, CLIENT_SECRET);
+    }
+
+    private static void git(Path dir, String... args) throws Exception {
+        List<String> command = new ArrayList<>(List.of("git", "-C", dir.toString()));
+        command.addAll(List.of(args));
+        Process p = new ProcessBuilder(command).redirectErrorStream(true)
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+        assertThat(p.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        assertThat(p.exitValue()).isZero();
+    }
+
+    private static boolean gitAvailable() {
+        try {
+            Process p = new ProcessBuilder("git", "--version").redirectErrorStream(true)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+            return p.waitFor(10, java.util.concurrent.TimeUnit.SECONDS) && p.exitValue() == 0;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private static int closedPort() throws IOException {
@@ -199,6 +219,26 @@ class ConnectionTesterTest {
 
         assertThat(result.ok()).as(result.message()).isTrue();
         assertThat(result.message()).isEqualTo("Connected · SELECT 1 OK");
+    }
+
+    @Test
+    @DisplayName("Database: when the only driver JAR was skipped as tracked by Git, the result names it")
+    void testDatabaseTrackedDriver() throws Exception {
+        Assumptions.assumeTrue(gitAvailable(), "git is not on the PATH");
+        Path jar = Files.createDirectories(temp.resolve("drivers")).resolve("vendor.jar");
+        try (java.util.jar.JarOutputStream out = new java.util.jar.JarOutputStream(Files.newOutputStream(jar))) {
+            out.putNextEntry(new java.util.jar.JarEntry("META-INF/services/java.sql.Driver"));
+            out.write("no.such.Driver\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            out.closeEntry();
+        }
+        git(temp, "init", "-q");
+        git(temp, "add", "-f", "drivers/vendor.jar");
+
+        ConnectionTester.Result result = test("database:hr",
+                props("idm.test.databases.hr.jdbc-url", "jdbc:nosuch://db.test/hr"));
+
+        assertThat(result.ok()).isFalse();
+        assertThat(result.message()).contains("drivers/vendor.jar is tracked by Git and was not loaded");
     }
 
     @Test

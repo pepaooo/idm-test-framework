@@ -196,6 +196,10 @@ public final class RunService {
             } catch (RuntimeException | Error e) {
                 return run.startFailed(e, early);
             }
+            for (Path skipped : drivers.skipped()) {
+                Message warning = Message.of("runner.drivers.tracked", DriverLoader.shown(workspace.drivers(), skipped));
+                events.warning(warning, Messages.render(warning, early));
+            }
             List<Path> jars = new ArrayList<>(DriverLoader.installJars(System.getProperty("loader.path")));
             jars.addAll(drivers.jars());
             LOG.info("driver jars loaded: {}", jars);

@@ -423,6 +423,14 @@ public final class ConnectionTester implements AutoCloseable {
         }
     }
 
+    /** No driver for {@code what}; when a jar was left out because Git tracks it, that jar is the likely reason. */
+    private static Outcome noDriver(DriverLoader.Drivers drivers, Path driversFolder, String what) {
+        if (!drivers.skipped().isEmpty()) {
+            return Outcome.failed("runner.drivers.tracked", DriverLoader.shown(driversFolder, drivers.skipped().getFirst()));
+        }
+        return Outcome.failed("runner.ui.lab.noDriver", what);
+    }
+
     private Outcome database(String givenUrl, String username, String password, String driverClass,
                              Path driversFolder) {
         String url = withoutTimeouts(givenUrl);
@@ -437,13 +445,13 @@ public final class ConnectionTester implements AutoCloseable {
                 try {
                     driver = (Driver) Class.forName(driverClass.strip(), true, loader).getConstructor().newInstance();
                 } catch (ReflectiveOperationException | ClassCastException | LinkageError e) {
-                    return Outcome.failed("runner.ui.lab.noDriver", driverClass);
+                    return noDriver(drivers, driversFolder, driverClass);
                 }
             } else {
                 try {
                     driver = DriverManager.getDriver(url);
                 } catch (SQLException e) {
-                    return Outcome.failed("runner.ui.lab.noDriver", url);
+                    return noDriver(drivers, driversFolder, url);
                 }
             }
             Properties info = new Properties();

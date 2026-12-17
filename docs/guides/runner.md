@@ -146,7 +146,7 @@ my-tests/
   secrets.env.example        the passwords the example settings refer to
   drivers/README.md          where extra JDBC drivers go
   functions/README.md        where your own JavaScript functions go (see User functions)
-  .gitignore                 lists secrets.env and reports/
+  .gitignore                 lists secrets.env, reports/ and drivers/*.jar
   README.md
 ```
 
@@ -471,6 +471,13 @@ cp mysql-connector-j-9.0.0.jar my-tests/drivers/
 
 Then name the database as usual under `idm.test.databases` with its `jdbc-url`.
 
+Driver jars in `<workspace>/drivers/` are per tester: each tester copies in their own, and they are not
+committed. A driver runs its code on every run (and on **Test connection** in the workbench), so a
+committed one would run on every tester's machine after a pull, chosen by nobody there. The `.gitignore`
+that `init` writes lists `drivers/*.jar`, and a jar that Git tracks is not loaded: the run warns, names
+the jar and goes on without it. A workspace created before this rule needs the line `drivers/*.jar`
+added to its `.gitignore` by hand (`init` never overwrites a file).
+
 ## Troubleshooting
 
 Each message below stops the run with exit code 2. `<...>` stands for your value.
@@ -498,8 +505,9 @@ They also tell you when the embedded `test` profile is active, which would test 
 `Active profiles [test] include 'test', the embedded test configuration. Run with --profile set to the
 profile that names your real environment, for example --profile lab.`
 
-One message does not stop the run:
+These messages do not stop the run:
 
 | Message | What to do |
 |---|---|
 | `secrets.env is tracked by Git; remove it with 'git rm --cached secrets.env'` | Run that command, then commit. Change any password that was already committed. |
+| `drivers/<name>.jar is tracked by Git and was not loaded; remove it with 'git rm --cached drivers/<name>.jar'` | Run that command, add `drivers/*.jar` to `.gitignore`, commit, and run again. Each tester keeps their own driver jars (see Other databases). |

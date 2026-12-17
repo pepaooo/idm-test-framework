@@ -257,7 +257,7 @@ before it contacts anything (no placeholder URL, no in-memory database):
 | System | What the test does |
 |---|---|
 | Directory | binds with the bind DN and password |
-| Database | connects with the workspace's JDBC drivers and runs `SELECT 1` (`SELECT 1 FROM DUAL` on Oracle) |
+| Database | connects with the workspace's JDBC drivers and runs `SELECT 1` (`SELECT 1 FROM DUAL` on Oracle); a driver jar that Git tracks is not loaded, and when no driver is left for the URL the result names that jar |
 | REST target | fetches its OAuth token when it uses OAuth; logs in when it uses a login endpoint (the token is never shown); otherwise a GET to its base URL: any HTTP answer means reachable, 401/403 means the credentials were rejected |
 | Encryption key | checks the key offline: Base64 of 16, 24 or 32 bytes, and the nonce and tag lengths; nothing is contacted |
 | SOAP services | fetches the WSDL with the credentials |

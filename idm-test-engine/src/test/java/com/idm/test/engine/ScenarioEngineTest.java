@@ -1757,7 +1757,7 @@ class ScenarioEngineTest {
         return new StepType() {
             public String name() { return "echo"; }
             public boolean retryable() { return true; }
-            public java.util.Set<String> acceptedParams() { return java.util.Set.of("newValue", "note", "password", "wait"); }
+            public java.util.Set<String> acceptedParams() { return java.util.Set.of("newValue", "note", "password", "clientSecret", "wait"); }
             public StepOutcome execute(Map<String, Object> params, boolean captureRequested) {
                 String text = "sent " + params.getOrDefault("newValue", params.get("note"));
                 StepOutcome outcome = calls.incrementAndGet() < 2 ? StepOutcome.failure(text) : StepOutcome.success(text, text);
@@ -1805,7 +1805,7 @@ class ScenarioEngineTest {
     }
 
     @Test
-    @DisplayName("Only values under a key named password are masked by value: passwordRequired: TRUE is not (ITF-33 review)")
+    @DisplayName("Only keys that end with a secret word are masked by value: passwordRequired: TRUE is not (ITF-33, ITF-104)")
     void testOnlyPasswordKeysMaskedByValue() {
         ScenarioEngine engine = engineWith(echo());
 
@@ -1814,6 +1814,41 @@ class ScenarioEngineTest {
 
         assertThat(engine.secretValues().values()).doesNotContain("TRUE");
         assertThat(result.steps().get(0).message()).isEqualTo("sent TRUE");
+    }
+
+    @Test
+    @DisplayName("A set: value under a key that ends with a secret word is masked by value (ITF-104)")
+    void testSecretLookingSetKeyMaskedByValue() {
+        ScenarioEngine engine = engineWith(echo());
+
+        ScenarioResult result = engine.run(scenario(
+                new StepSpec("set", Map.of("apiToken", "Tok-12345678")),
+                new StepSpec("echo", Map.of("note", "${apiToken}"))), "t.yaml");
+
+        assertThat(engine.secretValues().values()).contains("Tok-12345678");
+        assertThat(result.steps().get(1).message()).isEqualTo("sent ****");
+    }
+
+    @Test
+    @DisplayName("A number under a secret key is masked by its text, unless shorter than four characters (ITF-104)")
+    void testNumberUnderSecretKeyMaskedByValue() {
+        ScenarioEngine engine = engineWith(echo());
+
+        engine.run(scenario(
+                new StepSpec("set", Map.of("apiToken", 98765432, "pin", Map.of("secret", 123)))), "t.yaml");
+
+        assertThat(engine.secretValues().values()).contains("98765432").doesNotContain("123");
+    }
+
+    @Test
+    @DisplayName("A literal step parameter under a key that ends with a secret word is masked by value (ITF-104)")
+    void testLiteralSecretLookingParamMaskedByValue() {
+        ScenarioEngine engine = engineWith(echo());
+
+        ScenarioResult result = engine.run(scenario(
+                new StepSpec("echo", Map.of("clientSecret", "Cs-abcdef", "note", "Cs-abcdef"))), "t.yaml");
+
+        assertThat(result.steps().get(0).message()).isEqualTo("sent ****");
     }
 
     @Test

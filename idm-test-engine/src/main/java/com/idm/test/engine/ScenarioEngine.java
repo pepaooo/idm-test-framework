@@ -233,20 +233,26 @@ public final class ScenarioEngine {
     }
 
     /**
-     * Adds to the run's secret values every text under a key named {@code password} in
-     * {@code value}, at any depth (a step's {@code password:}, {@code login.password}, a fixture's
-     * generated password); under such a key, every text inside it. Only that exact name, ignoring
-     * case: a key that merely contains a secret-looking word, such as eDirectory's
-     * {@code passwordRequired: TRUE}, is masked by name where it is written, not by value everywhere.
-     * {@code key} is the key {@code value} sits under, or null at the top.
+     * Adds to the run's secret values every text and number under a key that ends with a secret word
+     * ({@link Secrets#holdsSecretValue}) in {@code value}, at any depth (a step's {@code password:},
+     * {@code login.password}, a fixture's generated password, {@code set: apiToken:}, a captured
+     * {@code body.access_token}); under such a key, every text and number inside it. A key that merely
+     * contains a secret-looking word, such as eDirectory's {@code passwordRequired: TRUE}, is masked by
+     * name where it is written, not by value everywhere. {@code key} is the key {@code value} sits
+     * under, or null at the top.
      */
     private void collectSecrets(String key, Object value) {
-        boolean secret = passwordKey(key);
+        boolean secret = Secrets.holdsSecretValue(key);
         switch (value) {
             case null -> { }
             case String text -> {
                 if (secret) {
                     secretValues.add(text);
+                }
+            }
+            case Number number -> {
+                if (secret) {
+                    secretValues.add(numberText(number));
                 }
             }
             case Map<?, ?> map -> map.forEach((name, inner) ->
@@ -262,12 +268,17 @@ public final class ScenarioEngine {
      * resolved.
      */
     private void collectLiteralSecrets(String key, Object value) {
-        boolean secret = passwordKey(key);
+        boolean secret = Secrets.holdsSecretValue(key);
         switch (value) {
             case null -> { }
             case String text -> {
                 if (secret && !text.contains("${") && !text.startsWith("js:")) {
                     secretValues.add(text);
+                }
+            }
+            case Number number -> {
+                if (secret) {
+                    secretValues.add(numberText(number));
                 }
             }
             case Map<?, ?> map -> map.forEach((name, inner) ->
@@ -277,9 +288,9 @@ public final class ScenarioEngine {
         }
     }
 
-    /** The key whose values are masked by value (spec §5.6): {@code password}, ignoring case. */
-    private static boolean passwordKey(String key) {
-        return "password".equalsIgnoreCase(key);
+    /** A number as it is written out: a decimal without an exponent, any other number as its text. */
+    private static String numberText(Number number) {
+        return number instanceof java.math.BigDecimal decimal ? decimal.toPlainString() : String.valueOf(number);
     }
 
     /** {@code listener} told only masked texts, masked with the values known at each call. */

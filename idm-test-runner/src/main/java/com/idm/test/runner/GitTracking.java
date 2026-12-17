@@ -26,8 +26,10 @@ public final class GitTracking {
         try {
             Path absolute = workspace.toAbsolutePath().normalize();
             Path relative = absolute.relativize(file.toAbsolutePath().normalize());
-            process = new ProcessBuilder("git", "-C", absolute.toString(), "ls-files", "--error-unmatch",
-                    relative.toString())
+            // "--" and literal pathspecs: a name such as "-v.jar" or "[ab].jar" is that file, never an
+            // option or a pattern; otherwise git would fail on it and a tracked file would read as untracked.
+            process = new ProcessBuilder("git", "-C", absolute.toString(), "--literal-pathspecs", "ls-files",
+                    "--error-unmatch", "--", relative.toString())
                     .redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                     .start();

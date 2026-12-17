@@ -43,7 +43,8 @@ class InitCommandTest {
             assertThat(files).containsExactly(".gitignore", "README.md", "config/application-lab.yml",
                     "drivers/README.md", "functions/README.md", "scenarios/example.yaml", "secrets.env.example");
         }
-        assertThat(Files.readAllLines(target.resolve(".gitignore"))).contains("secrets.env", "reports/");
+        assertThat(Files.readAllLines(target.resolve(".gitignore"))).contains("secrets.env", "reports/", "drivers/*.jar");
+        assertThat(Files.readString(target.resolve("drivers/README.md"))).contains("not committed", "drivers/*.jar");
         assertThat(output()).contains("created scenarios/example.yaml", "workspace ready: " + target);
 
         Path example = target.resolve("scenarios/example.yaml");

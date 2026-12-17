@@ -38,14 +38,37 @@ class GitTrackingTest {
         assertThat(GitTracking.isTracked(plain, plain.resolve("secrets.env"))).isFalse();
     }
 
+    @Test
+    @DisplayName("Should read a file name that looks like a git option or a pattern as the name itself")
+    void testOptionLikeAndPatternNames(@TempDir Path temp) throws Exception {
+        Path repo = Files.createDirectories(temp.resolve("repo"));
+        Files.writeString(repo.resolve("-v.jar"), "x");
+        Files.writeString(repo.resolve("--cached.jar"), "x");
+        Files.writeString(repo.resolve("a.jar"), "x");
+        Files.writeString(repo.resolve("[ab].jar"), "x");
+        git(repo, "init", "-q");
+        git(repo, "add", "--", "-v.jar", "--cached.jar", "a.jar");
+
+        assertThat(GitTracking.isTracked(repo, repo.resolve("-v.jar"))).isTrue();
+        assertThat(GitTracking.isTracked(repo, repo.resolve("--cached.jar"))).isTrue();
+        assertThat(GitTracking.isTracked(repo, repo.resolve("[ab].jar"))).isFalse();
+    }
+
+    private static final String NO_GIT_CONFIG =
+            System.getProperty("os.name").toLowerCase(java.util.Locale.ROOT).startsWith("windows") ? "NUL" : "/dev/null";
+
     private static void git(Path dir, String... args) throws Exception {
         String[] command = new String[args.length + 3];
         command[0] = "git";
         command[1] = "-C";
         command[2] = dir.toString();
         System.arraycopy(args, 0, command, 3, args.length);
-        Process p = new ProcessBuilder(command).redirectErrorStream(true)
-                .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+        ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true)
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD);
+        // The developer's own Git settings (a global ignore of *.jar, hooks, signing) must not change the test.
+        builder.environment().put("GIT_CONFIG_GLOBAL", NO_GIT_CONFIG);
+        builder.environment().put("GIT_CONFIG_NOSYSTEM", "1");
+        Process p = builder.start();
         assertThat(p.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
         assertThat(p.exitValue()).isZero();
     }

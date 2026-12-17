@@ -729,6 +729,31 @@ class RunCommandTest {
     }
 
     @Test
+    @DisplayName("Should not load a driver JAR tracked by Git, warn with the fix, and still run")
+    void testTrackedDriverWarned() throws Exception {
+        Assumptions.assumeTrue(gitAvailable(), "git is not on the PATH");
+        Path ws = workspace("ws");
+        corpusScenario(ws);
+        Path jar = Files.createDirectories(ws.resolve("drivers")).resolve("my driver.jar");
+        try (java.util.jar.JarOutputStream out = new java.util.jar.JarOutputStream(Files.newOutputStream(jar))) {
+            out.putNextEntry(new java.util.jar.JarEntry("META-INF/services/java.sql.Driver"));
+            out.write("no.such.Driver\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            out.closeEntry();
+        }
+        git(ws, "init", "-q");
+        git(ws, "add", "-f", "drivers/my driver.jar");
+        git(ws, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
+                "-c", "core.hooksPath=" + Files.createDirectories(temp.resolve("nohooks")), "commit", "-q", "-m", "x");
+
+        int exit = run(ws, "--profile", "lab");
+
+        assertThat(exit).as(out() + err()).isEqualTo(ExitCodes.OK);
+        assertThat(err()).contains("drivers/my driver.jar is tracked by Git and was not loaded; "
+                + "remove it with 'git rm --cached drivers/my driver.jar'");
+        assertThat(out()).contains("1 test: 1 passed, 0 failed");
+    }
+
+    @Test
     @DisplayName("Should run from a workspace whose path contains spaces")
     void testRunInFolderWithSpaces() throws Exception {
         Path ws = workspace("My Tests/lab runs");
@@ -878,11 +903,18 @@ class RunCommandTest {
 
     // --- git ----------------------------------------------------------------------------------
 
+    private static final String NO_GIT_CONFIG =
+            System.getProperty("os.name").toLowerCase(java.util.Locale.ROOT).startsWith("windows") ? "NUL" : "/dev/null";
+
     private static void git(Path dir, String... args) throws Exception {
         List<String> command = new ArrayList<>(List.of("git", "-C", dir.toString()));
         command.addAll(List.of(args));
-        Process p = new ProcessBuilder(command).redirectErrorStream(true)
-                .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+        ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true)
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD);
+        // The developer's own Git settings (a global ignore of *.jar, hooks, signing) must not change the test.
+        builder.environment().put("GIT_CONFIG_GLOBAL", NO_GIT_CONFIG);
+        builder.environment().put("GIT_CONFIG_NOSYSTEM", "1");
+        Process p = builder.start();
         assertThat(p.waitFor(10, TimeUnit.SECONDS)).isTrue();
         assertThat(p.exitValue()).isZero();
     }

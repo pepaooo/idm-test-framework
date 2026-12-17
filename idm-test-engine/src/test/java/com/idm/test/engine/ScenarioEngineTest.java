@@ -1851,6 +1851,63 @@ class ScenarioEngineTest {
         assertThat(result.steps().get(0).message()).isEqualTo("sent ****");
     }
 
+    /** Runs a step that captures {@code value} under the neutral name {@code login}; returns the engine. */
+    private ScenarioEngine captured(Object value, StepSpec... after) {
+        ScenarioEngine engine = engineWith(valueProducing("probe", value), echo());
+        List<StepSpec> steps = new ArrayList<>();
+        steps.add(new StepSpec("probe", Map.of("dn", "x", "as", "login")));
+        steps.addAll(List.of(after));
+        engine.run(scenario(steps.toArray(StepSpec[]::new)), "t.yaml");
+        return engine;
+    }
+
+    @Test
+    @DisplayName("A token inside a captured response is masked by value, tokenType beside it is not (ITF-104)")
+    void testCapturedBodyTokenMaskedByValue() {
+        ScenarioEngine engine = engineWith(valueProducing("probe", Map.of("status", 200,
+                "body", Map.of("access_token", "Tok-abcdef12", "token_type", "Bearer"))), echo());
+
+        ScenarioResult result = engine.run(scenario(
+                new StepSpec("probe", Map.of("dn", "x", "as", "login")),
+                new StepSpec("echo", Map.of("note", "Tok-abcdef12 Bearer"))), "t.yaml");
+
+        assertThat(result.steps().get(1).message()).isEqualTo("sent **** Bearer");
+    }
+
+    @Test
+    @DisplayName("eDirectory flags in a captured entry are not masked by value (ITF-104)")
+    void testCapturedLdapFlagsNotMasked() {
+        ScenarioEngine engine = captured(Map.of("dn", "cn=x", "passwordRequired", "TRUE",
+                "pwdChangedTime", "20261216000000Z"));
+
+        assertThat(engine.secretValues().values()).doesNotContain("TRUE", "20261216000000Z");
+    }
+
+    @Test
+    @DisplayName("A PASSWORD column in captured rows is masked by value (ITF-104)")
+    void testCapturedRowsPasswordColumnMasked() {
+        ScenarioEngine engine = captured(List.of(Map.of("ID", 1, "PASSWORD", "Row-Pass-1")));
+
+        assertThat(engine.secretValues().values()).contains("Row-Pass-1");
+    }
+
+    @Test
+    @DisplayName("Every value of a captured Set-Cookie header list is masked by value (ITF-104)")
+    void testCapturedHeaderListMasked() {
+        ScenarioEngine engine = captured(Map.of("headers",
+                Map.of("Set-Cookie", List.of("sid=abc12345", "csrf=xyz98765"))));
+
+        assertThat(engine.secretValues().values()).contains("sid=abc12345", "csrf=xyz98765");
+    }
+
+    @Test
+    @DisplayName("A plain value captured under a neutral name is not masked (ITF-104)")
+    void testCapturedNeutralScalarNotMasked() {
+        ScenarioEngine engine = captured("plain-value");
+
+        assertThat(engine.secretValues().values()).doesNotContain("plain-value");
+    }
+
     @Test
     @DisplayName("A password generated to rules is a secret value of the run (ITF-78)")
     void testGeneratedPasswordToRulesIsSecret() {

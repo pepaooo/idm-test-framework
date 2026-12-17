@@ -677,8 +677,10 @@ public final class ScenarioEngine {
      *
      * @return {@code outcome} unchanged when there is nothing to bind or it was already a
      * failure; a failure outcome when {@code as:} was declared but {@code outcome.value()} was
-     * null; otherwise {@code outcome} unchanged, after binding its value into {@code scope}; a function call's
-     * value bound under a secret-looking name is added to the run's secret values and its evidence result masked
+     * null; otherwise {@code outcome} unchanged, after binding its value into {@code scope}. Every text and
+     * number under a key that ends with a secret word inside a captured map or list becomes a secret value of
+     * the run, whatever the {@code as:} name; a function call's value bound under a secret-looking name is
+     * added to the run's secret values whole and its evidence result masked
      */
     private StepOutcome bind(
             Map<String, Object> scope, Object asName, StepOutcome outcome, String stepType) {
@@ -691,6 +693,13 @@ public final class ScenarioEngine {
                     .withChecks(outcome.checks());
         }
         scope.put(String.valueOf(asName), outcome.value());
+        if (outcome.value() instanceof Map<?, ?> || outcome.value() instanceof Collection<?>) {
+            // A whole response, entry or row list under a neutral name (as: login): judge the keys inside,
+            // so ${login.body.token} is a secret value from here on.
+            collectSecrets(null, outcome.value());
+        } else if (!(outcome.evidence() instanceof FunctionEvidence)) {
+            collectSecrets(String.valueOf(asName), outcome.value());
+        }
         if (outcome.evidence() instanceof FunctionEvidence call && Secrets.isSecret(String.valueOf(asName))) {
             // A secret a function returned (as: password) is masked as a set: value is: by value in every
             // later report, and in this call's own evidence.

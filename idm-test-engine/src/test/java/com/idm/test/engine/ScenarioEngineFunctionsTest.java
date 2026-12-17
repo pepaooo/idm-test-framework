@@ -66,6 +66,7 @@ class ScenarioEngineFunctionsTest {
             }
             function secretEcho(password) { return 'ok'; }
             function genPassword() { return 'Gen-' + 'S3cretXyz'; }
+            function genLogged() { var p = 'Gen-' + 'L0ggedXyz'; console.log('made ' + p); return p; }
             function reject(value) { throw new Error('rejected ' + value); }
             """;
 
@@ -479,6 +480,41 @@ class ScenarioEngineFunctionsTest {
         assertThat(JsonMappers.builder().build().writeValueAsString(result)).doesNotContain("S3cretXyz");
         assertThat(JsonMappers.builder().build().writeValueAsString(reported)).doesNotContain("S3cretXyz");
         assertThat(engine.secretValues().mask("Gen-S3cretXyz")).doesNotContain("S3cretXyz");
+    }
+
+    @Test
+    @DisplayName("A function's console.log of the secret it returns is masked in evidence, results, report and events (ITF-104)")
+    void functionCallLoggedSecretMasked() throws Exception {
+        List<Object> events = new ArrayList<>();
+        ScenarioResult result = approvedEngine().run(scenario(
+                new StepSpec("function.call", params("function", "genLogged", "as", "password"))), "f.yaml",
+                new RunListener() {
+                    @Override
+                    public void stepStarted(int index, String type, String description) {
+                        events.add(String.valueOf(description));
+                    }
+
+                    @Override
+                    public void attempt(int index, int attempt, long elapsedMillis, String message) {
+                        events.add(String.valueOf(message));
+                    }
+
+                    @Override
+                    public void stepFinished(StepResult step) {
+                        events.add(step);
+                    }
+                }, () -> false);
+
+        assertThat(result.success()).as(result.steps().toString()).isTrue();
+        assertThat(result.steps().get(0).evidence()).isInstanceOfSatisfying(FunctionEvidence.class,
+                call -> assertThat(call.log()).contains("made ****").doesNotContain("L0ggedXyz"));
+        assertThat(result.steps().get(0).message()).doesNotContain("L0ggedXyz");
+        assertThat(JsonMappers.builder().build().writeValueAsString(result)).doesNotContain("L0ggedXyz");
+        assertThat(JsonMappers.builder().build().writeValueAsString(events)).doesNotContain("L0ggedXyz");
+        Path report = folder.resolve("report.html");
+        com.idm.test.engine.result.HtmlReportWriter.write(
+                com.idm.test.engine.result.RunInfo.minimal("test"), List.of(result), report);
+        assertThat(Files.readString(report)).doesNotContain("L0ggedXyz");
     }
 
     @Test

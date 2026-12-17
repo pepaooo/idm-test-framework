@@ -16,10 +16,12 @@ Testers capture whole results under neutral names (`as: login`) and read the sec
 
 1. A value under a secret-looking key inside any `as:` capture is masked by value for the rest of the run,
    whatever the capture is named and whichever step made it.
-2. One rule for "looks secret" everywhere the engine registers values: `Secrets.isSecret(key)` (substring,
-   any case: `password`, `passwd`, `pwd`, `secret`, `token`, `authorization`, `credential`, `apikey`, `api_key`,
-   `api-key`, `cookie`). Today `set:`, step parameters and fixtures register only under exactly `password`, so
-   `set: apiToken: …` is not masked by value.
+2. One rule for "holds a secret value" everywhere the engine registers values: the key, lower-cased, **ends
+   with** a secret word (`password`, `passwd`, `pwd`, `secret`, `token`, `authorization`, `credential`, `apikey`,
+   `api_key`, `api-key`, `cookie`, or a plural of one). `token`, `accessToken`, `access_token`, `userPassword`,
+   `clientSecret`, `Authorization`, `X-Api-Key`, `Set-Cookie` qualify; `passwordRequired`, `pwdChangedTime`,
+   `passwordPolicy`, `tokenType` do not. Today `set:`, step parameters and fixtures register only under exactly
+   `password`, so `set: apiToken: …` is not masked by value.
 3. Numbers under a secret-looking key are registered by their text form, like strings.
 4. A function setting written with references inside a longer value (`Bearer ${TOKEN}`) also masks each
    reference's own resolved value, not only the whole string.
@@ -38,15 +40,17 @@ Testers capture whole results under neutral names (`as: login`) and read the sec
 
 - **A. Judge the keys at capture time** (chosen): when a step binds `as:`, walk the captured value and
   register every string or number under a secret-looking key. Masked from then on everywhere, including in
-  `js:` and in later echoes. Cost: the substring rule over-masks neighbours (`tokenType: Bearer` masks the
-  word `Bearer`; `passwordPolicy: default` masks `default`). Over-masking is the cheaper mistake.
+  `js:` and in later echoes. A substring rule would over-mask neighbours (`tokenType: Bearer`, eDirectory's
+  `passwordRequired: TRUE`, which would mask every `TRUE` in the run); the "ends with" rule avoids that.
 - **B. Judge the reference when it is used**: precise, but misses `js:` reads and unreferenced echoes.
 - **C. Both**: nothing over A but a second place to keep right.
 
 ## Design
 
-1. **One rule.** `ScenarioEngine.passwordKey(key)` (exact `password`) becomes `Secrets.isSecret(key)` for
-   `collectSecrets` and `collectLiteralSecrets`. This covers fixtures, `set:` entries, resolved step
+1. **One rule.** `ScenarioEngine.passwordKey(key)` (exact `password`) becomes a new
+   `Secrets.holdsSecretValue(key)` (the "ends with" rule of goal 2) for `collectSecrets` and
+   `collectLiteralSecrets`. `Secrets.isSecret` (substring) stays the rule for masking by name where a value is
+   written. This covers fixtures, `set:` entries, resolved step
    parameters and literal step parameters. A key that looks secret registers every string and number
    beneath it, as today for `password`.
 2. **Captures.** `bind` registers every capture: `collectSecrets(null, value)` for a map or list, so only the
@@ -67,12 +71,13 @@ Testers capture whole results under neutral names (`as: login`) and read the sec
 
 ## Calls I made (check these)
 
-- The narrower `password`-only rule for `set:`, parameters and fixtures is widened to `Secrets.isSecret`
+- The narrower `password`-only rule for `set:`, parameters and fixtures is widened to the "ends with" rule
   everywhere, so `set: apiToken:` and a fixture `token:` are masked by value. This was not in the ticket.
+- "Ends with", not "contains" (decided with the user after the first draft): ITF-33 deliberately kept
+  eDirectory's `passwordRequired: TRUE` from masking `TRUE` everywhere. Cost: a secret under a key that only
+  starts with a secret word (`tokenValue`, `passwordNew`) is masked by name where written, not by value.
 - `function.call` keeps judging its `as:` name for any result, map or not: a function result named
   `password` is the secret.
-- No exceptions list for over-matched keys (`tokenType`, `passwordPolicy`); revisit if reports turn out
-  unreadable in practice.
 
 ## Left to the builder
 

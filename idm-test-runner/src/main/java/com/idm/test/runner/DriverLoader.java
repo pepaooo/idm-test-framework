@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.ServiceLoader;
+import java.util.function.Predicate;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.stream.Stream;
@@ -31,6 +32,11 @@ import java.util.stream.Stream;
  * {@link DelegatingDriver}, the standard way to use a driver from a class loader of one's own. Drivers
  * from {@code <install>/lib/drivers/} need none of this: {@code -Dloader.path} puts them on the
  * class path at launch, and {@link #installJars(String)} only lists them for {@code run.log}.
+ *
+ * <p>A jar that Git tracks is left out: not put on the class loader at all, so none of its code runs.
+ * Each tester supplies their own drivers (ITF-103); a committed driver would run its code on every
+ * tester's machine after a pull, chosen by nobody there. {@link Drivers#skipped()} lists those jars so
+ * the caller can say so.
  */
 public final class DriverLoader {
 
@@ -43,18 +49,33 @@ public final class DriverLoader {
     /**
      * Registers the drivers of {@code driversFolder}'s jars, in a class loader that is a child of
      * {@code parent}; {@link Drivers#close()} deregisters them and closes the class loader. A jar
-     * whose driver cannot be loaded is logged and skipped, and the others are still registered.
+     * whose driver cannot be loaded is logged and skipped, and the others are still registered. A jar
+     * Git tracks is not loaded (see the class comment).
      */
     public static Drivers open(Path driversFolder, ClassLoader parent) {
-        List<Path> jars = jars(driversFolder);
+        return open(driversFolder, parent, jar -> GitTracking.isTracked(driversFolder, jar));
+    }
+
+    /** {@link #open(Path, ClassLoader)} with the question "does Git track this jar?" given. */
+    static Drivers open(Path driversFolder, ClassLoader parent, Predicate<Path> tracked) {
+        List<Path> jars = new ArrayList<>();
+        List<Path> skipped = new ArrayList<>();
+        for (Path jar : jars(driversFolder)) {
+            if (tracked.test(jar)) {
+                LOG.warn("{}: tracked by Git; not loaded", shown(driversFolder, jar));
+                skipped.add(jar);
+            } else {
+                jars.add(jar);
+            }
+        }
         if (jars.isEmpty()) {
-            return new Drivers(jars, null, List.of());
+            return new Drivers(jars, null, List.of(), skipped);
         }
         URLClassLoader loader = new URLClassLoader("idmtest-workspace-drivers", urls(jars), parent);
         List<Driver> registered = new ArrayList<>();
         try {
             for (Path jar : jars) {
-                String shown = driversFolder.getFileName() + "/" + jar.getFileName();
+                String shown = shown(driversFolder, jar);
                 List<String> providers = providers(jar);
                 if (providers.isEmpty()) {
                     LOG.info("{}: has no {} entry; its classes are used only through a driver-class-name",
@@ -65,13 +86,18 @@ public final class DriverLoader {
                 }
             }
         } catch (RuntimeException | Error e) {
-            new Drivers(jars, loader, registered).close();
+            new Drivers(jars, loader, registered, skipped).close();
             throw e;
         }
         // A driver that registers itself in its static initialiser (most do) stays in DriverManager
         // after close() and keeps the closed class loader reachable. DriverManager hands it to no
         // caller outside that loader, so it is never used again; and the CLI runs once per JVM.
-        return new Drivers(jars, loader, registered);
+        return new Drivers(jars, loader, registered, skipped);
+    }
+
+    /** {@code jar} as logs and messages show it: {@code <folder name>/<jar file name>}, e.g. {@code drivers/x.jar}. */
+    public static String shown(Path driversFolder, Path jar) {
+        return driversFolder.getFileName() + "/" + jar.getFileName();
     }
 
     /**
@@ -181,14 +207,16 @@ public final class DriverLoader {
     }
 
     /**
-     * The drivers of one folder: the jars, their class loader (null when there were none) and the
-     * delegating drivers registered for them.
+     * The drivers of one folder: the jars loaded, their class loader (null when there were none), the
+     * delegating drivers registered for them, and the jars left out because Git tracks them.
      */
-    public record Drivers(List<Path> jars, ClassLoader loader, List<Driver> registered) implements AutoCloseable {
+    public record Drivers(List<Path> jars, ClassLoader loader, List<Driver> registered, List<Path> skipped)
+            implements AutoCloseable {
 
         public Drivers {
             jars = List.copyOf(jars);
             registered = List.copyOf(registered);
+            skipped = List.copyOf(skipped);
         }
 
         @Override

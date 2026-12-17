@@ -4,12 +4,14 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.slf4j.LoggerFactory;
 
+import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -21,6 +23,7 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 
@@ -132,6 +135,60 @@ class DriverLoaderTest {
     }
 
     @Test
+    @DisplayName("Should leave a JAR that Git tracks off the class loader and list it as skipped")
+    void testTrackedJarSkipped() throws Exception {
+        Path drivers = Files.createDirectories(temp.resolve("drivers"));
+        serviceOnlyJar(drivers.resolve("a-tracked.jar"), "no.such.Driver\n");
+        Path h2 = copyH2(drivers);
+        isolate();
+
+        try (DriverLoader.Drivers loaded = DriverLoader.open(drivers, thread.getContextClassLoader(),
+                jar -> jar.getFileName().toString().equals("a-tracked.jar"))) {
+            assertThat(loaded.jars()).containsExactly(h2);
+            assertThat(loaded.skipped()).containsExactly(drivers.resolve("a-tracked.jar"));
+            assertThat(((URLClassLoader) loaded.loader()).getURLs()).hasSize(1);
+            isolatedH2 = ((DelegatingDriver) loaded.registered().getFirst()).wrapped().getClass();
+            assertThat(log()).contains("drivers/a-tracked.jar: tracked by Git; not loaded");
+            assertThat(log()).noneMatch(line -> line.contains("no.such.Driver"));
+        }
+    }
+
+    @Test
+    @DisplayName("Should load nothing, as for an empty folder, when every JAR is tracked")
+    void testAllTracked() throws Exception {
+        Path drivers = Files.createDirectories(temp.resolve("drivers"));
+        serviceOnlyJar(drivers.resolve("x.jar"), "no.such.Driver\n");
+
+        try (DriverLoader.Drivers loaded = DriverLoader.open(drivers, previousLoader, jar -> true)) {
+            assertThat(loaded.jars()).isEmpty();
+            assertThat(loaded.loader()).isNull();
+            assertThat(loaded.skipped()).containsExactly(drivers.resolve("x.jar"));
+        }
+    }
+
+    @Test
+    @DisplayName("Should skip a JAR committed or only staged in Git, and load an untracked one")
+    void testGitTrackedAndStaged() throws Exception {
+        Assumptions.assumeTrue(gitAvailable(), "git is not on the PATH");
+        Path ws = Files.createDirectories(temp.resolve("my ws"));
+        Path drivers = Files.createDirectories(ws.resolve("drivers"));
+        serviceOnlyJar(drivers.resolve("committed.jar"), "no.such.Driver\n");
+        serviceOnlyJar(drivers.resolve("staged.jar"), "no.such.Driver\n");
+        serviceOnlyJar(drivers.resolve("mine.jar"), "no.such.Driver\n");
+        git(ws, "init", "-q");
+        git(ws, "add", "drivers/committed.jar");
+        git(ws, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
+                "-c", "core.hooksPath=" + Files.createDirectories(temp.resolve("nohooks")), "commit", "-q", "-m", "x");
+        git(ws, "add", "drivers/staged.jar");
+
+        try (DriverLoader.Drivers loaded = DriverLoader.open(drivers, previousLoader)) {
+            assertThat(loaded.skipped()).extracting(p -> p.getFileName().toString())
+                    .containsExactly("committed.jar", "staged.jar");
+            assertThat(loaded.jars()).extracting(p -> p.getFileName().toString()).containsExactly("mine.jar");
+        }
+    }
+
+    @Test
     @DisplayName("Should list the jars of loader.path folders and files that exist, sorted")
     void testInstallJars() throws Exception {
         Path lib = Files.createDirectories(temp.resolve("lib drivers"));
@@ -162,6 +219,28 @@ class DriverLoaderTest {
             out.putNextEntry(new JarEntry("META-INF/services/java.sql.Driver"));
             out.write(services.getBytes(StandardCharsets.UTF_8));
             out.closeEntry();
+        }
+    }
+
+    private static void git(Path dir, String... args) throws Exception {
+        String[] command = new String[args.length + 3];
+        command[0] = "git";
+        command[1] = "-C";
+        command[2] = dir.toString();
+        System.arraycopy(args, 0, command, 3, args.length);
+        Process p = new ProcessBuilder(command).redirectErrorStream(true)
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+        assertThat(p.waitFor(10, TimeUnit.SECONDS)).isTrue();
+        assertThat(p.exitValue()).isZero();
+    }
+
+    private static boolean gitAvailable() {
+        try {
+            Process p = new ProcessBuilder("git", "--version").redirectErrorStream(true)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+            return p.waitFor(10, TimeUnit.SECONDS) && p.exitValue() == 0;
+        } catch (Exception e) {
+            return false;
         }
     }
 
